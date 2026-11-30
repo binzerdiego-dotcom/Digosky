@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>DigoSky Beta 3.43</title>
+<title>DigoSky Beta 3.44</title>
 <style>
 :root{color-scheme:dark;--bg:#02030a;--fg:#e8ecff;--ac:#55ccff;--card:#10142bd9;--gold:#ffcc33;box-sizing:border-box}
 html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;touch-action:none}
@@ -1712,7 +1712,7 @@ const M2=document.createElement('div');M2.id='m2';
 M2.innerHTML='<canvas id="m3"></canvas><div class="mvig"></div><div class="mgr"></div>'
 +'<header class="mt"><div class="lg">'+EMB+'<div class="lgt">'+[...'DIGOSKY'].map((c,i)=>'<span style="--i:'+i+'">'+c+'</span>').join('')+'</div></div><div class="sb">WANDERER VX-9 · EXPEDITION SOL</div></header>'
 +'<div id="mst"></div><nav id="mn"></nav><section id="mp"></section>'
-+'<footer class="mf"><span>DIGOSTUDIOS · BETA 3.43</span><span id="mtip"></span><span class="mkh"><kbd>↑↓</kbd>AUSWAHL<kbd>ENTER</kbd>OK<kbd>ESC</kbd>ZURÜCK</span></footer>'
++'<footer class="mf"><span>DIGOSTUDIOS · BETA 3.44</span><span id="mtip"></span><span class="mkh"><kbd>↑↓</kbd>AUSWAHL<kbd>ENTER</kbd>OK<kbd>ESC</kbd>ZURÜCK</span></footer>'
 +'<div id="mfade"></div><input type="file" id="mfile" accept=".json,.txt,application/json,text/plain" style="display:none">';
 wrap.appendChild(M2);
 const mp=el('mp'),NAV=[['play','SPIEL STARTEN',0],['new','NEUES SPIEL',0],['load','SPIELSTAND LADEN',0],['mis','MISSIONEN',1],['char','CHARAKTER',1],['ship','RAUMSCHIFF',1],['kod','KODEX',1],['set','EINSTELLUNGEN',2],['prof','SPIELERPROFIL',2]],MNG=['KAMPAGNE','BORDSYSTEME','SYSTEM'];
@@ -3030,7 +3030,7 @@ if(G.on&&G.st=='fly'&&!G.gm&&!G.gi&&!PH.ws&&!G.lost){for(const s of STN){if(s.de
 if(best){DK.port=best;DK.d=bd;if(best!==DK.cp||(DK.ct-=dt)<=0){DK.cp=best;DK.ct=.3;DK.clr=dkClear(best,P)}const sp=PH.v.length();DK.ok=0;DK.why=sp>40?'Tempo verringern (unter 40 m/s)':!DK.clr?'Anflug blockiert – vor die Bucht fliegen':'';if(!DK.why){DK.ok=1;G.dk=best.s}}else DK.cp=null;
 if(DK.ok&&keys.KeyE&&!uiBlock()){DK.hold=Math.min(1,DK.hold+dt/1.2);if(DK.hold>=1){DK.hold=0;dockBegin(DK.port)}}else DK.hold=Math.max(0,DK.hold-dt*5)}
 function dkCurve(q,u,out){const u2=u*u,u3=u2*u;return out.copy(q.p0).multiplyScalar(2*u3-3*u2+1).addScaledVector(q.m0,u3-2*u2+u).addScaledVector(q.pt.A,3*u2-2*u3)}
-function dockBegin(pt){if(G.st!='fly'||!pt)return;const P=ship.position,s=pt.s,dA=P.distanceTo(pt.A);for(const c in keys)keys[c]=0;G.lmb=0;G.fire=0;G.rmb=0;
+function dockBegin(pt){if(pt)X44.pt=pt;if(G.st!='fly'||!pt)return;const P=ship.position,s=pt.s,dA=P.distanceTo(pt.A);for(const c in keys)keys[c]=0;G.lmb=0;G.fire=0;G.rmb=0;
 const q={pt,s,ph:0,t:0,p0:P.clone(),q0:ship.quaternion.clone(),m0:PH.v.clone(),T:clamp(dA/18,3.5,14)};q.m0.multiplyScalar(q.T*.5);if(q.m0.length()>dA*.5)q.m0.setLength(dA*.5);
 for(let i=1;i<=16;i++){dkCurve(q,i/16,SHW);if(stQ(s,SHW,12)<10.5){q.m0.set(0,0,0);break}}
 DK.seq=q;DK.port=null;G.dk=null;G.st='dock';PH.v.set(0,0,0);PH.w.set(0,0,0);PH.ws=0;FA.wc=0;FA.ok=0;G.thr=0;pt.st=1;soPrep(s);sfx('ui');toast('Andockfreigabe: '+s.n+' · '+pt.name+' – Autopilot übernimmt');G.tt=3}
@@ -3134,7 +3134,7 @@ if(save.mi>=21&&save.fl.end!='A'&&save.fl.end!='B'&&(G.drT=(G.drT||60)-dt)<=0){G
 const P=ship.position;dockScan(dt);G.poiN=null;if(G.st=='fly'&&!G.gm&&!G.gi){for(const p of POI){if(p.id!='stille'&&save.poi[p.id]>1)continue;if(p.pos.distanceTo(P)<(p.id=='stille'?400:260)&&PH.v.length()<30)G.poiN=p}}
 stAnim(dt);cvStep(dt);STN.forEach(s=>{const u=s.m.userData;if(u.rot)u.rot.rotation.z+=u.om*dt;if(u.lights)u.lights.forEach((l,i)=>l.visible=s.dead?(T%2.2<.15):((T*1.3+i*.37)%1.6<.2))});npcRender(dt)}
 /*-- Andocken --*/
-function dock(s,pt){soPrep(s);if(!pt&&s.ports&&s.ports.length){pt=s.ports.reduce((a,b)=>a.D.distanceTo(ship.position)<b.D.distanceTo(ship.position)?a:b);ship.position.copy(pt.D);ship.quaternion.copy(pt.Q);dkClamp(pt,1)}
+function dock(s,pt){X44.pt=pt||(s.ports&&s.ports.length?s.ports.reduce((a,b)=>a.D.distanceTo(ship.position)<b.D.distanceTo(ship.position)?a:b):null);soPrep(s);if(!pt&&s.ports&&s.ports.length){pt=s.ports.reduce((a,b)=>a.D.distanceTo(ship.position)<b.D.distanceTo(ship.position)?a:b);ship.position.copy(pt.D);ship.quaternion.copy(pt.Q);dkClamp(pt,1)}
 G.st='docked';PH.v.set(0,0,0);PH.w.set(0,0,0);G.thr=0;FA.ok=0;DK.seq=null;
 if(pt){G.dport=pt;pt.st=2;if(pt.npc)trKick(pt)}else{G.dport=null;const d=PT.copy(ship.position).sub(s.pos).normalize();ship.position.copy(s.pos).addScaledVector(d,(s.br||s.r)*1.25);ship.lookAt(s.pos)}
 save.lastSt=s.id;dkpSet(s,pt);delete save.dth;sfx('lock');toast('Angedockt: '+s.n+(pt?' · '+pt.name:''));store();G.cur=s;mEvt('dock',1,s.id);jobEvt('dock',s.id);setTimeout(()=>stOpen(s),dlgOpen()?0:450)}
@@ -4091,7 +4091,7 @@ const sb=Math.sin(o.by),cb=Math.cos(o.by),fs=-(o.vx*sb+o.vz*cb),ls=o.vx*cb-o.vz*
 o.run+=(clamp((o.spd-env.spd[0]*1.05)/(env.spd[1]-env.spd[0]*1.05),0,1)-o.run)*Math.min(1,dt*6);
 const shuffle=o.spd<.3&&Math.abs(o.tr)>1.4,mvT=o.gnd?Math.min(1,o.spd/1.1)+(shuffle?.3:0):o.am;o.am+=(mvT-o.am)*Math.min(1,dt*9);
 const cyc=(.9+.36*o.spd)*(env.lowg||1),p0=o.gp;o.gp+=(o.gnd?(o.spd/cyc*6.2832+(shuffle?5:0)):0)*dt;if(o.gnd&&o.spd>.6&&Math.floor(o.gp/Math.PI)!=Math.floor(p0/Math.PI))stepS(o.cr>.5?.25:o.spr?1:.6)}
-function locoG(dt){const R=GR;JP.on=0;if(R.so){locoStep(R,dt,{spd:[3.4,6.6,1.5],acc:10,g:14.7,jv:4.6,gy:soGY,ok:soOk,push:soPush,ceil:soCeil(R.x,R.z),lowg:1});R.mv2=R.spd>.5;return}if(ROV.on){rvStep(dt);return}if(ccRiding()){R.vx=R.vz=0;R.spd=0;R.mv2=0;return}if(HB.cyc){R.vx=R.vz=0;R.spd=0;R.mv2=0;return}if(hookStep(dt)){R.mv2=0;return}const E=R.E||{g:9.81,soil:SOIL.erde},sf=E.soil[1]*(.55+.45*Math.min(1,E.g/9.81)),g=Math.max(.45,E.g)*1.5;
+function locoG(dt){const R=GR;JP.on=0;if(R.so){locoStep(R,dt,{spd:[3.4,6.6,1.5],acc:10,g:14.7,jv:4.6,gy:x44GY,ok:x44Ok,push:soPush,ceil:x44Ceil(R.x,R.z),lowg:1});R.mv2=R.spd>.5;return}if(ROV.on){rvStep(dt);return}if(ccRiding()){R.vx=R.vz=0;R.spd=0;R.mv2=0;return}if(HB.cyc){R.vx=R.vz=0;R.spd=0;R.mv2=0;return}if(hookStep(dt)){R.mv2=0;return}const E=R.E||{g:9.81,soil:SOIL.erde},sf=E.soil[1]*(.55+.45*Math.min(1,E.g/9.81)),g=Math.max(.45,E.g)*1.5;
 if(HB.in){locoStep(R,dt,{spd:[3.2,6.2,1.5],acc:10,g,jv:4.2,gy:hbFloor,ok:(x,z)=>!!hbIn(x,z,.34),push:hbPushIn,ceil:hbCeil(R.x,R.z),lowg:1+Math.max(0,1-E.g/9.81)*.7});R.mv2=R.spd>.5;return}
 locoStep(R,dt,jpEnv(footMods({spd:[4.2*sf,9*sf,1.7*sf],acc:E.soil[2],g,jv:5.1,gy:GR.ne?geoGY:gY,ok:extOk,push:colPush,lowg:1+Math.max(0,1-E.g/9.81)*.7},dt),dt));R.mv2=R.spd>.5}
 function locoI(dt){locoStep(I,dt,{spd:[2.7,5.4,1.3],acc:11,g:14.7,jv:5,ok:intOk,ceil:iCeil(I.z)})}
@@ -7145,7 +7145,8 @@ N=(ty,cx,cz,ap,n,h,zn,o)=>{const poly=[],rc=ap/Math.cos(Math.PI/n);for(let k=0;k
 TUN=(z1)=>R('tun',-1.5,9.6,1.5,z1,2.9,'dock',{tube:1}),G2=(x0,z0,x1,z1,zn,h)=>R('gang',x0,z0,x1,z1,h||3.4,zn),
 Q=(ax0,az0,ax1,az1,zn,doors,qd)=>{/* Quartiersgang mit Tueren, eine davon offen (Quartier qd = {tuer:[x0,z0,x1,z1], room:[x0,z0,x1,z1], win}) */R('qgang',ax0,az0,ax1,az1,3.2,zn,{doors});if(qd){R('tuer',...qd.tuer,2.3,zn);R('quart',...qd.room,2.7,zn,{win:qd.win||[]})}};
 const id=s.id;
-if(id=='gaia'){P.sc=1;P.npcN=[30,44,58];TUN(20);R('dock',-15,20,15,42,7,'dock',{win:[[0,0,1,'full']]});G2(-2,42,2,50,'dock');N('ring',0,68,18,12,11,'ring',{sky:7,win:[[1,0,1,'band'],[2,0,1,'band'],[4,0,1,'band'],[5,0,1,'band'],[7,0,1,'band'],[8,0,1,'band'],[10,0,1,'band'],[11,0,1,'band']]});
+if(x44X(s)&&(id=='gaia'||id=='valhalla')){x44Plan(P,s,R,N,TUN,G2,Q)}
+else if(id=='gaia'){P.sc=1;P.npcN=[30,44,58];TUN(20);R('dock',-15,20,15,42,7,'dock',{win:[[0,0,1,'full']]});G2(-2,42,2,50,'dock');N('ring',0,68,18,12,11,'ring',{sky:7,win:[[1,0,1,'band'],[2,0,1,'band'],[4,0,1,'band'],[5,0,1,'band'],[7,0,1,'band'],[8,0,1,'band'],[10,0,1,'band'],[11,0,1,'band']]});
 G2(18,66,28,70,'ring');R('markt',28,52,58,84,8,'markt',{win:[[1,.1,.9,'band']],ent:3});G2(-28,66,-18,70,'ring');R('werft',-64,46,-28,90,14,'werft',{win:[[3,.2,.8,'full']],ent:1});
 G2(-2,86,2,96,'bar');R('bar',-17,96,17,118,5.5,'bar',{win:[[3,0,1,'band']],ent:0});G2(-2,118,2,128,'deck');R('deck',-22,128,22,150,9,'deck',{win:[[2,0,1,'full'],[1,.15,.85,'band'],[3,.15,.85,'band']],ent:0,brue:1});
 G2(17,104,26,108,'lounge');R('lounge',26,98,44,116,4.2,'lounge',{win:[[1,0,1,'band'],[2,.2,.8,'band']],ent:3});
@@ -7316,7 +7317,7 @@ function soNC(N,x,z){if(N.wrap)z=((z%N.wrap)+N.wrap)%N.wrap;const i=Math.floor((
 function soFlow(N,x,z,dm){const D=new Uint16Array(N.nx*N.nz).fill(65535),s=soNFree(N,soNC(N,x,z));if(s<0)return D;const B=[[],[],[],[]],nx=N.nx,w=N.w;D[s]=0;B[0].push(s);let cnt=1,d=0;
 while(cnt>0&&d<(dm||65000)){const b=B[d&3];while(b.length){const c=b.pop();cnt--;if(D[c]!=d)continue;const i=c%nx,j=(c-i)/nx;
 for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){if(!di&&!dj)continue;const ii=i+di;let jj=j+dj;if(N.wrap){if(jj<0)jj+=N.nz;else if(jj>=N.nz)jj-=N.nz}if(ii<0||jj<0||ii>=nx||jj>=N.nz)continue;const q=jj*nx+ii;if(!w[q])continue;if(di&&dj&&(!w[j*nx+ii]||!w[jj*nx+i]))continue;const nd=d+(di&&dj?3:2);if(nd<D[q]){D[q]=nd;B[nd&3].push(q);cnt++}}}d++}return D}
-function* soFlowJ(P){const N=P.N;for(let a=0;a<P.anc.length;a++){P.fl[a]=soFlow(N,P.anc[a][0],P.anc[a][1],P.fmax);if(jbOver())yield}
+function* soFlowJ(P){const N=P.N;for(let a=0;a<P.anc.length;a++){P.fl[a]=x44Flow(N,P.anc[a][0],P.anc[a][1],P.fmax);if(jbOver())yield}
 /* jedem Ziel den naechsten Anker mit freier Sicht zuordnen */const wz=d=>P.wrap?d-P.wrap*Math.round(d/P.wrap):d;P.poi.forEach(p=>{let b=-1,bd=1e9;P.anc.forEach((a,i)=>{const d=Math.hypot(a[0]-p.ax,wz(a[1]-p.az));if(d<bd&&d<22&&soLos(P,a[0],a[1],a[0]+(p.ax-a[0]),a[1]+wz(p.az-a[1]))){bd=d;b=i}});if(b<0)P.anc.forEach((a,i)=>{const d=Math.hypot(a[0]-p.ax,wz(a[1]-p.az));if(d<bd){bd=d;b=i}});p.a=b});P.vend.forEach(v=>{v.a=-1})}
 function soLos(P,ax,az,bx,bz){const N=P.N,dx=bx-ax,dz=bz-az,L=Math.hypot(dx,dz),n=Math.ceil(L/.25);for(let i=0;i<=n;i++){const c=soNC(N,ax+dx*i/n,az+dz*i/n);if(c<0||!N.w[c])return i>=n-1}return true}
 /*==== 3.40: NPCs IN DEN STATIONEN – wie die Stadtbewohner von Luna City: Instanzen je Koerperteil, Gelenke als Segmente, Detailstufen nach Kameraabstand ====
@@ -7353,7 +7354,7 @@ if(n.wait>0){n.wait-=d2;n.ry+=angD(n.ry,Math.atan2(R.x-n.x,R.z-n.z))*Math.min(1,
 if(n.fix){const near=pd<4.5;n.ry+=angD(n.ry,near?Math.atan2(R.x-n.x,R.z-n.z):n.ry0)*Math.min(1,d2*3);n.g=(n.g||0)+d2;n.v=0;continue}
 if(n.st=='idle'){n.t-=d2;n.v=0;if(n.t<=0){const p=soPick(n);if(p)soTake(n,p);else n.t=2+Math.random()*3}}
 else if(n.st=='go'||n.st=='app'){const p=n.poi;if(!p){n.st='idle';n.t=1;continue}const ax=p.t=='grp'?n.gx:p.ax,az=p.t=='grp'?n.gz:p.az;
-const azw=n.z+soWz(az-n.z);if(n.st=='go'){const D=P.fl[n.a],c=soNC(N,n.x,n.z);if(!D||c<0){n.st='app'}else{if(D[c]<=4||((fr+n.i)%20==0&&Math.hypot(ax-n.x,azw-n.z)<9&&soLos(P,n.x,n.z,ax,azw)))n.st='app';else{/* dem Gefaelle 3 Zellen folgen */let q=c;for(let s=0;s<3;s++){const i=q%N.nx,j=(q-i)/N.nx;let b=q,bv=D[q];for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){const ii=i+di;let jj=j+dj;if(N.wrap)jj=(jj+N.nz)%N.nz;if(ii<0||jj<0||ii>=N.nx||jj>=N.nz)continue;const k=jj*N.nx+ii;if(D[k]<bv){bv=D[k];b=k}}if(b==q)break;q=b}
+const azw=n.z+soWz(az-n.z);if(n.st=='go'){const D=P.fl[n.a],c=soNC(N,n.x,n.z);if(!D||c<0){n.st='app'}else{if(x44Fd(D,c)<=4||((fr+n.i)%20==0&&Math.hypot(ax-n.x,azw-n.z)<9&&soLos(P,n.x,n.z,ax,azw)))n.st='app';else{/* dem Gefaelle 3 Zellen folgen */let q=c;for(let s=0;s<3;s++){const i=q%N.nx,j=(q-i)/N.nx;let b=q,bv=x44Fd(D,q);for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){const ii=i+di;let jj=j+dj;if(N.wrap)jj=(jj+N.nz)%N.nz;if(ii<0||jj<0||ii>=N.nx||jj>=N.nz)continue;const k=jj*N.nx+ii;{const dk=x44Fd(D,k);if(dk<bv){bv=dk;b=k}}}if(b==q)break;q=b}
 if(q==c){n.st='app'}else{const tx=N.x0+((q%N.nx)+.5)*SON,tz=N.z0+(Math.floor(q/N.nx)+.5)*SON;mx=tx-n.x;mz=soWz(tz-n.z)}}}}
 if(n.st=='app'){mx=ax-n.x;mz=azw-n.z;if(Math.hypot(mx,mz)<.12){soPose(n,p);if(P.wrap){n.x=ax;n.z=azw}mx=mz=0}}
 if(mx||mz){const l=Math.hypot(mx,mz)||1;mx/=l;mz/=l;
@@ -7407,7 +7408,7 @@ fragmentShader:'uniform mat3 uQ,uQ0,uQ1;uniform vec3 uSd,uGn;uniform vec3 uSc;un
 'c=mix(c,b1.rgb,b1.a);if(t0>0.&&(t1<0.||t0<t1))c=mix(c,b0.rgb,b0.a);else if(t0<0.)c=mix(c,b0.rgb,b0.a);gl_FragColor=vec4(c,1.);}'})}
 function soSkyMesh(){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array([-1,-1,0,3,-1,0,-1,3,0]),3));const m=new THREE.Mesh(g,soSkyMat());m.frustumCulled=false;m.renderOrder=1000;m.userData.ncr=1;return m}
 /* Himmel einstellen: Rahmen der Station = Bucht pt.Q (lokal -> Welt), Koerper relativ zur Bucht */
-function soSkySet(){const m=SO.sky;if(!m)return;const U=m.material.uniforms,s=SO.s,pt=G.dport&&G.dport.s===s?G.dport:s.ports[0],P0=pt.P,Q=pt.Q;U.uQ.value.setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(Q));
+function soSkySet(){const m=SO.sky;if(!m)return;const U=m.material.uniforms,s=SO.s,pt=x44Pt(s),P0=pt.P,Q=pt.Q;U.uQ.value.setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(Q));
 const sun=G.pl[0],sd=sun.pos.clone().sub(P0),sl=sd.length();U.uSd.value.copy(sd).normalize();U.uSr.value=Math.max(.0045,Math.asin(Math.min(1,sun.R/sl)));
 const cand=G.pl.filter(p=>!p.sun&&p.pos).map(p=>{const d=p.pos.distanceTo(P0);return{p,d,a:p.R/d}}).sort((a,b)=>b.a-a.a),A=[cand.find(c=>c.p===s.body)||cand[0],cand.find(c=>c.p!==s.body&&c.a>.004)];
 A.forEach((c,i)=>{const P=U['uP'+i].value,Aq=U['uA'+i].value;if(!c){P.set(0,0,1,0);Aq.w=0;return}const p=c.p,v=p.pos.clone().sub(P0);P.set(v.x/c.d,v.y/c.d,v.z/c.d,Math.min(.995,c.a));const mo=p.o&&p.o[0];
@@ -7415,25 +7416,25 @@ const q=new THREE.Quaternion();if(mo)mo.getWorldQuaternion(q);U['uQ'+i].value.se
 const at=p.atm||(p.I&&p.I.p>.01)?1:0,col=p.n=='Erde'?[.35,.6,1]:p.n=='Titan'?[.9,.6,.25]:p.n=='Mars'?[.9,.55,.35]:p.gas?[.85,.75,.6]:[.6,.7,.9];Aq.set(col[0],col[1],col[2],at?1:0);
 if(i==1){const R1=U.uR1.value;if(p.ring||p.n=='Saturn'){const rn=mo?new THREE.Vector3(0,1,0).applyQuaternion(mo.getWorldQuaternion(new THREE.Quaternion())):new THREE.Vector3(0,1,0);R1.set(rn.x,rn.y,rn.z,1)}else R1.set(0,0,0,0)}});
 SO.skyB=A.map(c=>c&&c.p)}
-function soSkyUpd(){const m=SO.sky;if(!m)return;const U=m.material.uniforms;GC.updateMatrixWorld();U.uIP.value.copy(GC.projectionMatrixInverse);U.uCW.value.copy(SO.ev&&SOX.XC?SOX.XC.matrixWorld:SO.lv=='ring'&&SO.RL?soXCUpd().matrixWorld:GC.matrixWorld)}
+function soSkyUpd(){const m=SO.sky;if(!m)return;const U=m.material.uniforms;GC.updateMatrixWorld();U.uIP.value.copy(GC.projectionMatrixInverse);U.uCW.value.copy(SO.ev&&SOX.XC?SOX.XC.matrixWorld:SO.lv=='ring'&&SO.RL?soXCUpd().matrixWorld:x44XC().matrixWorld)}
 /*-- Aufbau als Zeitbudget-Aufgabe beim Andocken --*/
-function soPrep(s){if(!soOK(s))return;if(SO.id==s.id&&(SO.st==1||SO.st==3))return;SO.st=1;SO.id=s.id;jobAdd(soBuildJ(s),'soB');JB.q.unshift(JB.q.pop())}
+function soPrep(s){if(!soOK(s))return;if(SO.id==s.id&&SO.pk==x44PK(s)&&(SO.st==1||SO.st==3))return;SO.st=1;SO.id=s.id;SO.pk=x44PK(s);jobAdd(soBuildJ(s),'soB');JB.q.unshift(JB.q.pop())}
 function* soBuildJ(s){const t0=performance.now();try{
 /* alte Station freigeben */soDrop();
-if(!SO.T){yield*soTexJ();yield}yield*soAtlJ(s);if(!SO.M){soMats();yield}const st=soStyle(s),M=soMats();SO.bl=1;yield;const pt0=G.dport&&G.dport.s===s?G.dport:s.ports[0],pdl=s.body.pos.clone().sub(pt0.P).normalize().applyQuaternion(pt0.Q.clone().invert()),P=soPlan(s,pdl),B=soBld();SO.P=null;soEdges(P);
-M.scr.map=soScr(s,P);SO.bl=2;yield;if(SO.T.scrGL)yield*soTexUpJ(SO.T.scr,SO.T.scrC,8);else{M.scr.needsUpdate=true;if(R3&&R3.initTexture){try{R3.initTexture(M.scr.map)}catch(e){}}}SO.bl=29;yield;yield*soWallsJ(P,B,st);SO.bl=3;yield;soFloorCeil(P,B,st);SO.bl=4;yield;for(const S of P.sh)if(S.tube)soTube(P,B,S,st);soDeco(P,B,st);SO.bl=5;yield;soDeco2(P,B,st);soScrFlush(P,B);soCones(P,B);B.tone=soToneMap(P);SO.bl=6;yield;
+if(!SO.T){yield*soTexJ();yield}yield*soAtlJ(s);if(!SO.M){soMats();yield}const st=soStyle(s),M=soMats();SO.bl=1;yield;const pt0=x44Pt(s),pdl=x44X(s)?new THREE.Vector3(0,-1,0):s.body.pos.clone().sub(pt0.P).normalize().applyQuaternion(pt0.Q.clone().invert()),P=soPlan(s,pdl),B=soBld();SO.P=null;soEdges(P);x44Zones(P,s,pt0);
+M.scr.map=soScr(s,P);SO.bl=2;yield;if(SO.T.scrGL)yield*soTexUpJ(SO.T.scr,SO.T.scrC,8);else{M.scr.needsUpdate=true;if(R3&&R3.initTexture){try{R3.initTexture(M.scr.map)}catch(e){}}}SO.bl=29;yield;yield*soWallsJ(P,B,st);SO.bl=3;yield;soFloorCeil(P,B,st);SO.bl=4;yield;for(const S of P.sh)if(S.tube)x44Tube(P,B,S,st);soDeco(P,B,st);x44Deco(P,B,st);SO.bl=5;yield;soDeco2(P,B,st);soScrFlush(P,B);soCones(P,B);B.tone=soToneMap(P);SO.bl=6;yield;
 P.zw=P.zones.map(z=>P.sh.some(S=>S.zn==z&&((S.win&&S.win.length)||S.sky||S.hole)));
-yield*soGridJ(P);SO.P=P;SO.bl=7;yield;yield*soPvsJ(P);soNav(P);SO.bl=8;yield;yield*soFlowJ(P);
-/* Netze je Zone zusammenlegen */const root=new THREE.Group();root.name='station';const zg=P.zones.map(z=>{const g=new THREE.Group();g.name='z_'+z;root.add(g);return g}),ms=yield*B.finJ(M);SO.bl=9;yield;ms.forEach(m=>zg[P.zones.indexOf(m.userData.zn)].add(m));SO.zg=zg;
+yield*soGridJ(P);SO.P=P;SO.bl=7;yield;yield*x44LMJ(P);yield*soPvsJ(P);soNav(P);SO.bl=8;yield;yield*soFlowJ(P);
+/* Netze je Zone zusammenlegen */const root=new THREE.Group();root.name='station';const zg=P.zones.map(z=>{const g=new THREE.Group();g.name='z_'+z;root.add(g);return g}),ms=yield*B.finJ(M);SO.bl=9;yield;ms.forEach(m=>zg[P.zones.indexOf(m.userData.zn)].add(m));SO.zg=zg;x44Post(P,zg,root);
 P.xs.forEach(x=>{if(x.k!='ship')return;const v=vis.clone(true);v.visible=true;v.traverse(o=>{if(o.isSprite)o.visible=false;if(o.userData.noG)o.visible=false;if(o.name=='lodN'||o.name=='lodM')o.visible=true;if(o.name=='gear'){o.visible=true;gearPose(o,1)}if(o.isMesh){o.castShadow=false;o.receiveShadow=true}});v.scale.setScalar(x.sc);v.position.set(x.x,-SHX.foot*x.sc,x.z);v.rotation.y=x.ry;/* 3.42: Schwesterschiff zusammengelegt (je Material ein Netz) */const vm=new THREE.Group();vm.position.copy(v.position);vm.rotation.copy(v.rotation);vm.scale.copy(v.scale);soXMerge(v).forEach(m=>{m.receiveShadow=true;vm.add(m)});zg[P.zones.indexOf(x.zn)].add(vm)});
 SO.bl=13;yield;/* Holos (drehen sich) */SO.holo=P.holo.map(h=>{let o;if(h.k=='cry'){o=new THREE.Mesh(new THREE.OctahedronGeometry(h.s,0),M.holo);o.scale.y=1.8}else{o=new THREE.Group();const sp=new THREE.Mesh(new THREE.SphereGeometry(h.s,20,14),M.holo);o.add(sp);const rg=new THREE.Mesh(new THREE.TorusGeometry(h.s*1.5,.02,4,48),M.holo);rg.rotation.x=1.2;o.add(rg)}o.position.set(h.x,h.y,h.z);zg[P.zones.indexOf(P.sh.find(S=>soIn(S,h.x,h.z,.01))?P.sh.find(S=>soIn(S,h.x,h.z,.01)).zn:P.zones[0])].add(o);return o});
 SO.bl=11;yield;SO.nroot=null;root.add(soNpcBuild(P));SO.sky=soSkyMesh();SO.bl=12;yield;
 /* Licht: Halbkugel, eine Schatten-Lampe ueber dir, 4 Punktlichter an den naechsten Leuchten */const hl=new THREE.HemisphereLight(st.h[0],st.h[1],st.h[2]),dl=new THREE.DirectionalLight(st.d[0],st.d[1]);dl.castShadow=true;dl.shadow.mapSize.set(1024,1024);const sc=dl.shadow.camera;sc.left=sc.bottom=-15;sc.right=sc.top=15;sc.near=1;sc.far=40;dl.shadow.bias=-.0006;dl.shadow.normalBias=.03;
 const lg=new THREE.Group();lg.name='licht';lg.add(hl,dl,dl.target);SO.lg=lg;SO.hl=hl;SO.dl=dl;SO.pl=[0,1,2,3].map(()=>{const L=new THREE.PointLight(st.l,0,16,1.6);lg.add(L);return L});SO.la=P.la;SO.root=root;SO.s=s;SO.st_=st;SO.bl=10;yield;
 /* aussen: Aussenhuelle der Station (dieselbe wie im Flug), dein Schiff, Fenster-Himmel, Sonne */yield*soXSJ(s);SO.HL={P:SO.P,zg:SO.zg,npc:SO.npc,im:SO.im,nroot:SO.nroot,la:SO.la,holo:SO.holo};SO.RL=null;SO.lv='hub';if(soRingP(s)){const RL=yield*soRingJ(s,st);RL.zg.forEach(g=>{});SO.RL=RL;SO.cab=soCabin()}SO.extra=[SO.lg,SO.RL&&SO.RL.rr,SO.RL&&SO.RL.nroot,SO.cab].filter(Boolean);
-/* Shader vorkompilieren: gleiche Lichter und Nebel wie innen, Probe-Figur, Aussen-Szene, in Schritten */yield*soCompileJ(root);SO.st=3;SO.ms=performance.now()-t0}catch(e){console.warn('Station',e);SO.st=9}}
+/* Shader vorkompilieren: gleiche Lichter und Nebel wie innen, Probe-Figur, Aussen-Szene, in Schritten */yield*x44ProbeJ(P,root);yield*soCompileJ(root);SO.st=3;SO.ms=performance.now()-t0}catch(e){console.warn('Station',e);SO.st=9}}
 /*-- Betreten / Verlassen --*/
-function soBoard(){if(!soHere())return toast('Erst an einer Raumstation andocken');if(DTH.on)return;const s=G.cur;if(SO.id!=s.id||SO.st!=3){soPrep(s);jobFlush('soB')}if(SO.st!=3)return toast('Die Station ist gerade nicht zugänglich');stClose();panel(null);G.gi=0;TRF.style.transition='none';TRF.style.opacity=1;G.hold=2;G.holdF=()=>soEnter(s)}
+function soBoard(){if(!soHere())return toast('Erst an einer Raumstation andocken');if(DTH.on)return;const s=G.cur;if(SO.id!=s.id||SO.pk!=x44PK(s)||SO.st!=3){soPrep(s);jobFlush('soB')}if(SO.st!=3)return toast('Die Station ist gerade nicht zugänglich');stClose();panel(null);G.gi=0;TRF.style.transition='none';TRF.style.opacity=1;G.hold=2;G.holdF=()=>soEnter(s)}
 function soEnter(s,at){if(!soOK(s)||SO.id!=s.id||SO.st!=3)return;const R=GR;G.gm=1;G.gi=0;R.free=1;R.so=s;R.mc=null;R.pl=s.body;R.ne=false;CTY.on=0;CTY.fl=0;CC.on=0;CC.car=CC.ped=CC.dr=CC.rb=null;MVF.rov=null;MVF.bs=null;MNL.on=0;NAT.on=0;GEO.on=0;MGB.on=0;if(typeof FL!='undefined')FL.on=0;ROV.on=0;
 const E=ENV(G.pl[3]);Object.assign(E,{n:'Station',g:9.81,T:[20,22],p:0,air:1,rad:0,day:24,soil:['Stationsboden',1,9,'metall'],res:[],liq:null,mh:null,fx:null,sky:null,em:[],sb:null});R.E=E;R.T=21;
 Object.assign(R,{nodes:[],sites:[],emit:[],ps:null,st:null,par:null,lamp:null,stormP:0,rain:0,dph:.3,sdir:new V3(.2,1,.3).normalize(),daylt:1,items:[],cg:{},rayL:[],pc:null,hc:null,sm:[],cl:[],ship:null,bot:null,pk:[],rs:[0,0,0],bt:4,bob:0,done:0,bm:null,t:0,ph:'walk',sd:1,h0:0});
@@ -7441,14 +7442,14 @@ R.fire=new THREE.Object3D();R.sun=new THREE.Object3D();if(!R.hg||R.hg.length!=(N
 {const kp=new Set([SO.root,SO.lg,SO.cab,SO.RL&&SO.RL.rr,SO.RL&&SO.RL.nroot,FPR.im,FPR.ds,LZ.beam,LZ.beam2,LZ.gl,LZ.sp,LZ.ring].concat(JP.fx?[JP.fx.pt,...JP.fx.fl]:[]).filter(Boolean)),old=GS.children.filter(o=>!kp.has(o));old.forEach(o=>GS.remove(o));if(GS.fog)GS.fog.f0=null;try{memFree(old)}catch(e){console.warn(e)}}
 GS.background=null;GS.fog=new THREE.Fog(0x000000,200,700);R.g=new THREE.Group();GS.add(R.g);if(SO.root.parent!==GS)GS.add(SO.root);[SO.lg,SO.RL&&SO.RL.rr,SO.RL&&SO.RL.nroot,SO.cab].forEach(o=>{if(o&&o.parent!==GS)GS.add(o)});R.dl=SO.dl;SO.ev=null;SO.cf=SO.cf||new THREE.Vector3();soLvSet(at&&at.lv=='ring'&&SO.RL?'ring':'hub');
 lzInit();jpInit();TL.hk=null;TL.drill=0;SC.t=0;bmEnd();HB.in=0;HB.cyc=null;HB.lt=null;hbClear();
-const tz=s.ports.length?20:20;R.x=at&&at.x!=null?at.x:0;R.z=at&&at.z!=null?at.z:11.2;R.yaw=at&&at.yaw!=null?at.yaw:Math.PI;R.pit=-.04;if(!soOk(R.x,R.z)){if(SO.lv=='ring'){const q=SO.P.shaft[0];R.x=q.x;R.z=q.z+2.4}else{R.x=0;R.z=11.2}}locoReset(R);
+const tz=s.ports.length?20:20;const s0=x44S0();R.x=at&&at.x!=null?at.x:s0[0];R.z=at&&at.z!=null?at.z:s0[1]+11.2;R.yaw=at&&at.yaw!=null?at.yaw:Math.PI;R.pit=-.04;if(!x44OkAt(R.x,R.z,at)){if(at)at.fl=0;if(SO.lv=='ring'){const q=SO.P.shaft[0];R.x=q.x;R.z=q.z+2.4}else{R.x=s0[0];R.z=s0[1]+11.2}}locoReset(R);x44EnterY(at);
 if(!SO.pw){SO.pw=1;soNpc=pmW(soNpc,4);soNpcDraw=pmW(soNpcDraw,4);soHud=pmW(soHud,6)}soSkySet();soXSun();SO.xv=true;soStyle(s);SO.on=1;SO.t=0;SO.hT=0;SO.aT=25+Math.random()*30;SO.sT=0;SO.cz=-1;SO.vz=null;save.sti={id:s.id,lv:SO.lv,x:R.x,z:R.z,yaw:R.yaw};store();if(at&&at.lv=='aufz'&&SO.RL)soEvStart(at.d||'down',at.j||0,at.t||0);
 bt.dn.textContent='Zurück';bt.up.textContent='Vorwärts';bt.bo.textContent='Rennen';bt.wp.style.display=bt.vw.style.display='none';xh.style.display='none';qlDens();trans(.6);soSnd(1);mEvt('station',1,s.id);
 if(!SO.seen)SO.seen={};if(!SO.seen[s.id]){SO.seen[s.id]=1;toast('Willkommen auf '+s.n+' – Schwerkraft-Platten im Boden (1 g) und Atemluft: der Helm ist ab (O = Helm auf/ab)');G.tt=6}else{toast(s.n+' · Andockhalle');G.tt=3}}
 /* Verlassen (aus gOff): Station bleibt gebaut, solange du angedockt bist */
 function soLeave(){const R=GR;if(!R.so)return;R.so=null;SO.on=0;SO.ev=null;if(SO.HL)soLvSet('hub');if(SO.cab)SO.cab.visible=false;delete save.sti;soSnd(0);store()}
 /* Zurueck ins Schiff durch den Tunnel (wie die Bodenluke beim Aussteigen) */
-function soToShip(){if(!GR.so)return;save.sti={id:GR.so.id,x:0,z:11.2,yaw:Math.PI};enterInt();I.rampOn=1;toast('An Bord – hinsetzen (Pilotensitz) und abdocken, oder durch die Luke zurück in die Station')}
+function soToShip(){if(!GR.so)return;{const s0=x44S0();save.sti={id:GR.so.id,x:s0[0],z:s0[1]+11.2,yaw:Math.PI}}enterInt();I.rampOn=1;toast('An Bord – hinsetzen (Pilotensitz) und abdocken, oder durch die Luke zurück in die Station')}
 /* Spielstand: in der Station gespeichert -> wieder dort */
 function soRestore(){const d=save.sti;if(!d||!save.crash)return;const s=STN.find(q=>q.id==d.id);if(!soOK(s)){delete save.sti;return}try{const pt=dkpPort(s)||s.ports.reduce((a,b)=>a.D.distanceTo(ship.position)<b.D.distanceTo(ship.position)?a:b);ship.position.copy(pt.D);ship.quaternion.copy(pt.Q);dkClamp(pt,1);
 G.st='docked';PH.v.set(0,0,0);PH.w.set(0,0,0);G.thr=0;FA.ok=0;DK.seq=null;G.dport=pt;pt.st=2;G.cur=s;G.near=s.body;soPrep(s);jobFlush('soB');if(SO.st!=3)return;I.wk=0;G.gi=0;if(wk)wk.style.display='none';soEnter(s,d)}catch(e){console.warn(e);delete save.sti}}
@@ -7462,15 +7463,15 @@ kronos:['Das Teleskop hört nie weg. Seit dem Signal schon gar nicht.','Titan un
 SOANN={gen:['Durchsage: Bitte halten Sie die Schleusenbereiche frei.','Durchsage: Die Kantine bietet heute die Mahlzeit des Tages an.','Durchsage: Händler in der Markthalle haben neue Ware erhalten.','Durchsage: Der nächste Frachter legt in Kürze an Bucht 2 an.'],
 gaia:['Durchsage: Union-Zollkontrolle in der Andockhalle.','Durchsage: Ringrotation stabil, alle Systeme normal.'],ares:['Durchsage: Schweissarbeiten in der Werft – Schutzbrillen tragen.','Durchsage: Schichtwechsel im Trockendock.'],ceres:['Durchsage: Die Börse schliesst nie. Viel Glück beim Handeln!','Durchsage: Wassereis-Preise gestiegen.'],
 valhalla:['Durchsage: Strahlungswerte im grünen Bereich.'],kronos:['Durchsage: Das Teleskop schwenkt – bitte nicht erschrecken.','Durchsage: Ruhezeit im Observatorium.']};
-function soStep(dt){const R=GR,s=R.so;if(!s||!SO.P)return;SO.t+=dt;if(SO.ev){soEvStep(dt);return}if(R.ph=='walk'){locoG(dt);R.mv=R.spd>.5}camFoot(R,dt,0);const RG=SO.lv=='ring';if(RG)soRingPre();
+function soStep(dt){const R=GR,s=R.so;if(!s||!SO.P)return;SO.t+=dt;if(SO.ev){soEvStep(dt);return}if(R.ph=='walk'){locoG(dt);R.mv=R.spd>.5}x44Layer(dt);camFoot(R,dt,0);const RG=SO.lv=='ring';x44Step(dt);if(RG)soRingPre();
 /* Zone der Kamera -> sichtbare Zonen */const P=SO.P,cq=RG?SO.cf:GC.position,cs=soShape(cq.x,cq.z)||soShape(R.x,R.z);if(cs&&cs.z!==SO.cz){SO.cz=cs.z;SO.vz=P.pvs[cs.z];SO.zg.forEach((g,i)=>g.visible=SO.vz.has(i));if(RG)SO.zg.forEach((g,i)=>g.children.forEach(m=>{if(m.userData.cs==null)m.userData.cs=m.castShadow;m.castShadow=m.userData.cs&&i==cs.z}));SO.xv=P.zw?[...SO.vz].some(i=>P.zw[i]):true}
 /* Schatten-Lampe folgt dir */const dl=SO.dl,ts=30/1024,sx=Math.round(R.x/ts)*ts,sz=Math.round(R.z/ts)*ts;/* auf Schatten-Texel einrasten: Schatten springen beim Laufen nicht */dl.position.set(sx+3,22,sz+5);dl.target.position.set(sx,0,sz);dl.target.updateMatrixWorld();
 /* Punktlichter an den naechsten Leuchten (4 Mal pro Sekunde neu verteilt, weich ueberblendet) */if((SO.lT=(SO.lT||0)-dt)<=0){SO.lT=.25;const cp=RG?SO.cf:GC.position,vz=SO.vz;SO.lc=SO.la.filter(a=>!vz||vz.has(a[5])).map(a=>[a,(a[0]-cp.x)**2+soWz(a[2]-cp.z)**2]).sort((a,b)=>a[1]-b[1]).slice(0,4).map(q=>q[0])}
 SO.pl.forEach((L,i)=>{const a=SO.lc&&SO.lc[i];if(!a){L.intensity=Math.max(0,L.intensity-dt*4);return}if(L.userData.a!==a){if(L.intensity<.05){L.userData.a=a;L.position.set(a[0],a[1],a[2]);L.color.setHex(a[3])}else{L.intensity=Math.max(0,L.intensity-dt*6);return}}L.intensity+=(a[4]*1.3-L.intensity)*Math.min(1,dt*4)});if(RG)soRingLights();
-SO.holo.forEach((h,i)=>{h.rotation.y+=dt*(.25+i*.05)});if(SO.ship){const dk=P.zones.indexOf('dock');SO.ship.visible=!SO.vz||SO.vz.has(dk);if(SO.xpad)SO.xpad.visible=SO.ship.visible;if(SO.xv&&SO.ship.visible)shipAnimS(dt)}if(SO.xrot&&s.m&&s.m.userData.rot)SO.xrot.rotation.z=s.m.userData.rot.rotation.z;if((SO.xsT=(SO.xsT||0)-dt)<=0){SO.xsT=2;soXSun()}soSkyUpd();soNpc(dt);soNpcDraw();suitStep(dt);breathe(dt);soHud();
-/* Spielstand: Ort merken */if((SO.sT+=dt)>2){SO.sT=0;save.sti={id:s.id,lv:SO.lv,x:+R.x.toFixed(2),z:+R.z.toFixed(2),yaw:+R.yaw.toFixed(3)}}
+SO.holo.forEach((h,i)=>{h.rotation.y+=dt*(.25+i*.05)});if(SO.ship){const dk=P.shipZ!=null?P.shipZ:P.zones.indexOf('dock');SO.ship.visible=!SO.vz||SO.vz.has(dk);if(SO.xpad)SO.xpad.visible=SO.ship.visible;if(SO.xv&&SO.ship.visible)shipAnimS(dt)}if(SO.xrot&&s.m&&s.m.userData.rot)SO.xrot.rotation.z=s.m.userData.rot.rotation.z;if((SO.xsT=(SO.xsT||0)-dt)<=0){SO.xsT=2;soXSun()}soSkyUpd();soNpc(dt);soNpcDraw();suitStep(dt);breathe(dt);soHud();
+/* Spielstand: Ort merken */if((SO.sT+=dt)>2){SO.sT=0;save.sti={id:s.id,lv:SO.lv,x:+R.x.toFixed(2),z:+R.z.toFixed(2),yaw:+R.yaw.toFixed(3),fl:R.fl||0}}
 /* Durchsagen */if((SO.aT-=dt)<=0){SO.aT=50+Math.random()*60;const L=(SOANN[s.id]||[]).concat(SOANN.gen),t=L[Math.floor(Math.random()*L.length)];if(!uiBlock()&&!(G.tt>1)){toast('📢 '+t);G.tt=4.5;soChime()}}
-/* zurueck ins Schiff: im Tunnel bis zur Rampe gehen */if(!RG&&R.ph=='walk'&&R.z<10.25&&Math.abs(R.x)<1.6&&!uiBlock()){soToShip();return}
+/* zurueck ins Schiff: im Tunnel bis zur Rampe gehen */if(!RG&&R.ph=='walk'&&x44AtShip(R)&&!uiBlock()){soToShip();return}
 if(G.tt>0){G.tt-=dt;if(G.tt<=0)tst.style.display='none'}}
 function shipAnimS(dt){try{animNav(SO.ship,T)}catch(e){}}
 /* HUD oben links (10 Mal pro Sekunde) */
@@ -7478,10 +7479,10 @@ function soHud(){if((SO.hT-=G.rdt||.016)>0)return;SO.hT=.1;if(SO.lv=='ring')retu
 /*-- Ziele fuer [E]: wichtige NPCs (Handel/Dienst), Leute (kurzer Satz), Theke, Sofa, Koje, Tueren, Tunnel --*/
 function soTarget(){const R=GR,P=SO.P;if(!P||R.ph!='walk')return null;const ax=-Math.sin(R.yaw),az=-Math.cos(R.yaw);let best=null,bs=1e9;
 const tst2=(x,z,rg,o)=>{const dx=x-R.x,dz=soWz(z-R.z),d=Math.hypot(dx,dz);if(d>rg)return;const f=d<.8?1:(dx*ax+dz*az)/d;if(f<.35)return;const sc=d-f*.8;if(sc<bs){bs=sc;best=o}};
-for(const n of SO.npc){const vd=n.vd;tst2(n.x,n.z,vd?2.8:2.2,{k:'so',t:'npc',n,l:vd?vd.n+' ('+vd.rn+') ansprechen':'Ansprechen'})}
-for(const o of P.ia)tst2(o.x,o.z,o.rg,{k:'so',t:o.t,o,l:o.l});return best}
+for(const n of (R.fl?[]:SO.npc)){const vd=n.vd;tst2(n.x,n.z,vd?2.8:2.2,{k:'so',t:'npc',n,l:vd?vd.n+' ('+vd.rn+') ansprechen':'Ansprechen'})}
+for(const o of P.ia){if(o.fl!=null&&o.fl!=(R.fl||0))continue;tst2(o.x,o.z,o.rg,{k:'so',t:o.t,o,l:o.l})}return best}
 function soRoleN(r){return{hafen:'Hafenmeister',handel:'Händlerin',ausr:'Ausrüster',bp:'Bauplan-Händler',kristall:'Kristallhändlerin',bar:'Barkeeper',werft:'Werftmeister',leitung:'Stationsleitung'}[r]||'Bewohner'}
-function soUse(t){const s=GR.so;if(!s)return;if(t.t=='npc'){const n=t.n,vd=n.vd;n.wait=4;sfx('ui');if(!vd){const L=(SOTALK[s.id]||[]).concat(SOTALK.gen),k=(n.i*7+Math.floor(SO.t/12))%L.length;toast('🧑‍🚀 '+L[k]);G.tt=4.5;return}soTalk(n);return}
+function soUse(t){const s=GR.so;if(!s)return;if(x44Use(t))return;if(t.t=='npc'){const n=t.n,vd=n.vd;n.wait=4;sfx('ui');if(!vd){const L=(SOTALK[s.id]||[]).concat(SOTALK.gen),k=(n.i*7+Math.floor(SO.t/12))%L.length;toast('🧑‍🚀 '+L[k]);G.tt=4.5;return}soTalk(n);return}
 if(t.t=='aufz')return soAufz(t.o);if(t.t=='meal')return soMeal(8);if(t.t=='ship')return soToShip();if(t.t=='rest'){save.suit.en=100;save.suit.o2=100;VS.h=Math.min(10,VS.h+1);sfx('pw');return toast('Kurz ausgeruht – Energie und Sauerstoff voll, Gesundheit +1')}
 if(t.t=='bed'){VS.h=10;save.ls.w=Math.max(save.ls.w,60);save.ls.f=Math.max(save.ls.f,60);save.suit.en=100;save.suit.o2=100;save.suit.int=Math.max(save.suit.int||0,90);sfx('lvl');return toast('Ausgeschlafen in der Gast-Koje – Gesundheit voll')}
 if(t.t=='door'){sfx('beep');return toast('🔒 Quartier '+t.o.no+': verschlossen – privat')}}
@@ -7503,10 +7504,10 @@ T.blob=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const 
 T.envC=(()=>{const c=document.createElement('canvas');c.width=256;c.height=128;const x=c.getContext('2d'),g=x.createLinearGradient(0,0,0,128);g.addColorStop(0,'#5a6680');g.addColorStop(.45,'#9aa8bc');g.addColorStop(.55,'#2a3040');g.addColorStop(1,'#101318');x.fillStyle=g;x.fillRect(0,0,256,128);x.fillStyle='#e8f4ff';for(let i=0;i<8;i++)x.fillRect(i*32+6,14,20,5);x.fillStyle='#4ae0ff';x.fillRect(0,62,256,2);const t=new THREE.CanvasTexture(c);t.mapping=THREE.EquirectangularReflectionMapping;return t})();
 yield;SO.T=T}
 /* Innen-Atlas: Hoehe/Rauheit/Normal einmal je Grafikstufe (geteilt), Farbe je Station (Aufkleber, Kennungen). Jede Kachel ein Schritt. */
-function* soAtlJ(s){const T=SO.T,S=[512,1024,2048][qlTier()]||1024,an=R3&&R3.capabilities?Math.min(qlTier()==2?16:8,R3.capabilities.getMaxAnisotropy()):4;let nw=0;
-if(!T.A||T.A.S!==S){const A=atlNew(S);for(let i=0;i<16;i++){atlPaint(A,i,'hr',p=>atlInner(p,i,null));yield}yield*atlNormJ(A,3);[T.tC,T.tN,T.tR].forEach(t=>{if(t)t.dispose()});T.A=A;A.stn=null;T.tC=atlTex(A.C,an);T.tN=atlTex(A.N,an);T.tR=atlTex(A.R,an);T.k={};ATLI.forEach((n,i)=>T.k[n]=atlTile(A,i));nw=1;
+function* soAtlJ(s){const T=SO.T,S=[1024,2048,4096][qlTier()]||2048,an=R3&&R3.capabilities?Math.min(qlTier()==2?16:8,R3.capabilities.getMaxAnisotropy()):4;let nw=0;
+if(!T.A||T.A.S!==S){const A=atlNew(S);for(let i=0;i<16;i++){atlPaint(A,i,'hr',p=>{atlInner(p,i,null);x44Wear(p,i)});yield}yield*atlNormJ(A,3);[T.tC,T.tN,T.tR].forEach(t=>{if(t)t.dispose()});T.A=A;A.stn=null;T.tC=atlTex(A.C,an);T.tN=atlTex(A.N,an);T.tR=atlTex(A.R,an);T.k={};ATLI.forEach((n,i)=>T.k[n]=atlTile(A,i));nw=1;
 if(SO.M){[SO.M.atl,SO.M.W&&SO.M.W.atl].forEach(m=>{if(!m)return;m.map=T.tC;m.normalMap=T.tN;m.roughnessMap=m.metalnessMap=m.emissiveMap=T.tR})}}
-if(T.A.stn==null){const ctx=T.A.C.getContext('2d');ctx.clearRect(0,0,S,S);for(let i=0;i<16;i++){atlPaint(T.A,i,'c',p=>atlInner(p,i,null));yield}T.A.stn='gen';T.tC.needsUpdate=true;if(R3&&R3.initTexture){try{R3.initTexture(T.tC)}catch(e){}}yield}
+if(T.A.stn==null){const ctx=T.A.C.getContext('2d');ctx.clearRect(0,0,S,S);for(let i=0;i<16;i++){atlPaint(T.A,i,'c',p=>{atlInner(p,i,null);x44Wear(p,i)});yield}T.A.stn='gen';T.tC.needsUpdate=true;if(R3&&R3.initTexture){try{R3.initTexture(T.tC)}catch(e){}}yield}
 if(nw&&R3&&R3.initTexture){try{R3.initTexture(T.tN)}catch(e){}yield;try{R3.initTexture(T.tR)}catch(e){}yield}}
 /* Bildschirm-Atlas (2 Spalten x 16 Zeilen, je 512 x 128): 0-15 Anzeigen, 16/17 Fluchtweg-Pfeile, 18-31 Raum-Beschriftungen */
 function soScr(s,P2){const T=soTex(),f=FAC[s.f]||{c:'#5aa8ff',n:''},ac=f.c;if(!T.scr){const c=document.createElement('canvas');c.width=1024;c.height=2048;T.scrC=c;T.scr=new THREE.CanvasTexture(c);T.scr.anisotropy=4}
@@ -7536,7 +7537,7 @@ nC:C(0x4ae0ff),nM:C(0xff4ad8),nA:C(0xffb030),nG:C(0x5aff8a),nW:C(0xeaf4ff),nR:C(
 holo:new THREE.MeshBasicMaterial({color:0x4ae0ff,transparent:true,opacity:.17,blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false,side:THREE.DoubleSide}),
 vm:Std({vertexColors:true,roughness:.38,metalness:.75}),vs:Std({vertexColors:true,roughness:.45,metalness:.25}),vf:Std({vertexColors:true,roughness:.9,metalness:0,envMapIntensity:.1}),vn:new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false}),
 org:C(0xe46a18),evb:new THREE.MeshBasicMaterial({color:0xffb030,toneMapped:false}),cone:new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.085,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,toneMapped:false}),npc:new THREE.MeshStandardMaterial({color:0xffffff,roughness:.62,metalness:.05}),blob:new THREE.MeshBasicMaterial({map:T.blob,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4})};
-M.tint={w:new THREE.Color(),u:new THREE.Color(),k:new THREE.Color(1,1,1),c:new THREE.Color(1,1,1),f:new THREE.Color(1,1,1),r:new THREE.Color(1,1,1),p:new THREE.Color(1,1,1),x:new THREE.Color(1,1,1)};soMatsW(M,T);return M}
+M.tint={w:new THREE.Color(),u:new THREE.Color(),k:new THREE.Color(1,1,1),c:new THREE.Color(1,1,1),f:new THREE.Color(1,1,1),r:new THREE.Color(1,1,1),p:new THREE.Color(1,1,1),x:new THREE.Color(1,1,1)};soMatsW(M,T);x44Mats(M);return M}
 /* Stil je Fraktion: Wandfarbe, Akzent, Neon, Licht, Farbtoene fuer den Atlas */
 function soStyle(s){const M=soMats(),f=s.f,ac=new THREE.Color((FAC[f]||{c:'#5aa8ff'}).c),rock=s.ty=='rock';
 const st={union:{w:0xeef2f6,u:0x8a94a2,a:ac,n:0x4ae0ff,h:[0xcfe4ff,0x3a4050,.48],d:[0xfff4e8,.7],l:0xe8f2ff,fl:0xd8dde4,p:0x34466a},mars:{w:0xd8cabc,u:0x6a5a4e,a:ac,n:0xffa040,h:[0xffd8b8,0x40302a,.45],d:[0xffe0c0,.68],l:0xffe0c0,fl:0xd6c4b0,p:0x6a3a2a},
@@ -7615,7 +7616,7 @@ B.quad(zn,'gls',[d[0],S.h+.6,d[1]],[c[0],S.h+.6,c[1]],[cx,S.h+2.2,cz],[cx,S.h+2.
 B.add(zn,'nC',GE.box,(c[0]+d[0])/2,S.h-.05,(c[1]+d[1])/2,Math.hypot(c[0]-d[0],c[1]-d[1]),.05,.12,Math.atan2(c[0]-d[0],c[1]-d[1])+Math.PI/2)}}
 else if(S.skyR&&S.rect)soSkyIn(P,B,S);else B.ring(zn,'cei',S.poly,S.h,-1,2.4,.6,.72);
 /* Deckenlicht: Leuchtstreifen und Licht-Anker (warm in Bar/Aufenthalt/Quartier, kuehl in Werft/Halle) */const lt=S.h-.03,lc=soLtC(S,st);if(S.rect){const[x0,z0,x1,z1]=S.rect,w=x1-x0,d=z1-z0,lng=w>d,nr=Math.max(1,Math.round((lng?d:w)/6)),Ln=(lng?w:d)-2;
-for(let i=0;i<nr;i++){const t=(i+.5)/nr,cx=lng?(x0+x1)/2:x0+w*t,cz=lng?z0+d*t:(z0+z1)/2;B.add(zn,'nW',GE.box,cx,lt,cz,lng?Ln:.2,.04,lng?.2:Ln);B.add(zn,'metD',GE.box,cx,lt+.02,cz,lng?Ln+.1:.34,.03,lng?.34:Ln+.1);if(S.ty!='tuer')P.la.push([cx,S.h-.6,cz,lc,S.ty=='bar'?1.3:1.1,S.z]);if(S.h>=4.5&&S.ty!='rstr'&&!P.wrap)P.cone.push([cx,S.h-.1,cz,S.h-.15,Math.min(2.8,S.h*.32),lc,S.z])}}
+for(let i=0;i<nr;i++){const t=(i+.5)/nr,cx=lng?(x0+x1)/2:x0+w*t,cz=lng?z0+d*t:(z0+z1)/2;B.add(zn,'nW',GE.box,cx,lt,cz,lng?Ln:.2,.04,lng?.2:Ln);B.add(zn,'metD',GE.box,cx,lt+.02,cz,lng?Ln+.1:.34,.03,lng?.34:Ln+.1);if(S.ty!='tuer'&&!S.cmd)P.la.push([cx,S.h-.6,cz,lc,S.ty=='bar'?1.3:1.1,S.z]);if(S.h>=4.5&&S.ty!='rstr'&&!P.wrap&&!S.cmd)P.cone.push([cx,S.h-.1,cz,S.h-.15,Math.min(2.8,S.h*.32),lc,S.z])}}
 else if(S.ng){const[cx,cz,ap,n]=S.ng;for(let i=0;i<n;i++){const a=(i)*2*Math.PI/n,r=ap*.78;B.add(zn,'nW',GE.box,cx+Math.cos(a)*r,lt,cz+Math.sin(a)*r,.4,.05,ap*.35,-a+Math.PI/2);if(i%2==0)P.la.push([cx+Math.cos(a)*r*.8,S.h-.8,cz+Math.sin(a)*r*.8,lc,1.3,S.z])}}}}
 /*-- Andock-Tunnel: Schlauch mit Rippen (beidseitig sichtbar), Gitterboden, Lichtband, Handlaeufe --*/
 function soTube(P,B,S,st){const GE=soGeo(),[x0,z0,x1,z1]=S.rect,zn=S.zn,pr=[[-1.5,0],[-1.5,2.25],[-.9,2.9],[.9,2.9],[1.5,2.25],[1.5,0]],z0t=z0-5.5;/* reicht bis unter den Schiffsbauch */
@@ -7638,7 +7639,7 @@ B.add(zn,'met',GE.c16,cx-ox,h-.32,cz-oz,.34,len,.34,ry,Math.PI/2);for(let t=-len
 /* Fluchtweg-Pfeile: Richtung des Ausgangs mit weniger Schritten bis zur Andockhalle */const ends=P.open.filter(o=>o.o===S);if(ends.length>=1&&hop.size){let best=null;ends.forEach(o=>{const hp=hop.has(o.S)?hop.get(o.S):99;if(!best||hp<best.hp)best={o,hp}});const dx=best.o.mx-cx,dz=best.o.mz-cz,dl=Math.hypot(dx,dz)||1;
 for(const k of[-1,1]){const wx=L?cx:(k>0?x1-.03:x0+.03),wz=L?(k>0?z1-.03:z0+.03):cz,nry=L?(k>0?Math.PI:0):(k>0?-Math.PI/2:Math.PI/2),ux=Math.cos(nry),uz=-Math.sin(nry),rt=(dx*ux+dz*uz)/dl>0;scr(zn,rt?16:17,wx,.45,wz,.8,.2,nry)}}}
 /* Raum-Beschriftung (Deck, Nummer, Name) an jeder Oeffnung auf der Raumseite */if(S.lt>=0){P.open.forEach(o=>{if(o.S!==S)return;const E=o.E,y=Math.min(o.h+.62,S.h-.35);if(y<o.h+.4)return;const x=o.mx-E.nx*.03,z=o.mz-E.nz*.03;scr(zn,S.lt,x,y,z,1.4,.35,Math.atan2(-E.nx,-E.nz))})}
-/* Notfall-Ausruestung neben Oeffnungen: Feuerloescher, Sauerstoffmasken, Erste Hilfe */P.open.forEach((o,j)=>{if(o.S!==S||S.ty=='tun')return;const E=o.E,ux=E.ux,uz=E.uz,ry=Math.atan2(-E.nx,-E.nz),put=(d,fn)=>{const ex=(d>0?o.b:o.a),x=ex[0]+ux*d-E.nx*.12,z=ex[1]+uz*d-E.nz*.12;if(soAt(P,x-E.nx*.3,z-E.nz*.3)!==S||soAt(P,x+E.nx*.25,z+E.nz*.25))return;const q=P.sh[S.i].seg[S.E.indexOf(E)],t=((x+E.nx*.12-E.a[0])*ux+(z+E.nz*.12-E.a[1])*uz)/E.L;if(!q||!q.some(g=>g.c=='x'&&t>=g.t0+.02&&t<=g.t1-.02))return;fn(x,z)};
+/* Notfall-Ausruestung neben Oeffnungen: Feuerloescher, Sauerstoffmasken, Erste Hilfe */P.open.forEach((o,j)=>{if(o.S!==S||S.ty=='tun')return;const E=o.E,ux=E.ux,uz=E.uz,ry=Math.atan2(-E.nx,-E.nz),put=(d,fn)=>{const ex=(d>0?o.b:o.a),x=ex[0]+ux*d-E.nx*.12,z=ex[1]+uz*d-E.nz*.12;if(soAt(P,x-E.nx*.3,z-E.nz*.3)!==S||soAt(P,x+E.nx*.25,z+E.nz*.25))return;const q=S.seg[S.E.indexOf(E)],t=((x+E.nx*.12-E.a[0])*ux+(z+E.nz*.12-E.a[1])*uz)/E.L;if(!q||!q.some(g=>g.c=='x'&&t>=g.t0+.02&&t<=g.t1-.02))return;fn(x,z)};
 put(1.05,(x,z)=>{B.add(zn,'metD',GE.box,x,.62,z,.22,.06,.1,ry);B.add(zn,'red*',GE.c16,x-E.nx*.08,.62,z-E.nz*.08,.17,.52,.17);B.add(zn,'blk',GE.c8,x-E.nx*.08,.92,z-E.nz*.08,.08,.1,.08);B.add(zn,'red',GE.box,x,1.32,z,.24,.24,.02,ry);B.add(zn,'wht',GE.box,x-E.nx*.012,1.32,z-E.nz*.012,.12,.03,.02,ry)});
 put(-1.05,(x,z)=>{if(j%2){B.add(zn,'yel*',GE.box,x,1.5,z,.5,.34,.14,ry);B.add(zn,'blk',GE.box,x-E.nx*.075,1.5,z-E.nz*.075,.42,.05,.01,ry);B.add(zn,'nA',GE.box,x-E.nx*.075,1.62,z-E.nz*.075,.05,.05,.02,ry)}else{B.add(zn,'wht*',GE.box,x,1.45,z,.46,.36,.14,ry);B.add(zn,'nG',GE.box,x-E.nx*.075,1.45,z-E.nz*.075,.18,.05,.01,ry);B.add(zn,'nG',GE.box,x-E.nx*.075,1.45,z-E.nz*.075,.05,.18,.01,ry)}})});
 /* Hallen: Lueftungsrohr mit Haltern an der laengsten Aussenwand, Kabeltrasse */if(S.rect&&S.ty!='gang'&&S.ty!='tun'&&S.ty!='tuer'&&h>=4.5){let best=null;S.seg.forEach((cls,k)=>cls.forEach(q=>{if(q.c=='x'&&q.L>6&&(!best||q.L>best.L))best=q}));if(best){const E=best.E,a=best.a,b=best.b,L=best.L-1.2,mx=(a[0]+b[0])/2-E.nx*.55,mz=(a[1]+b[1])/2-E.nz*.55,ry=Math.atan2(E.ux,E.uz),y=h-.7;
@@ -7915,7 +7916,7 @@ if(g.index){const X=g.index.array;for(let i=0;i<X.length;i+=3){idx[io+i]=X[i]+vo
 const ge=new THREE.BufferGeometry();names.forEach(n=>ge.setAttribute(n,new THREE.BufferAttribute(A[n],L[0].geometry.attributes[n].itemSize)));ge.setIndex(new THREE.BufferAttribute(idx,1));ge.computeBoundingSphere();
 const me=new THREE.Mesh(ge,mt);me.renderOrder=L[0].renderOrder;me.userData.xm=1;out.push(me)}return out}
 function* soXSJ(s){sx43Win(s,1);try{yield*soXSJ0(s)}finally{sx43Win(s,0)}}
-function* soXSJ0(s){const sc=new THREE.Scene();sc.background=new THREE.Color(0);const pt=G.dport&&G.dport.s===s?G.dport:s.ports[0],u=s.m.userData.x41||{lm:[],ln:[]},rot=s.m.userData.rot,lt=new Set(s.m.userData.lights||[]);
+function* soXSJ0(s){const sc=new THREE.Scene();sc.background=new THREE.Color(0);const pt=x44Pt(s),u=s.m.userData.x41||{lm:[],ln:[]},rot=s.m.userData.rot,lt=new Set(s.m.userData.lights||[]);
 const lv=[...u.lm,...u.ln],v0=lv.map(o=>o.visible);u.lm.forEach(o=>{let r=false;for(let q=o;q;q=q.parent)if(q===rot)r=true;o.visible=!r});u.ln.forEach(o=>o.visible=false);const ts=u.tun?u.tun.scale.z:1;if(u.tun)u.tun.scale.z=1;const bv=pt.beam?pt.beam.visible:false;if(pt.beam)pt.beam.visible=false;
 let stat=[],rm=[],pm=[];const inP=o=>{for(let p=o;p;p=p.parent)if(p===pt.g)return true;return false};try{stat=yield*soXMergeJ(s.m,o=>{if(lt.has(o)||inP(o))return true;for(let p=o;p;p=p.parent)if(p===rot)return true;return false});pm=yield*soXMergeJ(s.m,o=>lt.has(o)||!inP(o));if(rot)rm=yield*soXMergeJ(rot,o=>lt.has(o))}finally{lv.forEach((o,i)=>o.visible=v0[i]);if(u.tun)u.tun.scale.z=ts;if(pt.beam)pt.beam.visible=bv;s.m.updateMatrixWorld(true)}SO.bl=21;yield;
 const Wp=new THREE.Matrix4().compose(pt.P,pt.Q,new THREE.Vector3(1,1,1)),Mi=new THREE.Matrix4().makeScale(1/SOK,1/SOK,1/SOK).multiply(Wp.invert()).multiply(s.m.matrixWorld),gS=new THREE.Group();gS.matrixAutoUpdate=false;gS.matrix.copy(Mi);gS.name='aussen';sc.add(gS);stat.forEach(m=>gS.add(m));const gP=new THREE.Group();pm.forEach(m=>gP.add(m));gS.add(gP);SO.xpad=gP;
@@ -7924,7 +7925,7 @@ SO.bl=22;yield;/* dein Schiff: Kopie wie am Boden (SHX.S), Fahrwerk aus, Rampe o
 v.scale.setScalar(SHX.S);v.position.set(0,-SHX.foot*SHX.S,0);try{rampPose(v,1)}catch(e){}/* 3.42: Schiffskopie im Fenster zusammengelegt (vorher ca. 98 Zeichenaufrufe) */const vm=new THREE.Group();vm.position.copy(v.position);vm.scale.copy(v.scale);(yield*soXMergeJ(v)).forEach(m=>vm.add(m));sc.add(vm);SO.ship=vm;
 const am=new THREE.AmbientLight(0x334466,.22),sl=new THREE.DirectionalLight(0xfff0d8,1.75);sc.add(am,sl,sl.target);SO.xsl=sl;if(SO.sky)sc.add(SO.sky);SO.xs=sc;SO.xpt=pt;soXSun();SO.bl=23;yield}
 function soXSun(){const sl=SO.xsl,pt=SO.xpt;if(!sl||!pt||!G.pl||!G.pl[0])return;const d=G.pl[0].pos.clone().sub(pt.P).normalize().applyQuaternion(pt.Q.clone().invert());sl.position.copy(d).multiplyScalar(400);sl.target.position.set(0,0,0);sl.target.updateMatrixWorld()}
-function soRender(){const xc=(SO.lv=='ring'||SO.ev)&&SOX.XC?SOX.XC:GC,bl=SO.on&&soBloomOk();if(bl){try{soBloomInit();R3.setRenderTarget(SOBL.rt)}catch(e){SOBL.bad=1}}if(SO.xv&&SO.xs){R3.autoClear=false;R3.clear();R3.render(SO.xs,xc);R3.clearDepth();R3.render(GS,GC);R3.autoClear=true}else{if(bl)R3.clear();R3.render(GS,GC)}if(bl&&!SOBL.bad){try{soBloomPass()}catch(e){console.warn(e);SOBL.bad=1;R3.setRenderTarget(null)}}}
+function soRender(){const xc=(SO.lv=='ring'||SO.ev)&&SOX.XC?SOX.XC:x44XC(),bl=SO.on&&soBloomOk();if(bl){try{soBloomInit();R3.setRenderTarget(SOBL.rt)}catch(e){SOBL.bad=1}}if(SO.xv&&SO.xs&&x44WinVis()){R3.autoClear=false;R3.clear();R3.render(SO.xs,xc);R3.clearDepth();R3.render(GS,GC);R3.autoClear=true}else{if(bl)R3.clear();R3.render(GS,GC)}if(bl&&!SOBL.bad){try{soBloomPass()}catch(e){console.warn(e);SOBL.bad=1;R3.setRenderTarget(null)}}}
 /* alte Station freigeben: eigene Netze ja, geteilte (Schiffsmodell, Grundformen, Aussenhuelle im Flug) nein */
 function soDrop(){const keep=new Set(Object.values(soGeo()));if(typeof vis!='undefined'&&vis)vis.traverse(o=>{if(o.geometry)keep.add(o.geometry)});if(SO.fig)SO.fig.traverse(o=>{if(o.geometry)keep.add(o.geometry)});
 if(SO.root){const old=SO.root;if(old.parent)old.parent.remove(old);old.traverse(o=>{if(o.geometry&&!keep.has(o.geometry))o.geometry.dispose()});SO.root=null}
@@ -7945,9 +7946,9 @@ const cam=GC;for(let i=0;i<A.L.length;i++){sc.add(A.L[i]);try{R3.compile(sc,cam)
    NPCs, Lichter und Kamera werden mit derselben Biegung (soRB) eingetragen. Ueber die Naht s = 0/C laeuft alles ohne Sprung (soWz = kuerzeste Differenz).
  Aussen = innen: die Ringhuelle im Flug wird aus DEMSELBEN Plan gebaut (sxHull) und genauso gebogen (soBendGeo) – Fenster, Oberlichter, Glasboeden an denselben Stellen.
  Drehung: om = sqrt(9,81 / R) (1 g am Boden des Rings). Aufzug in einer Speiche: Kabine mit Fenster, ca. 12 s, Schwerkraft-Anzeige 0 -> 1 g. */
-const SOR={gaia:{C:864,n:18},valhalla:{C:720,n:15}};
-function soRingP(s){const d=SOR[s&&s.id];if(!d)return null;if(d.R)return d;d.R=d.C/(2*Math.PI);d.Ls=d.C/d.n;d.sw=3.5;d.sb=4.1;d.W=9;d.h=11;d.hs=4.4;d.hy=[6,9.8];
-d.sp=[0,1,2,3].map(j=>d.C*(j/4+1/8));d.om=Math.sqrt(9.81/d.R);return d}
+const SOR={gaia:{R:507,R0:480},valhalla:{R:423,R0:400}};/* 3.44: Boden des Aussenrings (ro - 3 m), Drehung wie aussen */
+function soRingP(s){const d=SOR[s&&s.id];if(!d)return null;if(d.Ls)return d;d.C=2*Math.PI*d.R;d.n=Math.round(d.C/48);d.Ls=d.C/d.n;d.sw=3.5;d.sb=4.1;d.W=9;d.h=11;d.hs=4.4;d.hy=[6,9.8];
+d.sp=[0,1,2,3].map(j=>d.C*(j/4+1/8));d.om=Math.sqrt(9.81/(d.R0||d.R));return d}
 function soWz(d){const P=SO.P,C=P&&P.wrap;return C?d-C*Math.round(d/C):d}
 /* flach -> Ring-Rahmen F_A (Meter): Punkt und Normale */
 function soRF(w,y,s,R,o){const a=s/R,c=Math.cos(a),n=Math.sin(a),r=R-y;o[0]=w;o[1]=R-r*c;o[2]=r*n;return o}
@@ -7978,7 +7979,7 @@ if(src!==g)src.dispose();return res}
 /*-- Plan des Wohnrings: Wohnstrasse in der Mitte (hoch, Fensterbaender oben, Oberlichter, Glasboeden), seitlich Bloecke (Wohnungen, Gaerten, Laeden, Kantinen, Technik) --*/
 const SORPAT=[['wohn','garten'],['laden','wohn'],['kantine','technik'],['wohn','wohn'],['garten','laden'],['technik','wohn'],['wohn','kantine'],['laden','garten'],['wohn','wohn'],['garten','technik'],['wohn','laden'],['kantine','wohn'],['wohn','garten'],['technik','wohn'],['laden','wohn'],['garten','kantine'],['wohn','technik'],['wohn','garten']];
 Object.assign(SONM,{rstr:'Wohnstrasse',rtor:'Durchgang',wohn:'Wohnungen',quart2:'Wohnung',garten:'Garten',laden:'Laden',kantine:'Kantine',technik:'Lebenserhaltung'});
-function soRingPlan(s){const d=soRingP(s);if(!d)return null;const P={s,ring:d,wrap:d.C,xs:[],pd:new THREE.Vector3(0,-1,0),sh:[],ia:[],poi:[],anc:[],vend:[],la:[],cc:[],cb:[],open:[],ws:[],dr:[],holo:[],anim:[],npcN:s.id=='gaia'?[26,38,50]:[20,30,40],sc:1,rdoor:[],shaft:[]},
+function soRingPlan(s){const d=soRingP(s);if(!d)return null;const P={s,ring:d,wrap:d.C,xs:[],pd:new THREE.Vector3(0,-1,0),sh:[],ia:[],poi:[],anc:[],vend:[],la:[],cc:[],cb:[],open:[],ws:[],dr:[],holo:[],anim:[],npcN:s.id=='gaia'?[40,58,76]:[32,46,62],sc:1,rdoor:[],shaft:[]},
 R=(ty,x0,z0,x1,z1,h,zn,o)=>{const S=Object.assign({ty,nm:SONM[ty]||'Raum',h,zn,poly:[[x0,z0],[x1,z0],[x1,z1],[x0,z1]],rect:[x0,z0,x1,z1]},o||{});P.sh.push(S);return S};
 const{n,Ls,sw,sb,W,h,hs}=d,spk=d.sp.map(x=>Math.floor(x/Ls));
 for(let k=0;k<n;k++){const z0=k*Ls,z1=z0+Ls,zn='r'+k,isSp=spk.includes(k);
@@ -8021,7 +8022,7 @@ planter=(zn,x,z,dd)=>{cyl(zn,'metD*',x,0,z,dd,.55,1);cyl(zn,'soil',x,.5,z,dd-.15
 bench=(zn,x,z,ry,L)=>{const c=Math.cos(ry),sn=Math.sin(ry);box(zn,'metD*',x,0,z,L,.42,.5,ry,1);box(zn,'fab*',x,.42,z,L-.1,.08,.48,ry);box(zn,'fab*',x-sn*.22,.45,z-c*.22,L-.1,.5,.08,ry);const n=Math.max(1,Math.floor(L/.75));for(let i=0;i<n;i++){const t=(i+.5)/n-.5;poi('seat',x+c*t*L+sn*.04,z-sn*t*L+c*.04,ry,zn,{sh:.47})}};
 const doorsAt=(sd)=>P.sh.filter(S=>S.ty=='rtor'&&(sd<0?S.c[0]<0:S.c[0]>0)).map(S=>S.c[1]).concat(P.rdoor.filter(q=>q.sd==sd).map(q=>q.z)),dl=[doorsAt(-1),doorsAt(1)],nearD=(sd,z,m)=>dl[sd<0?0:1].some(q=>Math.abs(q-z)<m),nearSh=(z,m)=>P.shaft.some(q=>Math.abs(soWzP(P,q.z-z))<m);
 /* --- Wohnstrasse je Abschnitt --- */
-P.sh.filter(S=>S.ty=='rstr').forEach(S=>{const zn=S.zn,[x0,z0,x1,z1]=S.rect,k=S.seg,hole=S.hole;
+P.sh.filter(S=>S.ty=='rstr').forEach(S=>{const zn=S.zn,[x0,z0,x1,z1]=S.rect,k=S.seg%18,hole=S.hole;
 /* Gitterrost-Band mit Licht darunter in der Mitte, CAUTION-Streifen an den Kanten */const gs=(a,b)=>{if(b-a<.5)return;B.quad(zn,'fGl',[-.6,.012,a],[.6,.012,a],[.6,.012,b],[-.6,.012,b],[0,a/1.5,.8,a/1.5,.8,b/1.5,0,b/1.5],[0,1,0]);[-1,1].forEach(q=>{const xx=q*.66;B.quad(zn,'haz',[xx-.07,.014,a],[xx+.07,.014,a],[xx+.07,.014,b],[xx-.07,.014,b],[0,0,(b-a)/1.4,0,(b-a)/1.4,.33,0,.33].map((v,i)=>i%2?v:v),[0,1,0])})};
 let segs=[[z0+.4,z1-.4]];const cut=(a,b)=>{segs=segs.flatMap(([p,q])=>{const o=[];if(a>p)o.push([p,Math.min(q,a)]);if(b<q)o.push([Math.max(p,b),q]);return o.filter(w=>w[1]-w[0]>.4)})};if(hole)cut(hole[1]-.6,hole[3]+.6);P.shaft.forEach(q=>{if(q.z>z0-3&&q.z<z1+3)cut(q.z-2.6,q.z+2.6)});segs.forEach(([a,b])=>gs(a,b));
 /* Moebel-Slots alle 6 m an beiden Seiten */for(const sd of[-1,1])for(let i=0;i<8;i++){const z=z0+3+i*6,x=sd*2.55;if(nearD(sd,z,2.6)||nearSh(z,3.6))continue;if(hole&&z>hole[1]-1.5&&z<hole[3]+1.5&&Math.abs(x)<hole[2]+.6)continue;const t=(i+(sd>0?1:0)+k)%4;
@@ -8063,10 +8064,10 @@ function soWzP(P,d){const C=P.wrap;return C?d-C*Math.round(d/C):d}
 
 /*-- Wohnring bauen (in der Aufgabe 'soB', nach der Nabe): Plan, Waende, Boden/Decke, Einrichtung, Raster, Wege, Zusammenlegen, Biegen, NPCs --*/
 function* soRingJ(s,st){const d=soRingP(s);if(!d)return null;const M=soMats(),P=soRingPlan(s),B=soBld();P.cone=[];P.fmax=480;soEdges(P);SO.bl=40;yield;
-yield*soWallsJ(P,B,st);SO.bl=41;yield;soFloorCeil(P,B,st);SO.bl=42;yield;soDeco(P,B,st);soRingDeco(P,B,st);SO.bl=43;yield;soDeco2(P,B,st);SO.bl=44;yield;soCones(P,B);
-P.zw=P.zones.map(()=>true);yield*soGridJ(P);SO.bl=45;yield;soNav(P);yield*soFlowJ(P);SO.bl=46;yield;
+const RB=x44RepB(P,B);yield*soWallsJ(P,RB,st);SO.bl=41;yield;soFloorCeil(P,RB,st);SO.bl=42;yield;yield*x44SecDeco(P,RB,st);SO.bl=44;yield;soCones(P,RB);
+P.zw=P.zones.map(()=>true);yield*soGridJ(P);SO.bl=45;yield;soNav(P);yield;yield*x44FlowJ(P);SO.bl=46;yield;
 const ms=yield*B.finJ(M);SO.bl=47;yield;yield*soBendJ(ms,d.R,d.C);SO.bl=48;
-const rr=new THREE.Group();rr.name='wohnring';rr.matrixAutoUpdate=false;const zg=P.zones.map(z=>{const g=new THREE.Group();g.name='rz_'+z;rr.add(g);return g});ms.forEach(m=>{m.frustumCulled=true;zg[P.zones.indexOf(m.userData.zn)].add(m)});
+const rr=new THREE.Group();rr.name='wohnring';rr.matrixAutoUpdate=false;const zg=P.zones.map(z=>{const g=new THREE.Group();g.name='rz_'+z;rr.add(g);return g});ms.forEach(m=>{m.frustumCulled=true;zg[P.zones.indexOf(m.userData.zn)].add(m)});x44RepClone(P,ms,zg,d);yield;
 /* NPCs des Rings (soPick/soOk lesen SO.P) */const keep=[SO.P,SO.npc,SO.im,SO.nroot];SO.P=P;let nroot;try{nroot=soNpcBuild(P)}finally{var L={P,rr,zg,npc:SO.npc,im:SO.im,nroot,la:P.la,holo:[],R:d.R,C:d.C};SO.P=keep[0];SO.npc=keep[1];SO.im=keep[2];SO.nroot=keep[3]}
 nroot.name='ring-npc';SO.bl=49;yield;return L}
 /*-- Licht-Kegel im Dunst (billig: offene Kegel, additiv, Verlauf ueber Ecken-Farben) --*/
@@ -8091,14 +8092,14 @@ X.matrixWorldNeedsUpdate=true;X.updateMatrixWorld(true);return X}
 function soRingLights(){const v=SOX.v;SO.pl.forEach(L=>{const a=L.userData.a;if(!a)return;soBP(a[0],a[1],a[2],v);L.position.copy(v)})}
 /*-- Aufzug: Nabe <-> Wohnring durch eine Speiche (ca. 12 s). Kabine mit Fenstern, Schwerkraft-Anzeige. --*/
 const SOEV={dur:12};
-function soAufz(o){if(!SO.RL)return toast('Der Aufzug ist ausser Betrieb');const up=SO.lv=='ring',j=up?(o&&o.j||0):0;soEvStart(up?'up':'down',j,0);sfx('ui')}
+function soAufz(o){if(!SO.RL)return toast('Der Aufzug ist ausser Betrieb');const up=SO.lv=='ring',j=o&&o.j||0;soEvStart(up?'up':'down',j,0);sfx('ui')}
 function soEvStart(dir,j,t){const R=GR;SO.ev={dir,j:j||0,t:t||0,dur:SOEV.dur,hd:0};R.ph='ride';R.vx=R.vz=0;R.spd=0;if(R.pc)R.pc.visible=false;
 if(SO.root)SO.root.visible=false;if(SO.RL){SO.RL.rr.visible=false;SO.RL.nroot.visible=false}if(!SO.cab)SO.cab=soCabin();if(SO.cab.parent!==GS)GS.add(SO.cab);SO.cab.visible=true;SO.xv=true;GS.fog=new THREE.Fog(0x0b0e14,40,200);
 const pl=[[0,2.35,0],[.8,1.6,.8],[-.8,1.6,-.8],[0,.4,0]];SO.pl.forEach((L,i)=>{L.position.set(...pl[i]);L.color.setHex(i==3?0xffb060:0xfff0dc);L.intensity=i==3?.5:.9;L.userData.a=null});SO.lc=[];
 if(SO.dl){SO.dl.position.set(1,6,1.5);SO.dl.target.position.set(0,0,0);SO.dl.target.updateMatrixWorld()}toast(dir=='down'?'🛗 Aufzug zum Wohnring – Speiche '+(SO.ev.j+1):'🛗 Aufzug zur Nabe (Hafen)');G.tt=3}
 /* Lage der Kabine in Bucht-Metern (Matrix) zur Zeit u (0 = Nabe, 1 = Ring) */
 function soCabM(u,j,out){const L=SO.RL,d=soRingP(SO.s),hs=SO.HL.P.hshaft,m1=SOX.m1,m2=SOX.m2;SO.xrot.updateWorldMatrix(true,false);
-const cb=SOX.v.set(0,0,0).applyMatrix4(SO.xrot.matrixWorld),hub=new THREE.Vector3(hs[0],0,hs[1]),aA=.32,aB=.44,sm=x=>x*x*(3-2*x);
+const cb=SOX.v.set(0,0,0).applyMatrix4(SO.xrot.matrixWorld),hub=x44HubP(hs),aA=.32,aB=.44,sm=x=>x*x*(3-2*x);
 const cabC=r=>{const a=d.sp[j]/d.R;soRA(d.R,SOK,m1);m2.makeTranslation(0,d.R,0).multiply(new THREE.Matrix4().makeRotationX(-a)).multiply(new THREE.Matrix4().makeTranslation(0,-r,0));return new THREE.Matrix4().multiplyMatrices(SO.xrot.matrixWorld,m1).multiply(m2)};
 if(u<=aA){const e=sm(u/aA);return out.makeTranslation(hub.x+(cb.x-hub.x)*e,hub.y+(cb.y-hub.y)*e,hub.z+(cb.z-hub.z)*e)}
 const r0=14;if(u<aB){const e=sm((u-aB+ (aB-aA))/(aB-aA)-0),k=Math.max(0,Math.min(1,(u-aA)/(aB-aA))),C0=cabC(r0),p=new THREE.Vector3(),q=new THREE.Quaternion(),s3=new THREE.Vector3();C0.decompose(p,q,s3);const q0=new THREE.Quaternion(),qq=q0.clone().slerp(q,sm(k));const pp=cb.clone().lerp(p,sm(k));return out.compose(pp,qq,new THREE.Vector3(1,1,1))}
@@ -8110,7 +8111,7 @@ const CM=soCabM(u,E.j,SOX.m3);soXCUpd(CM);if(SO.xrot&&SO.s.m&&SO.s.m.userData.ro
 const g=soEvG(u);E.g=g;if((SO.hT-=dt)<=0){SO.hT=.1;hudSet(hud,'<b>'+SO.s.n+'</b> · Aufzug · Speiche '+(E.j+1)+'<br>'+(u<.32?'Schwerkraft-Platten '+(g>.02?'':'aus · '):u<.44?'Achse · ':'Fliehkraft · ')+'Schwerkraft <b style="color:#ffcc66">'+g.toFixed(2).replace('.',',')+' g</b> · noch '+Math.ceil(E.dur-E.t)+' s<br>'+(E.dir=='down'?'Ziel: Wohnring':'Ziel: Nabe (Hafen)'));hudSet(el('vs2'),'')}
 if(SO.cab&&SO.cab.userData.gs)SO.cab.userData.gs(g);if((SO.sT+=dt)>2){SO.sT=0;save.sti={id:SO.s.id,lv:'aufz',d:E.dir,j:E.j,t:+E.t.toFixed(1)}}
 if(G.tt>0){G.tt-=dt;if(G.tt<=0)tst.style.display='none'}
-if(E.t>=E.dur){const dn=E.dir=='down';SO.ev=null;soLvSet(dn?'ring':'hub');R.ph='walk';if(dn){const q=SO.RL.P.shaft[E.j];R.x=q.x;R.z=q.z+2.4;R.yaw=Math.PI}else{const h=SO.HL.P.hshaft;R.x=h[0];R.z=h[1]+2.4;R.yaw=Math.PI}R.pit=-.04;locoReset(R);R.cp=null;R.cd=null;
+if(E.t>=E.dur){const dn=E.dir=='down';SO.ev=null;soLvSet(dn?'ring':'hub');R.ph='walk';if(dn){const q=SO.RL.P.shaft[E.j];R.x=q.x;R.z=q.z+2.4;R.yaw=Math.PI}else{const h=SO.HL.P.hshaft,hd=(SO.HL.P.hdoor||[])[E.j];if(hd){R.x=hd[0];R.z=hd[1];R.yaw=hd[2]}else{R.x=h[0];R.z=h[1]+2.4;R.yaw=Math.PI}}R.pit=-.04;locoReset(R);R.cp=null;R.cd=null;
 save.sti={id:SO.s.id,lv:SO.lv,x:R.x,z:R.z,yaw:R.yaw};store();sfx('beep');toast(dn?'Wohnring – Drehung '+(SO.RL.C?(60*soRingP(SO.s).om/(2*Math.PI)).toFixed(1).replace('.',','):'')+' U/min, 1 g durch die Fliehkraft':'Nabe – Schwerkraft-Platten 1 g');G.tt=4}}
 /*-- Kabine (einmal je Station): Gitterboden mit Licht, Wand mit 4 Fenstern, Handlauf, Deckenlicht, Anzeige --*/
 function soCabin(){const B=soBld(),GE=soGeo(),M=soMats(),n=12,R=1.4,H=2.6,zn='cab',pts=[];for(let i=0;i<n;i++){const a=(i+.5)/n*Math.PI*2;pts.push([Math.cos(a)*R,Math.sin(a)*R])}
@@ -8130,7 +8131,7 @@ hudSet(hud,'<b>'+s.n+'</b> · Wohnring · '+nm+' · <b style="color:#7fe8a0">Luf
 function soHubShaft(P,B,S,planter,tree,poi){const GE=soGeo(),[cx,cz,ap]=S.ng,zn=S.zn,h=S.h;P.hshaft=[cx,cz];B.add(zn,'gls',GE.c24,cx,h/2,cz,2.6,h,2.6);for(const y of[.15,2.75,h*.5,h-.15])B.add(zn,'metD*',GE.c24,cx,y,cz,2.85,.3,2.85);
 for(let i=0;i<6;i++){const a=i/6*Math.PI*2+.26;B.add(zn,'metD*',GE.box,cx+Math.cos(a)*1.38,h/2,cz+Math.sin(a)*1.38,.14,h,.14)}B.add(zn,'pnt',GE.box,cx,1.5,cz-.15,1.7,2.4,1.6);B.add(zn,'nW',GE.box,cx,2.72,cz-.15,1.2,.04,1.1);
 B.add(zn,'metD',GE.box,cx,1.35,cz+1.42,1.5,2.7,.1);B.add(zn,'org',GE.box,cx,2.75,cz+1.47,1.7,.12,.06);P.cc.push([cx,cz,1.45,1]);(P.scrQ=P.scrQ||[]).push([zn,30,cx,3.25,cz+1.5,1.9,.48,0]);
-P.ia.push({t:'aufz',x:cx,z:cz+1.9,rg:2.4,l:'Aufzug zum Wohnring (Speiche 1)',y:1.2,j:0});P.la.push([cx,h*.5,cz,0x9fe8ff,1.2,S.z]);
+x44HubDoors(P,B,zn,cx,cz);P.la.push([cx,h*.5,cz,0x9fe8ff,1.2,S.z]);
 /* Pflanzen rund um den Schacht */for(let i=0;i<4;i++){const a=i*Math.PI/2+Math.PI/4,r=ap*.34;planter(zn,cx+Math.cos(a)*r,cz+Math.sin(a)*r,1.5);tree(zn,cx+Math.cos(a)*r,cz+Math.sin(a)*r,2.9)}poi('grp',cx+3.4,cz+3.4,0,zn,{g:1})}
 function soScrFlush(P,B){(P.scrQ||[]).forEach(([zn,k,x,y,z,w,h,ry])=>{const u0=(k%2)*.5,v1=1-Math.floor(k/2)/16,v0=v1-1/16,c=Math.cos(ry),sn=Math.sin(ry),rx=c*w/2,rz=-sn*w/2,fx=sn*.03,fz=c*.03;B.quad(zn,'scr',[x-rx+fx,y-h/2,z-rz+fz],[x+rx+fx,y-h/2,z+rz+fz],[x+rx+fx,y+h/2,z+rz+fz],[x-rx+fx,y+h/2,z-rz+fz],[u0,v0,u0+.5,v0,u0+.5,v1,u0,v1],[sn,0,c])});P.scrQ=[]}
 /*-- Aussen: Wohnring aus dem Ring-Plan (gleiche Huelle wie innen, gebogen), Rippen, Rohre, Lichter, Fachwerk-Speichen mit Aufzugsrohr --*/
@@ -8209,7 +8210,7 @@ const pr=new THREE.Group(),bx=new THREE.BoxGeometry(.1,.1,.1);bx.setAttribute('c
 Object.keys(M).forEach(k=>{const m=M[k];if(m&&m.isMaterial)add(m)});if(M.W)Object.values(M.W).forEach(m=>add(m));
 if(typeof vis!='undefined'&&vis){const v2=vis.clone(true);v2.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=true}});pr.add(v2)}['npc'].forEach(k=>{const a=new THREE.InstancedMesh(bx,M.npc,1);a.setColorAt(0,new THREE.Color());add(null,a)});add(null,new THREE.InstancedMesh(bx,M.blob,1));
 SO.st_=st;const xs0=SO.xs,sc=new THREE.Scene(),xg=new THREE.Group();sc.add(xg);const XM=sxMats();Object.values(XM).forEach(m=>{if(m&&m.isMaterial)xg.add(new THREE.Mesh(bx,m))});{const seen=new Set();STN.filter(q=>soX(q)&&q.m).forEach(q=>q.m.traverse(o=>{if(!o.isMesh||o.isInstancedMesh||!o.material||Array.isArray(o.material)||seen.has(o.material))return;seen.add(o.material);xg.add(new THREE.Mesh(bx,o.material))}))}if(typeof vis!='undefined'&&vis){const v=vis.clone(true);v.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=false}});xg.add(v)}
-if(!SO.sky)SO.sky=soSkyMesh();sc.add(SO.sky);const gm=sxGlowMat(0x55b8ff);xg.add(new THREE.Sprite(gm));SO.xs=sc;SO.extra=[];try{yield*soCompileJ(pr)}finally{SO.xs=xs0;SO.sky.parent&&SO.sky.parent.remove(SO.sky)}SO.prK=[pr,xg]}
+if(!SO.sky)SO.sky=soSkyMesh();sc.add(SO.sky);const gm=sxGlowMat(0x55b8ff);xg.add(new THREE.Sprite(gm));SO.xs=sc;SO.extra=[];try{yield*soCompileJ(pr)}finally{SO.xs=xs0;SO.sky.parent&&SO.sky.parent.remove(SO.sky)}SO.prK=[pr,xg];yield*x44PreJ()}
 function soPreRun(){try{const g=soPreJ();let n=0;while(!g.next().done&&n++<5000);}catch(e){console.warn('soPre',e)}}
 /*-- Textur in Streifen hochladen (kein einzelner langer Schritt): nur fuer schon angelegte Texturen gleicher Groesse --*/
 function* soTexUpJ(tex,cv,nS){const gl=R3&&R3.getContext(),pp=R3&&R3.properties.get(tex);if(!gl||!pp||!pp.__webglTexture){tex.needsUpdate=true;return}const W=cv.width,H=cv.height,hs=Math.ceil(H/nS),sc=SO.upC||(SO.upC=document.createElement('canvas'));sc.width=W;sc.height=hs;const x=sc.getContext('2d');
@@ -8226,7 +8227,7 @@ if(!SOBL.sc){const vs='varying vec2 vU;void main(){vU=position.xy*.5+.5;gl_Posit
 const sm=(fs,u)=>new THREE.ShaderMaterial({vertexShader:vs,fragmentShader:fs,uniforms:u,depthTest:false,depthWrite:false,toneMapped:false});
 SOBL.mB=sm('uniform sampler2D t;uniform vec2 px;varying vec2 vU;void main(){vec3 c=vec3(0.);for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){vec3 s=texture2D(t,vU+vec2(float(i),float(j))*px).rgb;float l=max(max(s.r,s.g),s.b);c+=s*smoothstep(.72,1.,l);}gl_FragColor=vec4(c/9.,1.);}',{t:{value:null},px:{value:new THREE.Vector2()}});
 SOBL.mG=sm('uniform sampler2D t;uniform vec2 d;varying vec2 vU;void main(){vec3 c=texture2D(t,vU).rgb*.227;c+=(texture2D(t,vU+d*1.38).rgb+texture2D(t,vU-d*1.38).rgb)*.316;c+=(texture2D(t,vU+d*3.23).rgb+texture2D(t,vU-d*3.23).rgb)*.07;gl_FragColor=vec4(c,1.);}',{t:{value:null},d:{value:new THREE.Vector2()}});
-SOBL.mC=sm('uniform sampler2D t,b;uniform float k;varying vec2 vU;void main(){vec3 c=texture2D(t,vU).rgb+texture2D(b,vU).rgb*k;gl_FragColor=vec4(c,1.);}',{t:{value:null},b:{value:null},k:{value:.85}});
+SOBL.mC=sm('uniform sampler2D t,b;uniform float k,tm;uniform vec4 fl;varying vec2 vU;float h44(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233))+tm*7.1)*43758.5453);}\nvec3 fl44(vec2 u){if(fl.z<=0.)return vec3(0.);vec2 a=vec2(fl.w,1.);vec3 c=vec3(0.);for(int i=0;i<4;i++){float s=float(i);vec2 g=mix(fl.xy,vec2(1.)-fl.xy,.35+s*.38);float r=length((u-g)*a);float rd=.03+s*.018;c+=vec3(1.,.55+.1*s,.25+.12*s)*smoothstep(rd,rd*.55,r)*(.16-.025*s);}float rr=length((u-fl.xy)*a);c+=vec3(1.,.6,.25)*exp(-rr*rr*90.)*.5+vec3(1.,.5,.2)*pow(max(0.,1.-abs((u.y-fl.y)*40.)),4.)*exp(-abs(u.x-fl.x)*3.)*.18;return c*fl.z;}\nvoid main(){vec3 c=texture2D(t,vU).rgb+texture2D(b,vU).rgb*k+fl44(vU);float l=dot(c,vec3(.2126,.7152,.0722));c=mix(c,c*vec3(.86,1.02,1.08),(1.-smoothstep(.0,.45,l))*.55);c=mix(c,c*vec3(1.08,1.,.88),smoothstep(.35,1.,l)*.45);vec2 q=vU-.5;c*=1.-dot(q,q)*.55;c+=(h44(vU*vec2(1931.,1123.))-.5)*.022;gl_FragColor=vec4(max(c,0.),1.);}',{t:{value:null},b:{value:null},k:{value:.85},tm:{value:0},fl:{value:new THREE.Vector4(0,0,0,1)}});
 SOBL.q=new THREE.Mesh(tri,SOBL.mB);SOBL.q.frustumCulled=false;SOBL.sc=new THREE.Scene();SOBL.sc.add(SOBL.q);SOBL.cam=new THREE.OrthographicCamera(-1,1,1,-1,0,1)}}
 function soBloomPass(){const r=R3,q=SOBL.q,cam=SOBL.cam,a=SOBL.a,b=SOBL.b;q.material=SOBL.mB;SOBL.mB.uniforms.t.value=SOBL.rt.texture;SOBL.mB.uniforms.px.value.set(1/SOBL.w,1/SOBL.h);r.setRenderTarget(a);r.render(SOBL.sc,cam);
 for(let i=0;i<2;i++){q.material=SOBL.mG;SOBL.mG.uniforms.t.value=a.texture;SOBL.mG.uniforms.d.value.set(1/a.width,0);r.setRenderTarget(b);r.render(SOBL.sc,cam);SOBL.mG.uniforms.t.value=b.texture;SOBL.mG.uniforms.d.value.set(0,1/a.height);r.setRenderTarget(a);r.render(SOBL.sc,cam)}
@@ -8515,7 +8516,7 @@ Xs.shm.visible=d<2600;if(d>9000){Xs.gl.visible=d<60000;return}Xs.gl.visible=true
 const tD=act?1:0,tG=(dkP||(dkN&&n.ul))?1:0,tC=Math.max(pt.ck||0,dkN?1:0);const st=(v,t,sp)=>{const nv=v+Math.sign(t-v)*Math.min(Math.abs(t-v),dt*sp);return nv};const a=st(pt.dr,tD,.45),b=st(pt.gt,tG,.6),c=st(pt.nc||0,tC,1.2);if(a!==pt.dr||b!==pt.gt||c!==pt.nc){pt.dr=a;pt.gt=b;pt.nc=c;dirty=true}}
 if(dirty){const mv=Xs.mvM,m=X43.M4,o=X43.O||(X43.O=new THREE.Object3D());Xs.mv.forEach((e,i)=>{const pt=Xs.pads[e.pad],PDp=Xs.PD[e.pad],pr=PDp.pr;let x=0,y=0,z=e.z||0;if(e.t=='cl'){const K=pt.nc||0;x=e.sx*(pr*.55-pr*.2*K);y=-1.2+2.3*K}else if(e.t=='gt'){x=e.sx*(3+6*pt.gt);y=e.y}else{x=e.sx*(e.w/4+e.w/2*pt.dr);y=e.y}
 pt.g.updateMatrix();o.position.set(x*k,y*k,z*k);o.quaternion.identity();o.scale.set(e.s[0]*k,e.s[1]*k,e.s[2]*k);o.updateMatrix();m.multiplyMatrices(pt.g.matrix,o.matrix);mv.setMatrixAt(i,m)});mv.instanceMatrix.needsUpdate=true}
-/* Schleusentunnel am Platz des Spielers */const tp=G.dport&&G.dport.s===s&&G.dport.x43?G.dport:null;if(tp){Xs.tx=Math.min(1,(Xs.tx||0)+dt*.6);const L=Math.max(.5,tp.tz-6.4);tp.g.updateMatrix();Xs.tub.matrixAutoUpdate=false;Xs.tub.matrix.copy(tp.g.matrix).multiply(X43.M4.makeTranslation(0,2.3,6.4+L*(1-Xs.tx))).multiply(new THREE.Matrix4().makeScale(1,1,L*Xs.tx));Xs.tub.visible=true}else{Xs.tx=0;Xs.tub.visible=false}
+/* Schleusentunnel am Platz des Spielers */const tp=G.dport&&G.dport.s===s&&G.dport.x43?G.dport:null;if(tp){Xs.tx=Math.min(1,(Xs.tx||0)+dt*.6);const T44=x44TubeL(tp),L=T44[1]-T44[0];tp.g.updateMatrix();Xs.tub.matrixAutoUpdate=false;Xs.tub.matrix.copy(tp.g.matrix).multiply(X43.M4.makeTranslation(0,T44[2],T44[0]+L*(1-Xs.tx))).multiply(new THREE.Matrix4().makeScale(T44[3],T44[3],L*Xs.tx));Xs.tub.visible=true}else{Xs.tx=0;Xs.tub.visible=false}
 /* Sonnensegel alle 0,5 s zur Sonne drehen */if((Xs.tT=(Xs.tT||0)-dt)<=0&&G.pl&&G.pl[0]){Xs.tT=.5;const L0=X43.V3.copy(G.pl[0].pos).sub(s.pos).normalize();for(const t of Xs.tk){t.ag.getWorldQuaternion(X43.Q1);const L=X43.V4.copy(L0).applyQuaternion(X43.Q1.invert());t.pg.rotation.x=Math.atan2(L.z,L.y)}}
 x43Lights(s,Xs,R)}
 /* Leuchtpunkte: ruhende (Meter, Stationsrahmen), drehende (Ring), Platz-Lichter (Lauflicht bei Anflug), Reaktor pulsiert */
@@ -8688,6 +8689,332 @@ q.material=XBL.mC;XBL.mC.uniforms.t.value=a.texture;r.setRenderTarget(null);r.au
 
 /*-- spaet im Bild (vor dem Zeichnen): Shader-Werte, Andock-Zuweisung, Linsenreflex --*/
 function x43Late(dt){x43Uni();if(typeof daStep=='function')daStep(dt);if(typeof lfStep=='function')lfStep(dt)}
+
+/*==== 3.44: INNENRAUM "NEXT LEVEL" WIE VORLAGE 3 – Ring innen = aussen, jeder Andockplatz fuehrt in den passenden Raum, Fensterblick je Zone,
+  Kommandobruecke (Leitstelle) ueber zwei Ebenen mit Holo-Tisch, Live-Bildschirmen und Panoramafenster, Licht/Materialien/Nachbearbeitung ====
+ Teil A (Gaia, Valhalla):
+   Wohnring innen auf dem Boden des Aussenrings: R = ro - 3 m (Gaia 507 m, Valhalla 423 m), Drehung om = sqrt(9,81 / R0) wie aussen. Der Ring hat jetzt
+   66 bzw. 55 Abschnitte (je ca. 48 m). Gleiche Abschnitte (Muster k mod 18, Speichen einzeln) werden nur EINMAL gebaut und gebogen; die anderen sind
+   Kopien (gleiche Geometrie, gedreht um die Ringachse) – Speicher wie in 3.43. Einrichtung je Abschnitt mit gleichem Zufall -> Kollision passt zur Kopie.
+   Flussfelder im Ring nur in einem Fenster um den Anker (x44Flow), sonst waeren es ca. 600 MB.
+   Plan der Nabe (soPlan) haengt vom Andockplatz ab: H1/H2 -> Andockhalle (H2 hat eine eigene Halle im Haupthangar), M1-M5 -> Buchten-Schleuse,
+   L1-L8 -> Plattform-Schleuse (eigener Raum am Platz, Transferkapsel zur Nabe). Schiff im Plan: P.ship0.
+   Fensterblick je Zone (P.zm): Plan -> Rahmen des angedockten Platzes. Andockhallen = Rahmen H1, Schleuse = Rahmen ihres Platzes, alle anderen
+   Raeume = Habitat-Rahmen in der Nabe (Ringhalle auf der Achse, oben = Turm, Boden bei z = +6 m). Speichen-Aufzuege: 4 Tueren am Schacht der Ringhalle.
+ Teil B: Raumart 'cmd' (Kommandobruecke), Ebene 2 = Galerie (P.lv2): GR.fl = 0/1, Treppe (Rampe), Leitern ([E], Klettern), x44GY/x44Ok/x44Ceil. */
+const X44={on:1,GH:5.4,GW:3.2,M4:new THREE.Matrix4(),I4:new THREE.Matrix4(),XC:null,pt:null,t:0,cl:null,rT:20,br:null,brT:0,V:new THREE.Vector3()};
+Object.assign(SONM,{cmd:'Kommandobrücke',schlB:'Buchten-Schleuse',schlP:'Plattform-Schleuse'});Object.assign(SOFL,{cmd:['fG',1.6],schlB:['fK',2],schlP:['fK',2]});Object.assign(SOTL,{cmd:4,schlB:8,schlP:8});
+function x44X(s){return !!(s&&s.x43&&s.ports&&s.ports.length&&s.ports[0].x43)}
+function x44Kind(pt){return pt&&pt.kind||'hang'}
+/* angedockter (oder geplanter) Platz der Station */
+function x44Pt(s){if(G.dport&&G.dport.s===s)return G.dport;if(X44.pt&&X44.pt.s===s)return X44.pt;if(typeof DA!='undefined'&&DA.pt&&DA.pt.s===s)return DA.pt;return s.ports[0]}
+function x44PK(s){if(!x44X(s))return '';const p=x44Pt(s);return p.kind=='hang'?(p.lbl||'H1'):p.lbl}
+/* Rahmen eines Platzes: Plan-Meter -> Stations-Meter (Stationsrahmen, z = Achse) */
+function x44PF(s,pt){s.m.updateMatrixWorld(true);const iv=X44.I4.copy(s.m.matrixWorld).invert(),p=pt.P.clone().applyMatrix4(iv).multiplyScalar(1/SOK),q=new THREE.Quaternion().setFromRotationMatrix(iv).multiply(pt.Q).normalize();return new THREE.Matrix4().compose(p,q,new THREE.Vector3(1,1,1))}
+/* Habitat-Rahmen: Ringhalle (cx,cz) auf der Achse, Plan-oben = -z (Turm), Plan +z = von der Hangar-Seite weg, Boden z = +6 m */
+function x44HF(s,cx,cz){const H1=s.ports.find(p=>p.lbl=='H1')||s.ports[0],F=x44PF(s,H1),u=new THREE.Vector3(0,1,0).transformDirection(F);u.z=0;u.normalize();
+const Y=new THREE.Vector3(0,0,-1),Z=u.clone().negate(),X=new THREE.Vector3().crossVectors(Y,Z).normalize();return new THREE.Matrix4().makeBasis(X,Y,Z).setPosition(0,0,6).multiply(new THREE.Matrix4().makeTranslation(-cx,0,-cz))}
+/* Versatz von H2 im Rahmen von H1 (Meter) */
+function x44Off(s,lbl){const a=s.ports.find(p=>p.lbl=='H1'),b=s.ports.find(p=>p.lbl==lbl);if(!a||!b)return new THREE.Vector3();return new THREE.Vector3().setFromMatrixPosition(x44PF(s,b)).applyMatrix4(x44PF(s,a).invert())}
+/* Laenge Tunnel innen (Meter): Rampe bei 9,6 m bis zur Wand */
+function x44TL(pt){return pt.kind=='hang'?20:Math.max(14,Math.min(30,pt.tz/SOK))}
+/* Tunnel aussen = innen: [z0, z1, y, Radius-Faktor] in Flug-Einheiten */
+function x44TubeL(pt){const k=SOK;return[9.6*k,x44TL(pt)*k,1.45*k,1.75*k/2.2]}
+
+/*-- Plan der Nabe fuer Gaia und Valhalla (je nach Andockplatz) --*/
+function x44Plan(P,s,R,N,TUN,G2,Q){const id=s.id,pt=x44Pt(s),kd=x44Kind(pt),ga=id=='gaia';P.x44=1;P.pk=pt.lbl;const h2=x44Off(s,'H2'),hx=h2.x;
+if(ga){P.sc=1;P.npcN=[34,50,66];TUN(20);R('dock',-15,20,15,42,7,'dock',{win:[[0,0,1,'full']]});G2(-2,42,2,50,'dock');N('ring',0,68,18,12,11,'ring',{sky:7,win:[[1,0,1,'band'],[2,0,1,'band'],[4,0,1,'band'],[5,0,1,'band'],[7,0,1,'band'],[8,0,1,'band'],[10,0,1,'band'],[11,0,1,'band']]});
+G2(18,66,28,70,'ring');R('markt',28,52,58,84,8,'markt',{win:[[1,.1,.9,'band']],ent:3});G2(-28,66,-18,70,'ring');R('werft',-64,46,-28,90,14,'werft',{win:[[3,.2,.8,'full']],ent:1});
+G2(-2,86,2,96,'bar');R('bar',-17,96,17,118,5.5,'bar',{win:[[3,0,1,'band']],ent:0});G2(-2,118,2,128,'cmd');R('cmd',-14,128,14,154,10.5,'cmd',{win:[[2,.1,.9,'full']],ent:0,cmd:1});
+G2(17,104,26,108,'lounge');R('lounge',26,98,44,116,4.2,'lounge',{win:[[1,0,1,'band'],[2,.2,.8,'band']],ent:3});
+Q(-56,105,-17,109,'quart',[[0,.12,.9,8],[2,.08,.9,8]],{tuer:[-36.7,109,-35.3,109.6],room:[-40,109.6,-32,117.6],win:[[2,.2,.8,'band']]});P.rc=[0,68]}
+else{P.npcN=[24,36,48];TUN(20);R('dock',-12,20,12,36,6,'dock',{win:[[0,0,1,'full']]});G2(-2,36,2,44,'dock');N('ring',0,57,13,12,9,'ring',{sky:5,win:[[1,0,1,'band'],[5,0,1,'band'],[7,0,1,'band'],[11,0,1,'band']]});
+G2(13,55,21,59,'ring');R('markt',21,46,41,68,6,'markt',{win:[[1,.1,.9,'band']],ent:3});G2(-21,55,-13,59,'ring');R('werk',-45,44,-21,70,9,'werk',{win:[[3,.2,.8,'band']],ent:1});
+G2(-2,70,2,78,'bar');R('bar',-12,78,12,94,5,'bar',{ent:0,win:[[3,.1,.5,'band']]});G2(-2,94,2,100,'cmd');R('cmd',-13,100,13,124,10,'cmd',{win:[[2,.1,.9,'full']],ent:0,cmd:1});
+G2(41,55,47,59,'lounge');R('lounge',47,48,61,64,4,'lounge',{win:[[1,.1,.9,'band']],ent:3});
+Q(12,84,32,88,'quart',[[0,.15,.9,5],[2,.1,.9,5]],{tuer:[21.3,88,22.7,88.6],room:[18,88.6,26,96.6],win:[[1,.2,.8,'band']]});P.rc=[0,57]}
+/* zweite Andockhalle fuer H2 im Haupthangar (gleiche Lage wie aussen) */const dw=ga?15:12,hw=10;R('tun',hx-1.5,9.6,hx+1.5,20,2.9,'dock2',{tube:1,port:'H2'});R('dock',hx-hw,20,hx+hw,36,6,'dock2',{win:[[0,0,1,'full']],d2:1});
+if(hx<0)G2(hx+hw,26,-dw,30,'dock2');else G2(dw,26,hx-hw,30,'dock2');
+P.sh.find(S=>S.ty=='tun'&&S.zn=='dock').port='H1';P.ship0=[0,0];P.tunZ='dock';P.hx=hx;
+if(pt.lbl=='H2'){P.ship0=[hx,0];P.tunZ='dock2'}
+/* Schleuse am Platz (Bucht oder Plattform): eigener Raum mit Tunnel, Transferkapsel zur Nabe */if(kd!='hang'){const ox=ga?90:80,tl=x44TL(pt),ty=kd=='bay'?'schlB':'schlP';P.ox=ox;
+R('tun',ox-1.5,9.6,ox+1.5,tl,2.9,'schl',{tube:1,port:pt.lbl});R(ty,ox-7,tl,ox+7,tl+12,4.4,'schl',{win:[[0,.12,.88,'band'],[1,.2,.8,'band'],[3,.2,.8,'band']],ent:0,lbl:pt.lbl});P.ship0=[ox,0];P.tunZ='schl'}}
+/*-- Zonen -> Rahmen des angedockten Platzes (Fensterblick, Himmel). Fd^-1 * F_Zone --*/
+function x44Zones(P,s,pt){if(!P.x44||!x44X(s))return;const H1=s.ports.find(p=>p.lbl=='H1')||s.ports[0],Fd=x44PF(s,pt),Fi=Fd.clone().invert(),FH=x44PF(s,H1),FA=x44HF(s,P.rc[0],P.rc[1]);
+if(X44.lastP&&X44.lastP!==P){(X44.lastP.prb||[]).forEach(q=>q&&q.dispose());if(X44.lastP.lm)X44.lastP.lm.dispose()}X44.lastP=P;P.zf=P.zones.map(z=>z=='dock'||z=='dock2'?FH.clone():z=='schl'?Fd.clone().multiply(new THREE.Matrix4().makeTranslation(-P.ox,0,0)):FA.clone());x44WinBoxes(P);P.zm=P.zf.map(F=>Fi.clone().multiply(F));P.shipZ=P.zones.indexOf(P.tunZ);const V=x43P(s);P.rH=Math.round(46*V.tr*V.tw+24)}
+function x44Zm(){const P=SO.P;if(SO.lv=='hub'&&P&&P.zm){const z=SO.cz>=0?SO.cz:P.shipZ;return P.zm[z]||X44.I4.identity()}return X44.I4.identity()}
+/* Kamera fuer Fenster-Szene und Himmel in der Nabe */
+function x44XC(){if(!SO.P||!SO.P.zm)return GC;if(!X44.XC){X44.XC=new THREE.PerspectiveCamera();X44.XC.matrixAutoUpdate=false}const X=X44.XC;GC.updateMatrixWorld();
+X.matrix.multiplyMatrices(x44Zm(),GC.matrixWorld);X.matrixWorldNeedsUpdate=true;X.updateMatrixWorld(true);
+/* in der Nabe: alles naeher als der Nabenrand abschneiden (sonst sieht man die Nabe von innen) */const P=SO.P,z=SO.cz>=0?SO.cz:P.shipZ;let n=.1;if(SO.lv=='hub'&&P.zf&&P.rH&&P.zones[z]!='dock'&&P.zones[z]!='dock2'&&P.zones[z]!='schl'){const v=X44.V.setFromMatrixPosition(GC.matrixWorld).applyMatrix4(P.zf[z]);n=Math.max(.1,P.rH-Math.hypot(v.x,v.y)+4)}
+if(X.near!==n||X.fov!==GC.fov||X.aspect!==GC.aspect||X.far!==GC.far){X.fov=GC.fov;X.aspect=GC.aspect;X.near=n;X.far=Math.max(GC.far,6000);X.updateProjectionMatrix()}return X}
+/* Aufzug: Punkt am Schacht der Ringhalle in der Fenster-Szene */
+function x44HubP(hs){const v=new THREE.Vector3(hs[0],0,hs[1]),P=SO.HL&&SO.HL.P;if(P&&P.zm){const S=P.sh.find(S=>soIn(S,hs[0],hs[1],.01));if(S)v.applyMatrix4(P.zm[S.z])}return v}
+/* am Schiff angekommen (Tunnel bis zur Rampe) */
+function x44AtShip(R){const s0=SO.P&&SO.P.ship0||[0,0],dz=R.z-s0[1];return dz<10.25&&dz>-4&&Math.abs(R.x-s0[0])<1.6}
+function x44S0(){return SO.HL&&SO.HL.P.ship0||[0,0]}
+/* Tunnel an anderer Stelle (x versetzt): soTube baut bei x = 0 -> Bauklotz mit Versatz */
+function x44Tube(P,B,S,st){const ox=(S.rect[0]+S.rect[2])/2;if(Math.abs(ox)<.01)return soTube(P,B,S,st);const sh=p=>[p[0]+ox,p[1],p[2]],nl=P.la.length,
+Bo={add:(zn,mk,g,x,...a)=>B.add(zn,mk,g,x+ox,...a),quad:(zn,mk,p0,p1,p2,p3,...a)=>B.quad(zn,mk,sh(p0),sh(p1),sh(p2),sh(p3),...a),poly:(zn,mk,pts,...a)=>B.poly(zn,mk,pts.map(p=>[p[0]+ox,p[1]]),...a)};
+const S2=Object.assign({},S,{rect:[S.rect[0]-ox,S.rect[1],S.rect[2]-ox,S.rect[3]]});soTube(P,Bo,S2,st);for(let i=nl;i<P.la.length;i++)P.la[i][0]+=ox}
+
+/*-- Ring: gleiche Abschnitte nur einmal bauen --*/
+function x44RingKey(P,k){const d=P.ring,j=d.sp.findIndex(x=>Math.floor(x/d.Ls)==k);return j>=0?'s'+j+'_'+((d.sp[j]-k*d.Ls)).toFixed(2):'m'+(k%18)}
+function x44RepB(P,B){const n=P.ring.n,first={},rep=[];for(let k=0;k<n;k++){const key=x44RingKey(P,k);if(first[key]==null)first[key]=k;rep.push(first[key])}P.rep=rep;const keep=new Set(rep.map(u=>'r'+u));P.repZ=keep;
+const RB={};for(const f in B){if(typeof B[f]!='function'||f=='finJ'||f=='fin')continue;RB[f]=function(zn,...a){if(typeof zn=='string'&&zn[0]=='r'&&!keep.has(zn))return;return B[f].apply(B,[zn,...a])}}RB.Z=B.Z;return RB}
+function* x44SecDeco(P,RB,st){const all=P.sh,sh0=P.shaft,rd0=P.rdoor,op0=P.open,Ls=P.ring.Ls;try{for(let k=0;k<P.ring.n;k++){const zn='r'+k;P.sh=all.filter(S=>S.zn==zn);P.shaft=sh0.filter(q=>Math.floor(q.z/Ls)==k);P.rdoor=rd0.filter(q=>q.S.zn==zn);P.open=op0.filter(o=>o.S.zn==zn||o.o.zn==zn);
+soDeco(P,RB,st);soRingDeco(P,RB,st);soDeco2(P,RB,st);if(k%3==2)yield}}finally{P.sh=all;P.shaft=sh0;P.rdoor=rd0;P.open=op0}}
+/* Kopien der gebauten Abschnitte (gleiche Geometrie, gedreht um die Ringachse) */
+function x44RepClone(P,ms,zg,d){if(!P.rep)return;const byZ={};ms.forEach(m=>{(byZ[m.userData.zn]=byZ[m.userData.zn]||[]).push(m)});let n=0;
+for(let k=0;k<P.ring.n;k++){const u=P.rep[k];if(u==k)continue;const L=byZ['r'+u]||[],ph=(k-u)*d.Ls/d.R,M=new THREE.Matrix4().makeTranslation(0,d.R,0).multiply(new THREE.Matrix4().makeRotationX(-ph)).multiply(new THREE.Matrix4().makeTranslation(0,-d.R,0)),zi=P.zones.indexOf('r'+k);
+L.forEach(m=>{const c=new THREE.Mesh(m.geometry,m.material);c.matrixAutoUpdate=false;m.updateMatrix();c.matrix.multiplyMatrices(M,m.matrix);c.castShadow=m.castShadow;c.receiveShadow=m.receiveShadow;c.frustumCulled=true;c.userData={zn:'r'+k,cp:1};c.name=m.name;zg[zi].add(c);n++})}P.repN=n}
+/* Flussfeld im Ring: nur Fenster um den Anker (Zeilen j0..j0+nj, mit Naht) */
+function x44Flow(N,x,z,dm){if(!N.wrap)return soFlow(N,x,z,dm);const nx=N.nx,nz=N.nz,W=Math.min((nz>>1)-1,Math.ceil((dm||480)/2)+2),nj=2*W+1,D=new Uint16Array(nx*nj).fill(65535),o={a:D,j0:0,nj,nx,nz};const s=soNFree(N,soNC(N,x,z));if(s<0)return o;
+o.j0=Math.floor(s/nx)-W;const L=c=>{const i=c%nx,j=(c-i)/nx;let r=(j-o.j0)%nz;if(r<0)r+=nz;return r<nj?r*nx+i:-1},w=N.w,Bk=[[],[],[],[]];D[L(s)]=0;Bk[0].push(s);let cnt=1,d=0;
+while(cnt>0&&d<(dm||65000)){const b=Bk[d&3];while(b.length){const c=b.pop();cnt--;const lc=L(c);if(lc<0||D[lc]!=d)continue;const i=c%nx,j=(c-i)/nx;
+for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){if(!di&&!dj)continue;const ii=i+di;let jj=j+dj;if(jj<0)jj+=nz;else if(jj>=nz)jj-=nz;if(ii<0||ii>=nx)continue;const q=jj*nx+ii;if(!w[q])continue;if(di&&dj&&(!w[j*nx+ii]||!w[jj*nx+i]))continue;const lq=L(q);if(lq<0)continue;const nd=d+(di&&dj?3:2);if(nd<D[lq]){D[lq]=nd;Bk[nd&3].push(q);cnt++}}}d++}return o}
+function x44Fd(D,c){if(!D.a)return D[c];const nx=D.nx,i=c%nx,j=(c-i)/nx;let r=(j-D.j0)%D.nz;if(r<0)r+=D.nz;return r<D.nj?D.a[r*nx+i]:65535}
+
+/*-- Zwei Ebenen (Galerie der Bruecke): Hoehe, begehbar, Decke --*/
+function x44Lv(){const P=SO.P;return SO.lv=='hub'&&P&&P.lv2}
+function x44St(L,x,z){for(const q of L.st){const r=q.r;if(x>=r[0]&&x<=r[2]&&z>=r[1]&&z<=r[3])return q}return null}
+function x44Ramp(q,x,z){const t=q.ax=='z'?(z-q.lo)/(q.hi-q.lo):(x-q.lo)/(q.hi-q.lo);return Math.max(0,Math.min(1,t))*q.h}
+function x44InG(L,x,z,e){e=e||0;for(const r of L.gal)if(x>=r[0]+e&&x<=r[2]-e&&z>=r[1]+e&&z<=r[3]-e)return true;return false}
+function x44GY(x,z){const L=x44Lv();if(!L)return 0;const q=x44St(L,x,z);if(q)return x44Ramp(q,x,z);return GR.fl?L.GH:0}
+function x44Ok(x,z){const L=x44Lv();if(!L)return soOk(x,z);const q=x44St(L,x,z),y=GR.y||0;if(q){const h=x44Ramp(q,x,z);return Math.abs(h-y)<.7}if(GR.fl)return (x44InG(L,x,z,.32)||x44StT(L,x,z))&&Math.abs(L.GH-y)<.7;if(y>.7)return false;
+for(const r of L.st){const R=r.r;if(x>=R[0]-.3&&x<=R[2]+.3&&z>=R[1]-.3&&z<=R[3]+.3){const h=x44Ramp(r,Math.max(R[0],Math.min(R[2],x)),Math.max(R[1],Math.min(R[3],z)));if(h>.5)return false}}return soOk(x,z)}
+/* oberes Treppenende: Uebergang zur Galerie */
+function x44StT(L,x,z){for(const q of L.st){const r=q.r,top=q.hi<q.lo;if(x>=r[0]+.15&&x<=r[2]-.15&&(top?z>=r[1]-.8&&z<=r[1]+.05:z<=r[3]+.8&&z>=r[3]-.05))return true}return false}
+function x44Ceil(x,z){const L=x44Lv();if(!L)return soCeil(x,z);if(GR.fl)return soShape(x,z)?soShape(x,z).h:12;if(x44InG(L,x,z,-.2)&&!x44St(L,x,z))return L.GH-.3;return soCeil(x,z)}
+/* Ebene nach der Treppe setzen; Klettern an der Leiter */
+function x44Layer(dt){const R=GR,L=x44Lv();if(!L){R.fl=0;return}const q=x44St(L,R.x,R.z);if(q){const h=x44Ramp(q,R.x,R.z);R.fl=h>L.GH*.5?1:0}
+/* nie von der Galerie fallen: sonst zurueck an die letzte gute Stelle */if(!X44.cl&&R.fl&&!q){if(x44InG(L,R.x,R.z,.05)||x44StT(L,R.x,R.z)){X44.lg=[R.x,R.z]}else if(X44.lg){R.x=X44.lg[0];R.z=X44.lg[1];R.vx=R.vz=0}}if(R.fl)R.y=Math.max(R.y,q?R.y:L.GH-.01)
+const C=X44.cl;if(C){C.t+=dt;const u=Math.min(1,C.t/C.d),e=u*u*(3-2*u);R.x=C.a[0]+(C.b[0]-C.a[0])*(u<.15?0:u>.85?1:(u-.15)/.7);R.z=C.a[2]+(C.b[2]-C.a[2])*(u<.15?0:u>.85?1:(u-.15)/.7);R.y=C.a[1]+(C.b[1]-C.a[1])*e;R.vx=R.vz=0;R.vv=0;R.spd=0;
+if(u>=1){X44.cl=null;R.ph='walk';R.fl=C.fl;R.y=C.b[1];locoReset(R);R.y=C.b[1]}}}
+function x44Climb(o){const R=GR,L=x44Lv();if(!L||X44.cl)return;const up=!R.fl,a=[R.x,R.y||0,R.z],b=up?[o.tx,L.GH,o.tz]:[o.bx,0,o.bz];X44.cl={t:0,d:2.2,a,b,fl:up?1:0};R.ph='climb';R.yaw=o.ry;sfx('ui');toast(up?'Leiter hoch zur Galerie':'Leiter hinunter');G.tt=1.5}
+/* Flussfelder + Zuordnung Ziel -> Anker im Ring (Anker nach z einsortiert statt alle gegen alle) */
+function* x44FlowJ(P){if(!P.wrap)return yield*soFlowJ(P);const N=P.N;for(let a=0;a<P.anc.length;a++){P.fl[a]=x44Flow(N,P.anc[a][0],P.anc[a][1],P.fmax);if(jbOver())yield}
+const C=P.wrap,nb=Math.ceil(C/5),bk=[];for(let i=0;i<nb;i++)bk.push([]);P.anc.forEach((a,i)=>bk[Math.floor((((a[1]%C)+C)%C)/5)%nb].push(i));const wz=d=>d-C*Math.round(d/C);let k=0;
+for(const p of P.poi){let b=-1,bd=1e9,nb2=-1,nd=1e9;const c=Math.floor((((p.az%C)+C)%C)/5);for(let o=-6;o<=6;o++){for(const i of bk[((c+o)%nb+nb)%nb]){const a=P.anc[i],d=Math.hypot(a[0]-p.ax,wz(a[1]-p.az));if(d<nd){nd=d;nb2=i}if(d<bd&&d<22&&soLos(P,a[0],a[1],a[0]+(p.ax-a[0]),a[1]+wz(p.az-a[1]))){bd=d;b=i}}}p.a=b>=0?b:nb2;if(++k%150==0&&jbOver())yield}P.vend.forEach(v=>{v.a=-1})}
+function x44OkAt(x,z,at){const L=x44Lv();if(at&&at.fl&&L)return x44InG(L,x,z,.05)||x44StT(L,x,z);return soOk(x,z)}
+/* Fenster im Bild? (sonst die Aussen-Szene nicht zeichnen – spart viele Zeichenaufrufe) */
+function x44WinBoxes(P){P.wb=P.zones.map(()=>[]);P.sh.forEach(S=>{(S.win||[]).forEach(w=>{const E=S.E[w[0]];if(!E)return;const a=[E.a[0]+(E.b[0]-E.a[0])*w[1],E.a[1]+(E.b[1]-E.a[1])*w[1]],b=[E.a[0]+(E.b[0]-E.a[0])*w[2],E.a[1]+(E.b[1]-E.a[1])*w[2]];P.wb[S.z].push(new THREE.Box3(new THREE.Vector3(Math.min(a[0],b[0])-.3,0,Math.min(a[1],b[1])-.3),new THREE.Vector3(Math.max(a[0],b[0])+.3,S.h+.5,Math.max(a[1],b[1])+.3)))});
+if(S.sky||S.skyR||S.hole){const q=S.bb;P.wb[S.z].push(new THREE.Box3(new THREE.Vector3(q[0],-1,q[1]),new THREE.Vector3(q[2],S.h+3,q[3])))}})}
+const X44F=new THREE.Frustum(),X44PM=new THREE.Matrix4();
+function x44WinVis(){const P=SO.P;if(SO.lv!='hub'||SO.ev||!P||!P.wb||!SO.vz)return true;GC.updateMatrixWorld();X44PM.multiplyMatrices(GC.projectionMatrix,GC.matrixWorldInverse);X44F.setFromProjectionMatrix(X44PM);for(const z of SO.vz){for(const b of P.wb[z]||[])if(X44F.intersectsBox(b))return true}return false}
+/*-- Teil B: Einrichtung (nach soDeco): Kommandobruecke, Schleusen, Tunnel-Luken, Transferkapsel, rote Leitlinien zur Bruecke, Speichen-Tueren --*/
+function x44Deco(P,B,st){if(!P.x44)return;const GE=soGeo(),r=rng(4401+(P.s.id=='gaia'?0:7)),pk=a=>a[Math.floor(r()*a.length)];
+const H={GE,r,pk,
+box:(zn,mk,x,y0,z,sx,sy,sz,ry,col)=>{B.add(zn,mk,GE.box,x,y0+sy/2,z,sx,sy,sz,ry||0);if(col)P.cb.push([x,z,sx/2,sz/2,ry||0])},
+cyl:(zn,mk,x,y0,z,d,h,col,g)=>{B.add(zn,mk,g||GE.c16,x,y0+h/2,z,d,h,d);if(col)P.cc.push([x,z,d/2])},
+beam:(zn,mk,a,b,w,dd)=>{const vx=b[0]-a[0],vy=b[1]-a[1],vz=b[2]-a[2],L=Math.hypot(vx,vy,vz)||1e-3;B.add(zn,mk,GE.box,(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2,w,L,dd,Math.atan2(vx,vz),Math.acos(Math.max(-1,Math.min(1,vy/L))),0)},
+rod:(zn,mk,a,b,d,g)=>{const vx=b[0]-a[0],vy=b[1]-a[1],vz=b[2]-a[2],L=Math.hypot(vx,vy,vz)||1e-3;B.add(zn,mk,g||GE.c8,(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2,d,L,d,Math.atan2(vx,vz),Math.acos(Math.max(-1,Math.min(1,vy/L))),0)},
+/* Bildschirm mit Live-Inhalt (Bruecken-Textur, Feld k von 16) */
+brs:(zn,k,x,y,z,w,h,ry,tilt)=>{const u0=(k%4)/4,v1=1-Math.floor(k/4)/4,v0=v1-.25,u1=u0+.25,c=Math.cos(ry),sn=Math.sin(ry),rx=c*w/2,rz=-sn*w/2,t=tilt||0,dy=Math.cos(t)*h/2,dz=Math.sin(t)*h/2,fx=sn*.035,fz=c*.035;
+const bx=x+fx-sn*dz,bz=z+fz-c*dz,tx=x+fx+sn*dz,tz=z+fz+c*dz;B.quad(zn,'brs',[bx-rx,y-dy,bz-rz],[bx+rx,y-dy,bz+rz],[tx+rx,y+dy,tz+rz],[tx-rx,y+dy,tz-rz],[u0,v0,u1,v0,u1,v1,u0,v1],[sn,0,c]);B.add(zn,'metD',GE.box,x,y,z,w+.12,h*Math.cos(t)+.12,.05,ry,t)},
+poi:(t,x,z,ry,zn,o)=>{const p=Object.assign({t,x,z,ry,zn,ax:x+Math.sin(ry)*(t=='seat'?.62:0),az:z+Math.cos(ry)*(t=='seat'?.62:0)},o||{});P.poi.push(p);return p},
+anc:(x,z)=>P.anc.push([x,z]),ia:(t,x,z,rg,l,o)=>{P.ia.push(Object.assign({t,x,z,rg,l,y:1.2},o||{}))},
+vend:(x,z,ry,zn,role,acts,txt,o)=>{const v=Object.assign({x,z,ry,zn,role,acts,txt},o||{}),f=r()<.5;v.f=f;v.n=pk(f?SOFF:SOFM)+' '+pk(SOLN);v.rn=(SORN[v.rk||role]||['Bewohner','Bewohnerin'])[f?1:0];P.vend.push(v);return v},
+crate:(zn,x,z,ry,n)=>{let y=0;for(let i=0;i<n;i++){const w=.9+r()*.5;H.box(zn,'crate*',x+(r()-.5)*.2,y,z+(r()-.5)*.2,w,.8,w,ry+(r()-.5)*.3,i==0);y+=.8}},
+haz:(zn,x0,z0,x1,z1,y)=>{const L=Math.max(Math.abs(x1-x0),Math.abs(z1-z0));B.quad(zn,'haz',[x0,y||.013,z0],[x1,y||.013,z0],[x1,y||.013,z1],[x0,y||.013,z1],[0,0,L/1.4,0,L/1.4,.33,0,.33],[0,1,0])}};
+for(const S of P.sh){if(S.ty=='cmd')x44Cmd(P,B,S,H);else if(S.ty=='schlB'||S.ty=='schlP')x44Schl(P,B,S,H)}
+/* Tunnel ohne dein Schiff: Luke zu, Schild */for(const S of P.sh){if(!S.tube||!S.port)continue;const cx=(S.rect[0]+S.rect[2])/2,z=S.rect[3]-.35,zn=S.zn,my=S.port==P.pk;if(my)continue;
+H.box(zn,'metD*',cx,0,z,3.1,2.9,.22,0,1);H.box(zn,'pnt',cx,.2,z-.13,2.2,2.3,.04);B.quad(zn,'haz',[cx-1.1,2.55,z-.16],[cx+1.1,2.55,z-.16],[cx+1.1,2.75,z-.16],[cx-1.1,2.75,z-.16],[0,0,1.6,0,1.6,.33,0,.33],[0,0,-1]);B.add(zn,'nR',GE.box,cx+1.25,1.3,z-.14,.1,.18,.04);
+H.ia('door',cx,z-1.2,2,'Andockplatz '+S.port+' – Luke zu (kein Schiff)')}
+/* Transferkapsel in der Andockhalle (zurueck zur Schleuse am Platz) */if(P.ox!=null){const D=P.sh.find(S=>S.ty=='dock'&&!S.d2),[x0,z0,x1,z1]=D.rect,x=x0+.6,z=z0+(z1-z0)*.72,zn=D.zn;
+H.box(zn,'metD*',x,0,z,1.2,2.6,2.2,0,1);B.add(zn,'nC',GE.box,x+.62,1.3,z,.04,2.4,2.3);H.brs(zn,7,x+.64,2.95,z,1.9,.5,Math.PI/2);H.ia('bahn',x+1.5,z,2.4,'Transferkapsel zum Platz '+P.pk+' (Schleuse)',{to:'schl'});P.bahnH=[x+2.2,z,-Math.PI/2]}
+x44Guide(P,B,H)}
+/*-- rote Leitlinien am Boden: Andockhalle -> Kommandobruecke (Raum-Graph ueber die Oeffnungen) --*/
+function x44Guide(P,B,H){const A=P.sh.find(S=>S.ty=='dock'&&!S.d2),Z=P.sh.find(S=>S.ty=='cmd');if(!A||!Z)return;const prev=new Map([[A,null]]);let fr=[A];
+while(fr.length&&!prev.has(Z)){const nx=[];fr.forEach(S=>P.open.forEach(o=>{const T=o.S===S?o.o:o.o===S?o.S:null;if(T&&!prev.has(T)){prev.set(T,{S,o});nx.push(T)}}));fr=nx}if(!prev.has(Z))return;
+const path=[];let c=Z;while(prev.get(c)){const q=prev.get(c);path.unshift({S:c,o:q.o,from:q.S});c=q.S}
+const pts=[[A.c[0],A.c[1]-3]];path.forEach(q=>{const S=q.from;if(S.ng){const[cx,cz,ap]=S.ng,L=pts[pts.length-1],mx=q.o.mx,mz=q.o.mz,ax=(L[0]+mx)/2-cx,az=(L[1]+mz)/2-cz;let dx=ax,dz=az;if(Math.hypot(dx,dz)<1){dx=1;dz=0}const k=ap*.55/Math.hypot(dx,dz);pts.push([cx+dx*k,cz+dz*k])}pts.push([q.o.mx,q.o.mz])});pts.push([Z.c[0],Z.rect[1]+4]);
+P.guide=pts;for(let i=0;i<pts.length-1;i++){const a=pts[i],b=pts[i+1],L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(L<.2)continue;const ux=(b[0]-a[0])/L,uz=(b[1]-a[1])/L,nx=-uz*.06,nz=ux*.06;for(let t=0;t<L-.3;t+=1.1){const p=[a[0]+ux*t,a[1]+uz*t],q=[a[0]+ux*Math.min(L,t+.65),a[1]+uz*Math.min(L,t+.65)],S=soAt(P,(p[0]+q[0])/2,(p[1]+q[1])/2);if(!S)continue;
+B.quad(S.zn,'nR',[p[0]-nx,.016,p[1]-nz],[q[0]-nx,.016,q[1]-nz],[q[0]+nx,.016,q[1]+nz],[p[0]+nx,.016,p[1]+nz],[0,0,1,0,1,1,0,1],[0,1,0])}}}
+/*-- Speichen-Aufzuege: 4 Tueren am Schacht der Ringhalle (Speiche 1-4) --*/
+function x44HubDoors(P,B,zn,cx,cz){const GE=soGeo();P.hdoor=[];for(let j=0;j<4;j++){const a=j*Math.PI/2,s=Math.sin(a),c=Math.cos(a);P.ia.push({t:'aufz',x:cx+s*1.9,z:cz+c*1.9,rg:2.4,l:'Aufzug zum Wohnring · Speiche '+(j+1),y:1.2,j});P.hdoor.push([cx+s*2.6,cz+c*2.6,a+Math.PI]);
+if(j){B.add(zn,'pnt',GE.box,cx+s*1.36,1.2,cz+c*1.36,1.2,2.4,.06,a);B.add(zn,'nW',GE.box,cx+s*1.4,2.52,cz+c*1.4,1.1,.05,.08,a)}B.add(zn,'org',GE.box,cx+s*1.42,2.68,cz+c*1.42,1.5,.1,.06,a);B.add(zn,'nG',GE.box,cx+s*1.44+c*.75,1.3,cz+c*1.44-s*.75,.06,.14,.04,a)}}
+
+/*-- Kommandobruecke (wie Vorlage 3): zwei Ebenen, Holo-Tisch, Konsolen, Panoramafenster, Stuetztraeger, Greebles --*/
+function x44Cmd(P,B,S,H){const GE=H.GE,zn=S.zn,[x0,z0,x1,z1]=S.rect,h=S.h,W=x1-x0,D=z1-z0,cx=(x0+x1)/2,GH=X44.GH,GW=X44.GW,r=H.r,zi=S.z,PI=Math.PI;
+const stR=[x0+GW+.05,z0+GW,x0+GW+2.05,z0+GW+9.2],ladR={bx:x1-GW-.95,bz:z0+D*.56,tx:x1-GW*.5,tz:z0+D*.56,ry:-PI/2},ladB={bx:x1-9,bz:z0+GW+.95,tx:x1-9,tz:z0+GW*.5,ry:0};
+P.lv2={GH,gal:[[x0,z0,x0+GW,z1-.2],[x1-GW,z0,x1,z1-.2],[x0,z0,x1,z0+GW]],st:[{r:stR,ax:'z',lo:stR[3],hi:stR[1],h:GH}],lad:[ladR,ladB],S};
+const zc=z0+D*.52;P.cmd={cx,zc,x0,z0,x1,z1,h,zi,GH};
+/* --- Galerie: Gitterrost-Platten, Unterseite, Stirnblech mit warmem Licht, Gelaender --- */
+P.lv2.gal.forEach(([a0,b0,a1,b1],gi)=>{H.box(zn,'metD*',(a0+a1)/2,GH-.28,(b0+b1)/2,a1-a0,.26,b1-b0);B.quad(zn,'fGl',[a0,GH+.004,b0],[a1,GH+.004,b0],[a1,GH+.004,b1],[a0,GH+.004,b1],[a0/1.5,b0/1.5,a1/1.5,b0/1.5,a1/1.5,b1/1.5,a0/1.5,b1/1.5],[0,1,0]);
+for(let x=a0+.8;x<a1;x+=2.4)for(let z=b0+.8;z<b1;z+=4.8)B.add(zn,'nW',GE.box,x,GH-.43,z,1.1,.04,.3)});
+const rail=(ax,az,bx,bz,gap)=>{const L=Math.hypot(bx-ax,bz-az),ux=(bx-ax)/L,uz=(bz-az)/L,ry=Math.atan2(ux,uz);const ok=t=>!gap||!gap.some(([g0,g1])=>t>g0&&t<g1);let t0=null;
+for(let t=0;t<=L+1e-3;t+=.2){const on=ok(t)&&t<L;if(on&&t0==null)t0=t;if((!on||t>=L-.2)&&t0!=null){const t1=Math.min(L,t+(on?.2:0)),m=(t0+t1)/2,l=t1-t0;if(l>.3){const px=ax+ux*m,pz=az+uz*m;B.add(zn,'met',GE.box,px,GH+1.06,pz,.07,.07,l,ry);B.add(zn,'met',GE.box,px,GH+.56,pz,.04,.04,l,ry);B.add(zn,'metD',GE.box,px,GH+.08,pz,.03,.16,l,ry);B.add(zn,'nA',GE.box,px,GH-.17,pz,.05,.05,l,ry);B.add(zn,'met',GE.box,px,GH-.14,pz,.12,.28,l,ry);
+for(let q=t0;q<=t1+1e-3;q+=1.5)B.add(zn,'met',GE.box,ax+ux*q,GH+.53,az+uz*q,.06,1.06,.06,ry)}t0=null}}};
+rail(x0+GW,z0+GW,x0+GW,z1-.4,[[-.1,9.4]]);rail(x1-GW,z0+GW,x1-GW,z1-.4,[[D*.56-GW-.8,D*.56-GW+.8]]);rail(x0+GW,z0+GW,x1-GW,z0+GW,[[-.1,2.15],[W-2*GW-9.8,W-2*GW-8.2]]);
+/* Stuetzen unter der Galerie + Diagonalen */for(let z=z0+GW+3;z<z1-1;z+=6){[x0+GW-.25,x1-GW+.25].forEach(x=>{if(x<cx&&z<stR[3]+.5)return;H.box(zn,'metD*',x,0,z,.34,GH-.28,.34,0,1);H.beam(zn,'metD',[x,GH-1.6,z],[x+(x<cx?-1.6:1.6),GH-.3,z],.16,.16)})}
+for(let x=x0+GW+7;x<x1-GW-2;x+=7.5){H.box(zn,'metD*',x,0,z0+GW-.25,.34,GH-.28,.34,0,1)}
+/* --- Treppe (links) und Leitern --- */{const[sx0,sz0,sx1,sz1]=stR,n=18,run=(sz1-sz0)/n,sxm=(sx0+sx1)/2;for(let k=0;k<n;k++){const y=(k+1)*GH/n,z=sz1-(k+.5)*run;B.add(zn,'metD*',GE.box,sxm,y-.05,z,sx1-sx0-.1,.1,run+.04);B.add(zn,'met',GE.box,sxm,y-.002,z-run/2+.05,sx1-sx0-.12,.012,.06);if(k%3==0)B.add(zn,'nA',GE.box,sxm,y-.11,z+run/2-.03,sx1-sx0-.3,.025,.025)}
+[sx0+.04,sx1-.04].forEach(x=>H.beam(zn,'metD*',[x,0,sz1],[x,GH,sz0],.08,.34));H.beam(zn,'met',[sx1-.02,1.05,sz1],[sx1-.02,GH+1.05,sz0],.06,.06);for(let k=0;k<=6;k++){const t=k/6;B.add(zn,'met',GE.box,sx1-.02,t*GH+.52,sz1+(sz0-sz1)*t,.05,1.05,.05)}
+H.haz(zn,sx0,sz1+.05,sx1,sz1+.45);H.haz(zn,sx0,sz0-.45,sx1,sz0-.05,GH+.01);H.ia('info',sxm+1.4,sz1+.8,2,'Treppe zur Galerie (Ebene 2)',{fl:0})}
+[ladR,ladB].forEach((L,i)=>{const s=Math.sin(L.ry),c=Math.cos(L.ry),fx=-s,fz=-c,ex=L.tx-fx*0,ez=L.tz,wx=i?L.bx:x1-GW-.08,wz=i?z0+GW+.08:L.bz;/* Holme + Sprossen an der Galerie-Kante */
+const px=-fz,pz=fx;for(const sd of[-.25,.25])B.add(zn,'met*',GE.box,wx+px*sd,(GH+1.1)/2,wz+pz*sd,.06,GH+1.1,.06);for(let y=.3;y<GH+.9;y+=.3)B.add(zn,'met',GE.c8,wx,y,wz,.035,.5,.035,L.ry+PI/2,0,PI/2);
+H.haz(zn,L.bx-.5,L.bz-.5,L.bx+.5,L.bz+.5);H.ia('leiter',L.bx,L.bz,1.7,'Leiter hoch zur Galerie [E]',{fl:0,o:L});H.ia('leiter',L.tx,L.tz,1.6,'Leiter hinunter [E]',{fl:1,o:L,y:GH+1.2})});
+/* --- schraege Stuetztraeger an den Seitenwaenden (dunkles Metall, gefaste Kanten) --- */for(let z=z0+4;z<z1-1;z+=6.4){[[x0+.25,1],[x1-.25,-1]].forEach(([x,sd])=>{H.beam(zn,'metD*',[x,0,z],[x+sd*1.6,h-.1,z],.5,.7);H.beam(zn,'nC',[x+sd*.27,.6,z],[x+sd*1.56,h-.9,z],.04,.05);H.beam(zn,'met',[x+sd*.2,0,z+.36],[x+sd*1.8,h-.1,z+.36],.08,.04);H.beam(zn,'met',[x+sd*.2,0,z-.36],[x+sd*1.8,h-.1,z-.36],.08,.04);
+B.add(zn,'metD',GE.box,x+sd*.5,GH+1.6,z,.9,.5,.9)})}
+/* Deckentraeger quer + Rohre + Kabeltrassen + haengende Kabel */for(let z=z0+4;z<z1-1;z+=6.4){B.add(zn,'metD*',GE.box,cx,h-.35,z,W-1,.5,.4);B.add(zn,'met',GE.box,cx,h-.62,z,W-1.4,.06,.5)}
+[[x0+.5,1],[x1-.5,-1]].forEach(([x,sd])=>{for(const[y,d,mk] of[[h-1.2,.42,'met'],[h-1.75,.3,'org'],[h-2.2,.22,'metD'],[GH+2.6,.26,'met']])B.add(zn,mk,GE.c16,x+sd*.2,y,(z0+z1)/2,d,D-.6,d,0,PI/2);B.add(zn,'metD',GE.box,x+sd*.5,h-2.7,(z0+z1)/2,.5,.08,D-.6);
+for(let z=z0+1;z<z1-1;z+=.9)B.add(zn,'blk',GE.c8,x+sd*(.3+(z*7%3)*.1),h-2.62,(z0+z1)/2+0,.05,D-.8,.05,0,PI/2);for(let z=z0+2;z<z1-1;z+=3.2){B.add(zn,'pnt',GE.box,x+sd*.05,GH+1.4+((z*13)%2)*.6,z,.3,.55,.8);B.add(zn,'nG',GE.box,x+sd*.22,GH+1.55+((z*13)%2)*.6,z+.25,.02,.06,.06)}});
+for(let i=0;i<9;i++){const xa=x0+3+i*(W-6)/8,za=z0+5+((i*5)%7)*(D-10)/7,xb=xa+(r()-.5)*7,zb=za+3+r()*6,sag=.9+r()*1.4;let L0=null;for(let t=0;t<=1.001;t+=1/12){const p=[xa+(xb-xa)*t,h-.65-sag*4*t*(1-t),za+(zb-za)*t];if(L0)H.rod(zn,'blk',L0,p,.045);L0=p}}
+/* --- Wandpaneele mit Schrauben, Lueftungsgittern, Warnstreifen; Deck-Nummer 01 und Beschriftungen --- */
+for(let z=z0+1.6;z<z1-1;z+=3.2)[[x0+.06,1],[x1-.06,-1]].forEach(([x,sd])=>{B.add(zn,'metD',GE.box,x+sd*.04,GH+3.2,z,.06,2.4,2.9);B.add(zn,'met',GE.box,x+sd*.075,GH+3.2,z,.02,2.2,2.7);for(const dy of[-1,1])for(const dz of[-1,1])B.add(zn,'metD',GE.c8,x+sd*.09,GH+3.2+dy*1.05,z+dz*1.3,.06,.03,.06,0,0,PI/2);
+if(((z-z0)*10|0)%3==0){B.add(zn,'blk',GE.box,x+sd*.09,GH+3.6,z,.02,.9,1.5);for(let k=0;k<6;k++)B.add(zn,'met',GE.box,x+sd*.1,GH+3.25+k*.14,z,.015,.05,1.4)}});
+[[x0+.05,PI/2],[x1-.05,-PI/2]].forEach(([x,ry],i)=>{H.brs(zn,8,x,h-3.2,z0+D*.28,2.4,1.6,ry);H.brs(zn,9,x,GH+1.7,z1-4,3.4,.55,ry);H.brs(zn,i?2:0,x,GH+4.6,z0+D*.62,5.2,2.8,ry);H.brs(zn,i?3:1,x,GH+4.6,z0+D*.38,3.4,2.2,ry)});
+H.brs(zn,10,cx,h-2.4,z0+.08,8,1.1,0);H.brs(zn,5,cx-8,GH+3.6,z0+.08,4.4,2.6,0);H.brs(zn,6,cx+8,GH+3.6,z0+.08,4.4,2.6,0);
+/* --- Konsolen: vorne am Fenster (unten), unter und auf der Galerie --- */const cons=(x,z,ry,k,wk,y0)=>{y0=y0||0;const c=Math.cos(ry),s=Math.sin(ry);H.box(zn,'metD*',x,y0,z,1.6,.92,.85,ry,!y0);B.add(zn,'met',GE.box,x-s*.05,y0+.95,z-c*.05,1.62,.05,.9,ry);B.add(zn,'nC',GE.box,x+s*.42,y0+.9,z+c*.42,1.5,.03,.03,ry);
+H.brs(zn,k,x+s*.25,y0+1.35,z+c*.25,1.4,.62,ry+PI,-.5);H.brs(zn,(k+5)%12,x+s*.05,y0+.99,z+c*.05,1.3,.42,ry+PI,-1.35);if(wk)H.poi('work',x-s*.95,z-c*.95,ry+PI,zn)};
+for(let i=0;i<5;i++){const x=cx+(i-2)*3.6;if(Math.abs(x-cx)<1)continue;cons(x,z1-2.4,PI,i%5,1)}
+for(let i=0;i<3;i++){const z=z0+GW+12.5+i*3.6;if(z>z1-4)break;cons(x0+1.1,z,PI/2,(i+2)%5,1);cons(x1-1.1,z-1.5,-PI/2,(i+3)%5,1)}
+for(let i=0;i<4;i++){const z=z0+GW+6+i*4.6;if(z>z1-3)break;cons(x0+.95,z,PI/2,(i+1)%5,0,GH);cons(x1-.95,z+1,-PI/2,(i+4)%5,0,GH)}for(let i=0;i<3;i++)cons(cx-9+i*9,z0+.95,0,(i+2)%5,0,GH);
+/* --- Holo-Tisch: offener Sockel mit goldenen Kabelbuendeln und warm leuchtenden Kuehlrippen, Platte mit Glas --- */
+for(let k=0;k<8;k++){const a=k*PI/4+PI/8,c=Math.cos(a),s=Math.sin(a);B.add(zn,'metD*',GE.box,cx+c*1.55,.06,zc+s*1.55,1.32,.12,.3,PI/2-a);B.add(zn,'metD*',GE.box,cx+c*1.5,.5,zc+s*1.5,.14,.95,.14);H.beam(zn,'metD',[cx+c*1.5,.1,zc+s*1.5],[cx+c*.6,.9,zc+s*.6],.08,.08)}
+for(let k=0;k<26;k++){const a=k/26*PI*2,rr=.35+(k%3)*.12,c=Math.cos(a),s=Math.sin(a);let L0=null;for(let t=0;t<=1.001;t+=.25){const p=[cx+c*(rr+.35*Math.sin(t*PI)),.02+t*.92,zc+s*(rr+.35*Math.sin(t*PI))];if(L0)H.rod(zn,k%4?'org*':'nA',L0,p,k%4?.07:.03);L0=p}}
+for(let y=.18;y<.85;y+=.11)B.add(zn,y%.22<.11?'met':'nA',GE.c24,cx,y,zc,.75,.035,.75);B.add(zn,'nA',GE.c16,cx,.05,zc,1.1,.04,1.1);
+H.box(zn,'metD*',cx,.9,zc,5.4,.34,3.4,0,1);B.add(zn,'met',GE.box,cx,1.26,zc,5.5,.04,3.5);B.quad(zn,'gls',[cx-2.5,1.29,zc-1.5],[cx+2.5,1.29,zc-1.5],[cx+2.5,1.29,zc+1.5],[cx-2.5,1.29,zc+1.5],[0,0,1,0,1,1,0,1],[0,1,0]);
+[[0,-1.72,5.4,.05],[0,1.72,5.4,.05],[-2.72,0,.05,3.4],[2.72,0,.05,3.4]].forEach(([dx,dz,sx,sz])=>B.add(zn,'nC',GE.box,cx+dx,1.12,zc+dz,sx,.04,sz));B.add(zn,'nC',GE.c24,cx,1.3,zc,1.7,.02,1.7);
+H.haz(zn,cx-3.2,zc-2.2,cx+3.2,zc-1.95);H.haz(zn,cx-3.2,zc+1.95,cx+3.2,zc+2.2);
+P.la.push([cx,.6,zc,0xff9a40,1.5,zi],[cx,2.6,zc,0xffb070,1.2,zi]);P.cone.push([cx,h-.2,zc,h-1.3,2.1,0x6a4420,zi],[cx-7,h-.2,zc+4,h-.4,1.5,0x1e4a58,zi],[cx+7,h-.2,zc-4,h-.4,1.5,0x1e4a58,zi]);
+H.ia('holo',cx,zc-2.4,2.6,'Holo-Tisch: Sternenkarte öffnen [E]');H.ia('holo',cx,zc+2.4,2.6,'Holo-Tisch: Sternenkarte öffnen [E]');P.holo44={x:cx,y:2.55,z:zc};
+for(let k=0;k<6;k++){const a=k/6*PI*2+.4;H.poi('stand',cx+Math.cos(a)*3.4,zc+Math.sin(a)*2.6,Math.atan2(-Math.cos(a),-Math.sin(a)),zn)}
+/* --- Kommandosessel vor dem Fenster, Stationsleitung --- */{const x=cx+6.2,z=z1-6.4;H.cyl(zn,'metD*',x,0,z,.8,.42,1);H.box(zn,'fab*',x,.42,z,.95,.2,.85);H.beam(zn,'fab*',[x,.6,z-.45],[x,1.75,z-.62],.9,.16);[-1,1].forEach(sd=>{H.box(zn,'metD',x+sd*.55,.5,z+.05,.14,.32,.8);H.brs(zn,11,x+sd*.55,.86,z+.25,.3,.22,PI,-1.2)});
+H.ia('chair',x,z+1.2,1.8,'Kommandosessel: Platz nehmen');const v=H.vend(x-2.6,z+.6,PI,zn,'leitung',[['ℹ Station & Fraktion','info'],['📋 Aufträge','jobs']],'Willkommen auf der Brücke. Von hier aus lenken wir den ganzen Verkehr – schau dir die Karte am Holo-Tisch an.',{rk:'leitung',suit:'uni'})}
+/* --- Kisten, Fenster-Rahmen (schraege Pfosten vor der Scheibe), Lichtleisten im Boden --- */H.crate(zn,x0+GW+2,z1-2.4,.2,2);H.crate(zn,x0+GW+3.4,z1-2.2,-.3,1);H.crate(zn,x1-GW-2.2,z0+GW+2.2,.1,2);
+for(let x=x0+W*.1+2;x<x1-W*.1-1;x+=W*.8/6){H.beam(zn,'metD*',[x-.8,0,z1-.35],[x+.8,h,z1-.35],.42,.5);B.add(zn,'met',GE.box,x,.45,z1-.55,.6,.9,.3)}B.add(zn,'metD*',GE.box,cx,h*.62,z1-.4,W*.82,.4,.5);B.add(zn,'metD*',GE.box,cx,.95,z1-.35,W*.82,.18,.4);
+[cx-(W/2-GW-1.3),cx+(W/2-GW-1.3)].forEach(x=>{for(let z=z0+GW+1.5;z<z1-3;z+=2.2)B.add(zn,'nC',GE.box,x,.014,z,.05,.02,1.6)});[-1,1].forEach(sd=>{for(let z=z0+GW+2;z<z1-1;z+=6.4){B.add(zn,'nA',GE.box,cx+sd*(W/2-GW+.2),GH-.45,z,.5,.05,.5);P.la.push([cx+sd*(W/2-GW*.5),GH-.8,z,0xffb070,.8,zi])}});
+/* dunkle Metall-Verkleidung an den Waenden (unten und oben), Fugen, Lueftungsgitter */const pan=(wx,wz,ax,len,y0,y1,ry)=>{for(let t=.2;t<len-.4;t+=2.4){const l=Math.min(2.3,len-.2-t),cxp=ax=='z'?wx:wx+t+l/2,czp=ax=='z'?wz+t+l/2:wz;H.box(zn,'metD',cxp,y0,czp,ax=='z'?.06:l,y1-y0,ax=='z'?l:.06,0);
+if(((t*7)|0)%3==0){B.add(zn,'blk',GE.box,cxp,y0+(y1-y0)*.7,czp,ax=='z'?.08:l*.6,.5,ax=='z'?l*.6:.08);for(let k=0;k<5;k++)B.add(zn,'met',GE.box,cxp,y0+(y1-y0)*.7-.2+k*.1,czp,ax=='z'?.09:l*.58,.025,ax=='z'?l*.58:.09)}}};
+pan(x0+.12,z0,'z',D,.25,GH-.35);pan(x1-.12,z0,'z',D,.25,GH-.35);pan(x0+.12,z0,'z',D,GH+.15,GH+2.1);pan(x1-.12,z0,'z',D,GH+.15,GH+2.1);pan(x0,z0+.12,'x',W/2-2.2,.25,GH-.35);pan(cx+2.2,z0+.12,'x',W/2-2.2,.25,GH-.35);
+for(let x=x0+GW+1;x<x1-GW-1;x+=3.1)for(let z=z0+GW+1;z<z1-3;z+=3.1){if(Math.abs(x+1.4-cx)<3.6&&Math.abs(z+1.4-zc)<2.6)continue;if(x<stR[2]+.3&&z<stR[3]+.3)continue;B.add(zn,'metD',GE.box,x+1.4,.012,z+1.4,2.7,.024,2.7)}
+/* NPC-Anker, Rundgang des Wartungsroboters */H.anc(cx,z0+GW+2);H.anc(cx-8,zc);H.anc(cx+8,zc);H.anc(cx,z1-4.5);H.anc(cx+4,z0+GW+9);P.rob44=[[cx-7,z0+GW+3.5],[cx+7,z0+GW+3.5],[cx+8.5,zc],[cx+5,z1-5],[cx-5,z1-5],[cx-8.5,zc]]}
+
+/*-- Schleuse am Platz (Bucht oder Plattform) --*/
+function x44Schl(P,B,S,H){const GE=H.GE,zn=S.zn,[x0,z0,x1,z1]=S.rect,h=S.h,cx=(x0+x1)/2,PI=Math.PI,zi=S.z,bay=S.ty=='schlB';
+/* Innentuer der Schleuse (Rahmen orange, Lampen) */H.box(zn,'metD',cx-2.1,0,z0+.15,1.2,h,.3);H.box(zn,'metD',cx+2.1,0,z0+.15,1.2,h,.3);H.box(zn,'metD',cx,3.1,z0+.15,3,h-3.1,.3);B.quad(zn,'haz',[cx-1.5,3.0,z0+.31],[cx+1.5,3.0,z0+.31],[cx+1.5,3.18,z0+.31],[cx-1.5,3.18,z0+.31],[0,0,2,0,2,.33,0,.33],[0,0,1]);
+B.add(zn,'nG',GE.box,cx-1.7,2.7,z0+.32,.12,.12,.04);B.add(zn,'nR',GE.box,cx+1.7,2.7,z0+.32,.12,.12,.04);H.haz(zn,cx-1.5,z0+.35,cx+1.5,z0+.85);
+/* Spinde links, Baenke */for(let i=0;i<5;i++){const z=z0+2+i*1.1;H.box(zn,'met*',x0+.35,0,z,.6,2.05,1,0,1);B.add(zn,'metD',GE.box,x0+.66,1.6,z,.02,.25,.6);B.add(zn,i%2?'nG':'nC',GE.box,x0+.67,1.8,z+.3,.02,.05,.05)}H.ia('spind',x0+1.4,z0+4,2.2,'Spind: Anzug ablegen / anziehen');
+[[cx+2.5,z0+4.5],[cx+2.5,z0+8]].forEach(([x,z])=>{H.box(zn,'metD*',x,0,z,2.4,.42,.5,0,1);H.box(zn,'fab*',x,.42,z,2.3,.08,.48);H.poi('seat',x,z-.1,0,zn,{sh:.47})});
+/* Konsole mit Platz-Anzeige, Fenster-Blick */H.box(zn,'metD*',x1-.6,0,z0+3,1,1,1.6,0,1);H.brs(zn,7,x1-.08,2.1,z0+3,2.2,.6,-PI/2);H.brs(zn,1,x1-1.1,1.3,z0+3,1.2,.55,-PI/2,-.5);H.poi('work',x1-1.6,z0+3,PI/2,zn);
+/* Transferkapsel an der Rueckwand */H.box(zn,'metD*',cx,0,z1-.45,3.4,h,.5,0,1);H.box(zn,'pnt',cx,.1,z1-.72,1.9,2.6,.06);B.add(zn,'nC',GE.box,cx,2.85,z1-.73,2.2,.06,.04);for(const sd of[-1,1])B.add(zn,'nC',GE.box,cx+sd*1.05,1.4,z1-.73,.05,2.6,.04);H.brs(zn,13,cx,3.5,z1-.74,2.6,.55,PI);
+H.haz(zn,cx-1.6,z1-2,cx+1.6,z1-1.2);H.ia('bahn',cx,z1-1.8,2.4,'Transferkapsel zur Nabe (Hafen) [E]',{to:'hub'});P.bahnS=[cx,z1-2.6,0];
+H.crate(zn,x1-1,z1-1.8,.2,2);B.add(zn,'met',GE.c16,x1-.3,h-.5,(z0+z1)/2,.3,z1-z0-.5,.3,0,PI/2);B.add(zn,'org',GE.c16,x1-.3,h-.9,(z0+z1)/2,.18,z1-z0-.5,.18,0,PI/2);
+P.la.push([cx,h-.6,z0+3,0xd8ecff,1,zi],[cx,h-.6,z1-3,0xbfe6ff,1,zi]);P.cone.push([cx,h-.1,(z0+z1)/2,h-.2,1.8,bay?0xffd8a0:0xa8e0ff,zi]);H.anc(cx,z0+3);H.anc(cx-1.5,z1-3.5);H.poi('stand',cx-3,z1-4,PI,zn)}
+
+/*-- Nach dem Zusammenlegen: Holo-Sonnensystem, Wartungsroboter, Staub im Licht (Teil der Zone, werden mit kompiliert) --*/
+function x44Post(P,zg,root){P.zg=zg;if(!P.x44)return;const M=soMats();X44.holo=null;X44.rob=null;X44.dust=null;
+if(P.holo44&&P.cmd){const g=x44HoloSys(M);g.position.set(P.holo44.x,P.holo44.y,P.holo44.z);g.rotation.x=.32;zg[P.cmd.zi].add(g);X44.holo=g;
+const rb=x44Robot(M);rb.position.set(P.rob44[0][0],0,P.rob44[0][1]);zg[P.cmd.zi].add(rb);X44.rob={g:rb,p:P.rob44,i:0,t:0};
+const du=x44Dust(M,P.cmd);zg[P.cmd.zi].add(du);X44.dust=du}}
+/* Holo: Sonne (orange), Planeten auf Umlaufbahnen (Instanzen), Bahnen (ein Netz), Glanz */
+function x44HoloSys(M){const g=new THREE.Group();g.name='holo44';const pl=(G.pl||[]).filter(p=>p&&!p.sun&&p.pos&&p.R&&!p.moon&&!p.par).slice(0,10),sun=(G.pl||[])[0],Rm=2.3;
+const dist=pl.map(p=>sun&&sun.pos?p.pos.distanceTo(sun.pos):1).map(d=>Math.log(1+d)),dmin=Math.min(...dist,1e9),dmax=Math.max(...dist,1);const rad=d=>.62+(d-dmin)/Math.max(1e-6,dmax-dmin)*(Rm-.45);
+const s=new THREE.Mesh(new THREE.SphereGeometry(.3,28,18),M.x44s);g.add(s);const gl=new THREE.Mesh(new THREE.PlaneGeometry(2.6,2.6),M.x44f);gl.userData.bb=1;g.add(gl);
+const og=[];pl.forEach((p,i)=>{const r=rad(dist[i]);og.push(new THREE.TorusGeometry(r,.006,3,96).rotateX(Math.PI/2))});og.push(new THREE.CylinderGeometry(Rm+.25,Rm+.25,.02,64,1,true).translate(0,-1.1,0));const om=new THREE.Mesh(soMergeGeos(og.map(q=>{const n=q.toNonIndexed(),o=new THREE.BufferGeometry();o.setAttribute('position',n.attributes.position);o.setAttribute('normal',n.attributes.normal);o.setAttribute('uv',n.attributes.uv);return o})),M.x44h);g.add(om);
+const im=new THREE.InstancedMesh(new THREE.SphereGeometry(1,12,8),M.x44p,Math.max(1,pl.length));const cl=new THREE.Color();pl.forEach((p,i)=>{const n=p.n||'';cl.setHex(n=='Erde'?0x4a90ff:n=='Mars'?0xff7040:n=='Jupiter'?0xe0b080:n=='Saturn'?0xe8d090:n=='Venus'?0xffe0a0:n=='Merkur'?0xb0a090:n=='Uranus'?0x90e0ff:n=='Neptun'?0x5070ff:0x9fd4ff);im.setColorAt(i,cl)});
+im.instanceColor.needsUpdate=true;im.frustumCulled=false;g.add(im);g.userData={pl,r:pl.map((p,i)=>rad(dist[i])),a:pl.map((p,i)=>i*2.4),im,s,gl,om};
+return g}
+/* Wartungsroboter: Rumpf, Kopf mit Auge, Raeder, Blinklicht */
+function x44Robot(M){const g=new THREE.Group();g.name='robo44';const GE=soGeo(),L=[],add=(geo,x,y,z,sx,sy,sz,c,rz)=>{const q=geo.clone();if(rz)q.rotateZ(rz);q.scale(sx,sy,sz).translate(x,y,z);const n=q.attributes.position.count,a=new Float32Array(n*3);for(let i=0;i<n;i++){a[i*3]=c[0];a[i*3+1]=c[1];a[i*3+2]=c[2]}q.setAttribute('color',new THREE.BufferAttribute(a,3));L.push(q.index?q.toNonIndexed():q)};
+const gy=[.72,.75,.78],dk=[.08,.09,.1],yl=[.9,.6,.1];add(GE.box,0,.42,0,.62,.46,.8,gy);add(GE.box,0,.66,0,.64,.03,.82,yl);add(GE.c16,0,.78,-.12,.36,.28,.36,gy);for(const x of[-.34,.34])for(const z of[-.28,.28])add(GE.c16,x,.17,z,.3,.12,.3,dk,Math.PI/2);
+const body=new THREE.Mesh(soMergeGeos(L.map(q=>{const o=new THREE.BufferGeometry();['position','normal','color'].forEach(k=>o.setAttribute(k,q.attributes[k]));return o})),M.x44r);g.add(body);const e=new THREE.Mesh(GE.sph,M.x44e);e.position.set(0,.8,-.31);e.scale.set(.14,.1,.06);g.add(e);const b=new THREE.Mesh(GE.sph,M.x44b);b.position.set(0,.98,-.12);b.scale.setScalar(.09);g.add(b);g.userData={b,e};return g}
+/* Staub im Licht: Punkte, die langsam treiben (additiv, ein Zeichenaufruf) */
+function x44Dust(M,C){const n=420,p=new Float32Array(n*3),r=rng(91);for(let i=0;i<n;i++){p[i*3]=C.x0+3+r()*(C.x1-C.x0-6);p[i*3+1]=.4+r()*(C.h-1.2);p[i*3+2]=C.z0+3+r()*(C.z1-C.z0-6)}const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(p,3));const o=new THREE.Points(g,M.x44d);o.frustumCulled=false;o.name='staub44';return o}
+
+/*-- pro Bild (in der Station) --*/
+function x44Step(dt){X44.t+=dt;const U=SO.M&&SO.M.x44U;if(U)U.uT.value=X44.t;x44Env();x44Post2();const H=X44.holo;
+if(H&&H.parent&&H.parent.visible){const u=H.userData,m=X44.M4,q=new THREE.Quaternion(),sc=new THREE.Vector3();u.pl.forEach((p,i)=>{u.a[i]+=dt*.35/Math.pow(u.r[i],1.5);const r=u.r[i],v=X44.V.set(Math.cos(u.a[i])*r,0,Math.sin(u.a[i])*r),s0=Math.max(.045,Math.min(.16,Math.log(1+(p.R||1))*.012));sc.setScalar(s0);m.compose(v,q,sc);u.im.setMatrixAt(i,m)});u.im.instanceMatrix.needsUpdate=true;
+u.s.rotation.y+=dt*.3;u.gl.quaternion.copy(GC.quaternion);}
+const R=X44.rob;if(R&&R.g.parent&&R.g.parent.visible){const a=R.p[R.i],b=R.p[(R.i+1)%R.p.length],L=Math.hypot(b[0]-a[0],b[1]-a[1]);R.t+=dt*.9;let u=R.t/L;const pd=Math.hypot(GR.x-R.g.position.x,GR.z-R.g.position.z);if(pd<1.6&&!GR.fl)R.t-=dt*.9;
+if(u>=1){R.i=(R.i+1)%R.p.length;R.t=0;u=0}R.g.position.set(a[0]+(b[0]-a[0])*u,0,a[1]+(b[1]-a[1])*u);const ry=Math.atan2(-(b[0]-a[0]),-(b[1]-a[1]));R.g.rotation.y+=angD(ry,R.g.rotation.y)*Math.min(1,dt*4);R.g.userData.b.visible=(X44.t*2.2)%1<.45}
+/* Funk und Durchsagen auf der Bruecke */const P=SO.P;if(P&&P.cmd&&SO.cz==P.cmd.zi&&SO.lv=='hub'){if((X44.rT-=dt)<=0){X44.rT=16+Math.random()*18;if(!uiBlock()&&!(G.tt>1)){toast('📡 '+x44Funk());G.tt=4.5;soChime()}}}
+/* Bruecken-Bildschirme: alle 2 s neu, in Streifen hochladen */if((X44.brT-=dt)<=0&&SO.M&&SO.M.brs&&SO.M.brs.map){X44.brT=2;x44BrDraw(0);const T=SO.M.brs.map;if(X44.brGL)jobAdd(soTexUpJ(T,T.image,8),'x44br');else T.needsUpdate=true}}
+function x44Funk(){const s=SO.s,L=[],f=(TR.sh||[]).filter(n=>n.s===s),dk=f.filter(n=>n.st=='dock').length,inn=f.filter(n=>n.st=='in'||n.st=='final'||n.st=='down').length,fr=s.ports.filter(p=>!p.npc&&p.rsv!='p'&&!p.blk&&G.dport!==p).length;
+L.push('Leitstelle an alle: '+inn+' Schiffe im Anflug, '+dk+' angedockt, '+fr+' Plätze frei.');const n=f.find(q=>q.st=='in'&&q.pt);if(n)L.push((TRT[n.ty]&&TRT[n.ty].n||'Schiff')+' im Anflug auf '+(n.pt.lbl||'Bucht')+' – Korridor frei, Geschwindigkeit halten.');
+L.push('Wartungsdrohne R-7 meldet: Kühlrippen am Holo-Tisch im grünen Bereich.','Brücke an Hangar: Klammern an '+(G.dport&&G.dport.lbl||'H1')+' gesichert.','Sicherheit: Fraktionspatrouille kreuzt den Sektor – keine Bedrohung.','Lebenserhaltung Deck 01 bis 06: alle Werte normal.','Funk: Frachter "Morgenstern" bittet um Andockfreigabe – Warteschleife 2.');return L[Math.floor(Math.random()*L.length)]}
+/*-- Bruecken-Bildschirm-Textur (1024 x 1024, 16 Felder): Radar, Andockplaetze, Verkehr, Status, Schiff, Karte, Funk, Platz, Deck, ... --*/
+function x44BrTex(){if(SO.M&&SO.M.brs&&SO.M.brs.map)return SO.M.brs.map;const c=document.createElement('canvas');c.width=c.height=1024;const t=new THREE.CanvasTexture(c);t.anisotropy=4;t.encoding=THREE.sRGBEncoding;X44.brC=c;return t}
+function x44BrDraw(full){const c=X44.brC;if(!c)return;const x=c.getContext('2d'),s=SO.s||STN.find(q=>q.id=='gaia'),t=X44.t,F=(k,f)=>{const X=(k%4)*256,Y=Math.floor(k/4)*256;x.save();x.translate(X,Y);x.beginPath();x.rect(0,0,256,256);x.clip();f();x.restore()},
+bg=(a)=>{const g=x.createLinearGradient(0,0,0,256);g.addColorStop(0,a||'#0b3a4c');g.addColorStop(1,'#06202c');x.fillStyle=g;x.fillRect(0,0,256,256);x.strokeStyle='rgba(120,235,255,.22)';x.lineWidth=1;for(let i=0;i<256;i+=16){x.beginPath();x.moveTo(i,0);x.lineTo(i,256);x.stroke();x.beginPath();x.moveTo(0,i);x.lineTo(256,i);x.stroke()}x.strokeStyle='#38d0ff';x.lineWidth=3;x.strokeRect(3,3,250,250)},
+hd=(s1)=>{x.fillStyle='#0b3a4a';x.fillRect(6,6,244,26);x.fillStyle='#9ff0ff';x.font='bold 17px monospace';x.textAlign='left';x.fillText(s1,12,25)},tx=(s1,X,Y,col,sz)=>{x.fillStyle=col||'#bfefff';x.font=(sz||14)+'px monospace';x.fillText(s1,X,Y)};
+if(!s)return;const ports=s.ports||[],f=(typeof TR!='undefined'&&TR.sh||[]).filter(n=>n.s===s);
+F(0,()=>{bg();hd('RADAR · '+s.n.toUpperCase());x.save();x.translate(128,142);x.strokeStyle='rgba(80,255,170,.5)';for(const r of[30,60,95])x.beginPath(),x.arc(0,0,r,0,7),x.stroke();x.rotate(t*1.4);const g=x.createLinearGradient(0,0,100,0);g.addColorStop(0,'rgba(80,255,170,.5)');g.addColorStop(1,'rgba(80,255,170,0)');x.fillStyle=g;x.beginPath();x.moveTo(0,0);x.arc(0,0,100,-.5,0);x.fill();x.restore();
+f.forEach((n,i)=>{const p=n.p||X44.V.set(0,0,0),d=Math.hypot(p.x,p.y,p.z)||1,k=Math.min(1,Math.log(1+d)/Math.log(1+8000)),a=Math.atan2(p.y,p.x);x.fillStyle=n.st=='dock'?'#ffd060':'#60ffb0';x.fillRect(128+Math.cos(a)*k*95-2,142+Math.sin(a)*k*95-2,5,5)});x.fillStyle='#ffffff';x.fillRect(126,140,4,4);tx(f.length+' Kontakte',12,246,'#7fffc0')});
+F(1,()=>{bg();hd('ANDOCKPLÄTZE');ports.slice(0,15).forEach((p,i)=>{const X=10+(i%3)*80,Y=48+Math.floor(i/3)*40,me=G.dport===p,st=x44PortSt(p),cl=me?'#ffd040':st=='FREI'?'#50ff90':st=='BELEGT'?'#ff5050':'#ffb040';x.fillStyle='rgba(0,40,60,.8)';x.fillRect(X,Y-18,74,34);x.fillStyle=cl;x.fillRect(X,Y-18,5,34);tx(p.lbl||('P'+i),X+9,Y-2,'#e6faff',15);tx(st,X+9,Y+12,cl,11)})});
+F(2,()=>{bg();hd('VERKEHR · TR');const cnt={};f.forEach(n=>cnt[n.st]=(cnt[n.st]||0)+1);const L=[['Anflug',(cnt.in||0)+(cnt.final||0)+(cnt.down||0)],['Angedockt',cnt.dock||0],['Abflug',(cnt.up||0)+(cnt.turn||0)+(cnt.out||0)]];L.forEach(([n,v],i)=>{tx(n,14,62+i*44,'#bfefff',15);x.fillStyle='#0b2a36';x.fillRect(110,48+i*44,130,16);x.fillStyle=['#50ffb0','#ffd060','#60c8ff'][i];x.fillRect(110,48+i*44,Math.min(130,v*13),16);tx(String(v),112,61+i*44,'#001018',13)});
+x.strokeStyle='#38d0ff';x.beginPath();for(let i=0;i<120;i++){const y=226-((Math.sin(i*.21+t*2)+Math.sin(i*.07-t))*.25+.5)*40;i?x.lineTo(8+i*2,y):x.moveTo(8,y)}x.stroke()});
+F(3,()=>{bg();hd('STATUS');[['Energie',.86+.05*Math.sin(t*.3)],['Lebenserh.',.97],['Schilde',.74+.06*Math.sin(t*.5)],['Reaktor',.62+.08*Math.sin(t*.9)],['Kühlung',.58+.1*Math.sin(t*.7)]].forEach(([n,v],i)=>{tx(n,12,62+i*38,'#bfefff',14);x.fillStyle='#0b2a36';x.fillRect(112,49+i*38,132,15);x.fillStyle=v>.7?'#50ffb0':v>.5?'#ffd060':'#ff6050';x.fillRect(112,49+i*38,132*v,15)})});
+F(4,()=>{bg();hd('SCHIFFSDATEN');const hl=Math.round((save.hull!=null?save.hull:100)),fu=Math.round(save.fuel!=null?save.fuel:100);tx('Wanderer VX-9',12,60,'#ffe0a0',16);tx('Hülle      '+hl+' %',12,92);tx('Treibstoff '+fu+' %',12,116);tx('Münzen     '+(save.coins||0)+' ●',12,140);tx('Platz      '+(G.dport&&G.dport.lbl||'–'),12,164);tx('Status     ANGEDOCKT',12,188,'#50ffb0');x.strokeStyle='#ffb040';x.strokeRect(150,200,90,40);tx('OK',184,226,'#ffb040',16)});
+F(5,()=>{bg('#0a1018');hd('SONNENSYSTEM');x.save();x.translate(128,146);x.fillStyle='#ffa030';x.beginPath();x.arc(0,0,9,0,7);x.fill();for(let i=1;i<=7;i++){const r=14+i*13;x.strokeStyle='rgba(120,220,255,.35)';x.beginPath();x.arc(0,0,r,0,7);x.stroke();const a=t*.2/Math.pow(i,1.2)+i*1.7;x.fillStyle=['#b0a090','#ffe0a0','#4a90ff','#ff7040','#e0b080','#e8d090','#90e0ff'][i-1];x.beginPath();x.arc(Math.cos(a)*r,Math.sin(a)*r,3+(i==5?2:0),0,7);x.fill()}x.restore()});
+F(6,()=>{bg();hd('FUNK');const L=['LEITSTELLE: Korridor 2 frei','FRACHTER 7: Anflug M2','HANGAR: Klammern zu','SICHERHEIT: Patrouille','TECHNIK: Kühlung OK','LEITSTELLE: Warteschleife 1'];for(let i=0;i<6;i++){const k=(i+Math.floor(t/2))%L.length;tx(L[k],10,58+i*32,i==5?'#ffd060':'#9fe8ff',12)}});
+F(7,()=>{bg('#140c04');x.strokeStyle='#ffb040';x.lineWidth=4;x.strokeRect(6,6,244,244);const P=SO.HL&&SO.HL.P||SO.P;tx((P&&P.pk&&P.ox!=null?(P.sh.find(q=>q.ty=='schlB')?'BUCHT ':'PLATTFORM '):'PLATZ ')+(P&&P.pk||'H1'),18,110,'#ffd080',30);tx('SCHLEUSE · DRUCK OK',18,160,'#50ff90',15);tx('1 g  ·  21 °C',18,190,'#bfefff',15)});
+if(full){F(8,()=>{x.fillStyle='#0c1014';x.fillRect(0,0,256,256);x.fillStyle='#e8eef4';x.font='bold 170px sans-serif';x.textAlign='center';x.fillText('01',128,195);x.textAlign='left'});
+F(9,()=>{x.fillStyle='#e0a818';x.fillRect(0,0,256,256);for(let k=-4;k<10;k++){x.fillStyle='#141414';x.beginPath();x.moveTo(k*40,0);x.lineTo(k*40+20,0);x.lineTo(k*40-60,256);x.lineTo(k*40-80,256);x.fill()}x.fillStyle='#141414';x.fillRect(0,96,256,64);x.fillStyle='#e0a818';x.font='bold 34px sans-serif';x.textAlign='center';x.fillText('DECK 01',128,140);x.textAlign='left'});
+F(10,()=>{x.fillStyle='#061018';x.fillRect(0,0,256,256);x.fillStyle='#9ff0ff';x.font='bold 46px sans-serif';x.textAlign='center';x.fillText('LEITSTELLE',128,110);x.font='22px sans-serif';x.fillStyle='#5ad8ff';x.fillText((s.n||'').toUpperCase(),128,160);x.textAlign='left'});
+F(11,()=>{bg();x.fillStyle='#50ffb0';x.font='bold 40px monospace';x.fillText('OK',90,150)});F(12,()=>{bg('#120808');hd('ACHTUNG');tx('Hochspannung',14,90,'#ffb040',18);tx('Nur Personal',14,120,'#ffb040',18)});
+F(13,()=>{x.fillStyle='#04121a';x.fillRect(0,0,256,256);x.fillStyle='#5ad8ff';x.font='bold 30px sans-serif';x.textAlign='center';x.fillText('TRANSFER',128,110);x.font='18px sans-serif';x.fillText('Kapsel bereit',128,150);x.textAlign='left'})}
+F(14,()=>{bg();hd('SENSOREN');for(let k=0;k<3;k++){x.strokeStyle=['#50ffb0','#ffd060','#60c8ff'][k];x.beginPath();for(let i=0;i<120;i++){const y=80+k*55-Math.sin(i*.15*(k+1)+t*(1+k))*16*Math.sin(i*.03+t);i?x.lineTo(8+i*2,y):x.moveTo(8,y)}x.stroke()}});
+F(15,()=>{bg();hd('ZEIT');const d=new Date();tx(String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')+':'+String(d.getSeconds()).padStart(2,'0'),40,140,'#9ff0ff',36)})}
+/*-- Benutzen (aus soUse) --*/
+function x44Use(t){const o=t.o;if(t.t=='leiter'){x44Climb(o.o||o);return 1}if(t.t=='holo'){sfx('ui');mapTog(1);return 1}if(t.t=='bahn'){x44Bahn(o);return 1}if(t.t=='chair'){toast('Kommandosessel – von hier sieht man den ganzen Verkehr. (Die Karte gibt es am Holo-Tisch.)');G.tt=3;return 1}
+if(t.t=='spind'){toast('Spind: dein Anzug sitzt. Helm auf/ab mit O.');G.tt=3;return 1}if(t.t=='info'){toast(o.l);G.tt=2;return 1}return 0}
+/* Transferkapsel: kurz abblenden, dann am Ziel */
+function x44Bahn(o){const P=SO.P,to=o.to=='hub'?P.bahnH:P.bahnS;if(!to)return;sfx('ui');TRF.style.transition='opacity .35s';TRF.style.opacity=1;toast(o.to=='hub'?'Transferkapsel: Fahrt durch die Spindel zur Nabe …':'Transferkapsel: Fahrt zurück zur Schleuse '+(P.pk||''));G.tt=2.5;
+setTimeout(()=>{const R=GR;if(!R.so)return;R.x=to[0];R.z=to[1];R.yaw=to[2];R.fl=0;locoReset(R);R.y=0;R.cp=null;SO.cz=-1;TRF.style.opacity=0},700)}
+function x44EnterY(at){const R=GR,L=x44Lv();R.fl=at&&at.fl&&L?1:0;R.y=R.fl?L.GH:0;X44.cl=null;X44.rT=12;X44.cmdL=null}
+function x44PortSt(p){return G.dport===p?'DU':p.npc?(p.npc.st=='dock'?'BELEGT':'ANFLUG'):p.rsv=='p'?'FÜR DICH':p.blk?'GESPERRT':'FREI'}
+/*-- Teil C: Materialien (einmal, beim Spielstart mit kompiliert), Lightmap/AO aus dem Bau-Job, Reflexions-Proben je Raum, Nachbearbeitung, Abnutzung im Atlas --*/
+function x44Mats(M){if(M.x44U)return;const U=M.x44U={uT:{value:0},uLM:{value:null},uLMb:{value:new THREE.Vector4(0,0,1,1)},uLMk:{value:0}};
+/* Lightmap + AO (Boden-Ebene, Plan-Koordinaten = Welt in der Nabe) im Atlas-Material */const lmW=m=>{if(!m||m.userData.lm44)return;m.userData.lm44=1;const ob=m.onBeforeCompile,ok=m.customProgramCacheKey;m.onBeforeCompile=sh=>{ob(sh);Object.assign(sh.uniforms,{uLM:U.uLM,uLMb:U.uLMb,uLMk:U.uLMk});
+sh.vertexShader='varying vec3 vWP44;\n'+sh.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n\tvWP44=(modelMatrix*vec4(transformed,1.)).xyz;');
+sh.fragmentShader='varying vec3 vWP44;\nuniform sampler2D uLM;\nuniform vec4 uLMb;\nuniform float uLMk;\n'+sh.fragmentShader.replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n\tif(uLMk>0.){vec2 lq=(vWP44.xz-uLMb.xy)*uLMb.zw;vec4 lm=texture2D(uLM,clamp(lq,0.,1.));float hf=clamp(1.-vWP44.y/3.2,0.,1.)*uLMk;reflectedLight.indirectDiffuse*=mix(1.,.35+.65*lm.a,hf);reflectedLight.directDiffuse*=mix(1.,.55+.45*lm.a,hf);reflectedLight.indirectDiffuse+=lm.rgb*lm.rgb*material.diffuseColor*1.6*hf;}')};
+m.customProgramCacheKey=()=>(ok?ok():'')+'lm44'};lmW(M.atl);if(M.W)lmW(M.W.atl);U.uLM.value=new THREE.DataTexture(new Uint8Array([0,0,0,255]),1,1,THREE.RGBAFormat);U.uLM.value.needsUpdate=true;
+const add=(fs)=>({uniforms:{uT:U.uT},transparent:true,depthWrite:false,blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneFactor,blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor,toneMapped:false,side:THREE.DoubleSide});
+/* Holo: Linien mit Flackern und Scanlinien */M.x44h=new THREE.ShaderMaterial(Object.assign(add(),{vertexShader:'varying vec3 vP;varying vec3 vL;\nvoid main(){vL=position;vec4 w=modelMatrix*vec4(position,1.);vP=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}',
+fragmentShader:'uniform float uT;varying vec3 vP;varying vec3 vL;\nvoid main(){float sl=.65+.35*step(.5,fract(vP.y*22.-uT*1.3));float fl=.82+.18*sin(uT*17.)*sin(uT*5.3+vP.x);vec3 c=vec3(.25,.85,1.)*sl*fl*.9;gl_FragColor=vec4(c,1.);\n#include <encodings_fragment>\n}'}));
+/* Glanz der Holo-Sonne (Billboard) */M.x44f=new THREE.ShaderMaterial(Object.assign(add(),{vertexShader:'varying vec2 vU;void main(){vU=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+fragmentShader:'uniform float uT;varying vec2 vU;\nvoid main(){float r=length(vU);float a=exp(-r*r*7.)*1.1+exp(-r*r*40.)*1.4;float st=pow(max(0.,1.-abs(vU.y)*14.),3.)*(1.-r)*.6;a+=st;a*=.9+.1*sin(uT*9.);if(a<.003)discard;gl_FragColor=vec4(vec3(1.,.55,.18)*a,1.);\n#include <encodings_fragment>\n}'}));
+M.x44s=new THREE.MeshBasicMaterial({color:0xffa040,toneMapped:false});M.x44p=new THREE.MeshBasicMaterial({color:0xffffff,toneMapped:false,transparent:true,opacity:.92});
+/* Staub im Licht */M.x44d=new THREE.ShaderMaterial(Object.assign(add(),{vertexShader:'uniform float uT;varying float vA;\nvoid main(){vec3 p=position;p.x+=sin(uT*.13+p.z*.7)*.35;p.y+=sin(uT*.09+p.x*.5)*.25;p.z+=cos(uT*.11+p.y)*.3;vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=clamp(90./-mv.z,1.,6.);vA=clamp(1.-(-mv.z)/28.,0.,1.)*(.5+.5*sin(uT*.7+p.x*3.1+p.z));}',
+fragmentShader:'varying float vA;\nvoid main(){vec2 q=gl_PointCoord*2.-1.;float a=exp(-dot(q,q)*3.)*vA*.22;if(a<.004)discard;gl_FragColor=vec4(vec3(1.,.9,.75)*a,1.);\n#include <encodings_fragment>\n}'}));
+M.x44r=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.42,metalness:.7});M.x44e=new THREE.MeshBasicMaterial({color:0x4ae0ff,toneMapped:false});M.x44b=new THREE.MeshBasicMaterial({color:0xff3020,toneMapped:false});M.x44k=new THREE.MeshStandardMaterial({color:0x15171a,roughness:.8,metalness:.2});
+/* Bruecken-Bildschirme (eine Textur, in Streifen aktualisiert) */M.brs=new THREE.MeshBasicMaterial({map:x44BrTex(),toneMapped:false})}
+/* Atlas-Abnutzung: Kanten heller (abgeriebener Lack), Schmutz in den Ecken, feine Kratzer, Fingerabdruecke auf glatten Platten */
+function x44Wear(p,i){const r=p.r;if(i==10)return;for(let k=0;k<4;k++){const x=k%2?0:256,y=k<2?0:256;for(let j=0;j<5;j++)p.O(x+(r()-.5)*40,y+(r()-.5)*40,18+r()*26,{c:'#1a140e',a:.06+r()*.05,r:.85})}
+for(let j=0;j<14;j++){const e=r()<.5,x=e?r()*256:(r()<.5?2:254),y=e?(r()<.5?2:254):r()*256,L=8+r()*30;p.Ln(x,y,x+(e?L:0),y+(e?0:L),1+r()*1.4,{c:'#c8ccd0',a:.16+r()*.14,r:.3,m:.95})}p.sc(18+(i%3)*6,.1);
+if(i==4||i==12||i==14)for(let j=0;j<3;j++){const x=30+r()*190,y=40+r()*170;for(let q=0;q<5;q++)p.O(x+q*6+(r()-.5)*3,y+(q%2)*4,3.2,{c:'#ffffff',a:.035,r:.82})}}
+/*-- Lightmap + AO der Nabe (Boden): Lichter aus P.la mit Verdeckung durch Waende (Raster Bit 2), AO aus dem Wandabstand. Im Bau-Job, gibt ab. --*/
+function* x44LMJ(P){if(!P.x44||!P.g)return;const k=2,nx=Math.ceil(P.gnx/k),nz=Math.ceil(P.gnz/k),d=new Uint8Array(nx*nz*4),cs=SOC*k,x0=P.gx0,z0=P.gz0,blk=(x,z)=>{const i=Math.floor((x-x0)/SOC),j=Math.floor((z-z0)/SOC);if(i<0||j<0||i>=P.gnx||j>=P.gnz)return 1;return P.g[j*P.gnx+i]&2};
+const L=P.la.map(a=>{const c=new THREE.Color(a[3]);return[a[0],a[2],c.r*a[4],c.g*a[4],c.b*a[4],a[1]]}),dir=[];for(let q=0;q<12;q++)dir.push([Math.cos(q/12*Math.PI*2),Math.sin(q/12*Math.PI*2)]);
+for(let j=0;j<nz;j++){const z=z0+(j+.5)*cs;for(let i=0;i<nx;i++){const x=x0+(i+.5)*cs,o=(j*nx+i)*4,ci=Math.floor((z-z0)/SOC)*P.gnx+Math.floor((x-x0)/SOC);if(!P.own[ci]){d[o+3]=255;continue}
+let ao=0;for(const[dx,dz]of dir){let t=.25;for(;t<1.6;t+=.25)if(blk(x+dx*t,z+dz*t))break;ao+=Math.min(1,t/1.6)}ao/=dir.length;let r=0,g=0,b=0;
+for(const a of L){const ex=a[0]-x,ez=a[1]-z,dd=ex*ex+ez*ez;if(dd>110)continue;const dist=Math.sqrt(dd),f=Math.pow(Math.max(0,1-dist/10.5),2)*(1/(1+a[5]*.08));if(f<.01)continue;let vis=1;const n=Math.ceil(dist/.35);for(let s=1;s<n;s++){if(blk(x+ex*s/n,z+ez*s/n)){vis=0;break}}if(!vis)continue;r+=a[2]*f;g+=a[3]*f;b+=a[4]*f}
+d[o]=Math.min(255,Math.sqrt(r*.5)*255);d[o+1]=Math.min(255,Math.sqrt(g*.5)*255);d[o+2]=Math.min(255,Math.sqrt(b*.5)*255);d[o+3]=Math.max(40,Math.min(255,(.25+.75*Math.pow(ao,1.4))*255))}if(j%6==5&&jbOver())yield}
+const t=new THREE.DataTexture(d,nx,nz,THREE.RGBAFormat);t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearFilter;t.needsUpdate=true;P.lm=t;P.lmb=new THREE.Vector4(x0,z0,1/(nx*cs),1/(nz*cs));if(R3&&R3.initTexture){try{R3.initTexture(t)}catch(e){}}yield}
+/*-- Reflexions-Proben (Cube-Map) je groesserem Raum der Nabe: beim Bau gerendert (eine Seite pro Schritt), dann vorgefiltert (PMREM) --*/
+function* x44ProbeJ(P,root){if(!P.x44||!R3||!X44.on)return;P.prb=[];if(qlTier()<1)return;const sc=new THREE.Scene();sc.fog=new THREE.Fog(0x000000,200,700);sc.add(root);if(SO.lg)sc.add(SO.lg);const rt=new THREE.WebGLCubeRenderTarget(64,{format:THREE.RGBAFormat,generateMipmaps:false,minFilter:THREE.LinearFilter,encoding:R3.outputEncoding}),cc=new THREE.CubeCamera(.1,120,rt);sc.add(cc);
+const pm=X44.pm||(X44.pm=new THREE.PMREMGenerator(R3)),big=P.sh.filter(S=>S.ty!='gang'&&S.ty!='tun'&&S.ty!='tuer'&&S.ty!='qgang'&&(S.rect?(S.rect[2]-S.rect[0])*(S.rect[3]-S.rect[1])>140:true));const oldT=R3.getRenderTarget();
+try{for(const S of big){if(P.prb[S.z])continue;const h=Math.min(2.6,S.h*.45);cc.position.set(S.c[0],h,S.c[1]);cc.updateMatrixWorld(true);P.zg&&P.zg.forEach((g,i)=>g.visible=i==S.z);
+const au=R3.shadowMap.autoUpdate;R3.shadowMap.autoUpdate=false;try{for(let f=0;f<6;f++){R3.setRenderTarget(rt,f);R3.render(sc,cc.children[f]);if(f%2==1&&jbOver())yield}}finally{R3.shadowMap.autoUpdate=au}R3.setRenderTarget(oldT);const e=pm.fromCubemap(rt.texture);P.prb[S.z]=e.texture;yield}}
+finally{R3.setRenderTarget(oldT);P.zg&&P.zg.forEach(g=>g.visible=true);sc.remove(root);if(SO.lg)sc.remove(SO.lg);rt.dispose()}}
+/* Probe + Lightmap je Ebene/Zone setzen (beim Zonenwechsel) */
+function x44Env(){const M=SO.M;if(!M||!M.x44U)return;const P=SO.P,U=M.x44U,hub=SO.lv=='hub'&&P&&P.lm;U.uLMk.value=hub?1:0;if(hub&&U.uLM.value!==P.lm){U.uLM.value=P.lm;U.uLMb.value.copy(P.lmb)}
+const cmd=!!(hub&&P.cmd&&SO.cz==P.cmd.zi);if(SO.hl&&SO.st_&&X44.cmdL!==cmd){X44.cmdL=cmd;const st=SO.st_;if(cmd){SO.hl.color.setHex(0x4f8f9c);SO.hl.groundColor.setHex(0x0a0d10);SO.hl.intensity=st.h[2]*1.05;SO.dl.color.setHex(0xa8d8ff);SO.dl.intensity=st.d[1]*.55}else{SO.hl.color.setHex(st.h[0]);SO.hl.groundColor.setHex(st.h[1]);SO.hl.intensity=st.h[2];SO.dl.color.setHex(st.d[0]);SO.dl.intensity=st.d[1]}}
+const T=SO.T,pr=hub&&P.prb&&SO.cz>=0&&P.prb[SO.cz],e=pr||(T&&T.env)||null;if(e&&M.atl.envMap!==e){M.atl.envMap=e;if(M.W&&M.W.atl)M.W.atl.envMap=e;M.vm.envMap=e;M.vs.envMap=e}}
+/*-- Vorkompilieren beim Spielstart: Punkte, Instanzen, PMREM-Cubemap, Nachbearbeitung (Hoch) --*/
+function* x44PreJ(){if(!R3)return;const M=soMats();x44BrTex();x44BrDraw(1);if(M.brs.map&&R3.initTexture){try{R3.initTexture(M.brs.map);X44.brGL=1}catch(e){}}yield;
+const sc=new THREE.Scene();sc.fog=new THREE.Fog(0,200,700);const bx=new THREE.BoxGeometry(.1,.1,.1);const im=new THREE.InstancedMesh(bx,M.x44p,1);im.setColorAt(0,new THREE.Color());sc.add(im);const pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.BufferAttribute(new Float32Array(3),3));sc.add(new THREE.Points(pg,M.x44d));
+[M.x44h,M.x44f,M.x44s,M.x44r,M.x44e,M.x44b,M.x44k,M.brs].forEach(m=>sc.add(new THREE.Mesh(bx,m)));const hl=new THREE.HemisphereLight(),dl=new THREE.DirectionalLight();dl.castShadow=true;sc.add(hl,dl);for(let i=0;i<4;i++)sc.add(new THREE.PointLight(0xffffff,0,16,1.6));
+try{R3.compile(sc,GC)}catch(e){console.warn(e)}yield;
+try{const rt=new THREE.WebGLCubeRenderTarget(16,{format:THREE.RGBAFormat,generateMipmaps:false,minFilter:THREE.LinearFilter});const pm=X44.pm||(X44.pm=new THREE.PMREMGenerator(R3));const e=pm.fromCubemap(rt.texture);e.dispose();rt.dispose()}catch(e){console.warn(e)}yield;
+if(soBloomOk()){try{soBloomInit();[SOBL.mB,SOBL.mG,SOBL.mC].forEach(m=>{SOBL.q.material=m;R3.compile(SOBL.sc,SOBL.cam)})}catch(e){}}}
+/* Nachbearbeitung (Hoch): Werte fuer Farbgrading, Vignette, Filmkorn, Linsenreflex der Holo-Sonne */
+function x44Post2(){if(!SOBL.mC||!SOBL.mC.uniforms.tm)return;const u=SOBL.mC.uniforms;u.tm.value=X44.t;const H=X44.holo;let f=0;if(H&&H.parent&&H.parent.visible&&SO.lv=='hub'){const p=X44.V;H.getWorldPosition(p);const d=p.distanceTo(GC.position);p.project(GC);if(p.z<1&&Math.abs(p.x)<1.1&&Math.abs(p.y)<1.1&&d<30)f=Math.max(0,1-d/30)*.9;u.fl.value.set(p.x*.5+.5,p.y*.5+.5,f,GC.aspect)}else u.fl.value.z=0}
+/* Dritte Person mit V (in der Station; Kamera stoesst nicht durch Waende: soCam) */
+addEventListener('keydown',e=>{if(e.code=='KeyV'&&G.on&&!G.paused&&G.gm&&GR.so&&!uiBlock()&&!e.repeat)footView()});
 
 /*==== SPIELSCHLEIFE ====*/
 function frame(t){if(!G.on){G.lp=0;return}const rdt=Math.max(0,(t-last)/1000),dt=Math.min(1/30,rdt),t0=performance.now();last=t;G.rdt=rdt;pfFrame(t,rdt);if(G.hold){if(--G.hold<=0){G.hold=0;const f=G.holdF;G.holdF=null;try{f&&f()}catch(e){console.error(e)}}requestAnimationFrame(frame);return}jobRun();if(!G.paused){T+=dt;if(DTH.on)dthStep(dt);else{G.gi?(ckHands(dt),istep(dt)):G.gm?(GR.so?soStep(dt):gstep(dt)):step(dt);hyPoll(dt)}if(DTH.up)dthUp(dt);if(G.gm){natStep(dt);geoStep(dt);shipGStep(dt);hkStep(dt)}vit(dt);sysStep(dt);mPoll(dt);worldStep(dt);fxStep(dt);skyStep();if(!DTH.on){if(G.st=='fly'&&!G.gi&&!G.gm&&(G.lmb||keys.KeyG||G.fire))playerFire();if(!G.gi&&!G.gm){flightCam(dt);if(HY.on)hyCam()}else xhUpd(dt)}}markUpd();dkHud();mapDraw();sndStep(dt);jpFx(dt);kaiStep(dt);if(!G.gm||G.gi)hudSet(el('vs2'),'');hudFlush();G.cpu=(G.cpu||0)*.9+(performance.now()-t0)*.1;setMood(G.gi||GR.so?'ship':G.gm?'tense':'space');try{x43Late(dt)}catch(e){console.warn(e)}ckRender(dt);requestAnimationFrame(frame)}
