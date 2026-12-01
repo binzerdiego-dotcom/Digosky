@@ -36,6 +36,14 @@ Sprache des Spiels, der Code-Kommentare und der Commits ist **Deutsch**.
 
 Committen und pushen nur, wenn Diego es sagt.
 
+## Regeln von Diego automatisch übernehmen
+
+Wenn Diego im Gespräch eine Regel, Vorliebe oder Arbeitsweise nennt, die erkennbar auch künftig gelten soll (z. B. „immer“, „ab jetzt“, „nie“, „grundsätzlich“, oder ein Wunsch, den er wiederholt), trag sie ohne Nachfrage hier unter „Diegos Regeln“ ein und sag ihm kurz, was eingetragen wurde. Einmalige Wünsche für die aktuelle Aufgabe gehören nicht hierher. Steht eine neue Regel im Widerspruch zu einer bestehenden, ersetze die alte.
+
+### Diegos Regeln
+
+- Neue feste Regeln selbstständig in diese Datei eintragen (siehe oben).
+
 ## Testen
 
 - Datei direkt im Browser öffnen oder einen einfachen lokalen Server starten (z. B. `python -m http.server`) und `index.html` aufrufen.
