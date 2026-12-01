@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>DigoSky Beta 3.48</title>
+<title>DigoSky Beta 3.49</title>
 <style>
 :root{color-scheme:dark;--bg:#02030a;--fg:#e8ecff;--ac:#55ccff;--card:#10142bd9;--gold:#ffcc33;box-sizing:border-box}
 html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;touch-action:none}
@@ -1302,7 +1302,7 @@ I.hl=I.ia.map(o=>{const s=new THREE.Sprite(new THREE.SpriteMaterial({map:GD,blen
 ckBuild();GI.traverse(o=>{if(o.userData.cs){o.castShadow=true;o.receiveShadow=true}if(o.userData.ei!=null&&o.material)o.material.envMapIntensity=o.userData.ei});if(CK.rear&&I.rg&&!CK.rear.includes(I.rg))CK.rear.push(I.rg);try{zfFix(GI,.003)}catch(e){console.warn(e)}try{const rf=[CK,I,typeof FAB!='undefined'?FAB:null,typeof PAN!='undefined'?PAN:null];[CK.g,I.rg,I.lk].forEach(g=>g&&mrgStatic(g,rf))}catch(e){console.warn(e)}lplInit()}
 function standUp(){if(!G.on||G.gm||G.gi||G.paused||DTH.on)return;if(HY.on)return toast('Hyperraum-Sprung läuft – bitte sitzen bleiben');if(G.st=='dock')return toast('Andockvorgang läuft – bitte sitzen bleiben');if(!I.built)buildInt();G.gi=1;setDoor(1,1);Object.assign(I,{x:.95,z:-18.1,yaw:.2,pit:0,rampOn:0,ramp:0,wk:0});locoReset(I);ckStand();toast(G.st=='fly'?'Aufgestanden – der Autopilot hält Kurs und Tempo':'Aufgestanden – E benutzen, Leertaste springen')}
 function enterInt(){if(!I.built)buildInt();G.gi=1;Object.assign(I,{x:0,z:-4.95,yaw:0,pit:0,rampOn:1,ramp:1,wk:0});locoReset(I);trans()}
-function exitInt(){if(DTH.on)return;mEvt('aussen');if(soHere()&&(!G.gm||GR.so)){if(G.gm&&GR.so){G.gi=0;panel(null);GR.x=0;GR.z=11.2;GR.yaw=Math.PI;locoReset(GR);trans();return}return soBoard()}G.gi=0;panel(null);if(!G.gm){TRF.style.transition='none';TRF.style.opacity=1;G.hold=2;G.holdF=()=>enterGround(1)}else{const sh=GR.ship,ry=sh?sh.rotation.y:0,zl=((sh&&sh.userData.free)?SHX.rf+2.2:9.6)*SHX.S;GR.x=(sh?sh.position.x:0)+zl*Math.sin(ry);GR.z=(sh?sh.position.z:0)+zl*Math.cos(ry);GR.yaw=ry+Math.PI;locoReset(GR);trans()}}
+function exitInt(){if(DTH.on)return;mEvt('aussen');if(soHere()&&(!G.gm||GR.so)){if(G.gm&&GR.so){G.gi=0;panel(null);GR.x=0;GR.z=11.2;GR.yaw=Math.PI;locoReset(GR);trans();return}return soBoard()}G.gi=0;panel(null);if(!G.gm){TRF.style.transition='none';TRF.style.opacity=1;G.hold=2;G.holdF=()=>{X49.k=1;try{enterGround(1)}finally{X49.k=0}x49Fade()}}else{const sh=GR.ship,ry=sh?sh.rotation.y:0,zl=((sh&&sh.userData.free)?SHX.rf+2.2:9.6)*SHX.S;GR.x=(sh?sh.position.x:0)+zl*Math.sin(ry);GR.z=(sh?sh.position.z:0)+zl*Math.cos(ry);GR.yaw=ry+Math.PI;locoReset(GR);trans()}}
 function iOff(){G.gi=0;panel(null);ui.style.display='none';vt.on=0}
 function sit(){if(DTH.on)return;if(G.gm&&!GR.free&&!save.crash)return;const gm=G.gm;CK.tw=gm?null:{k:'sit',t:0,d:.65,p:GC.position.clone(),q:GC.quaternion.clone()};G.gi=0;panel(null);if(gm)gOff();FC.bl=0;FC.init=0;setV(1);if(gm)trans(.4);else ckInRes()}
 function istep(dt){const k=keys;if(soHere()&&SO.st==3&&!I.rampOn&&!(I.wk>0)){I.rampOn=1;I2.ack=1}if(CYB.o2<100)CYB.o2=Math.min(100,CYB.o2+dt*20);save.suit.o2=Math.min(100,save.suit.o2+dt*8);save.suit.en=Math.min(100,save.suit.en+dt*6);if(I.wk>0){I.wk=Math.max(0,I.wk-dt/3.2);I.x=1.45-(1-I.wk)*.85;I.z=-8.22;I.pit=1.2*I.wk*I.wk}if(!(I.wk>0)){locoI(dt);iSafe(dt)}
@@ -1712,7 +1712,7 @@ const M2=document.createElement('div');M2.id='m2';
 M2.innerHTML='<canvas id="m3"></canvas><div class="mvig"></div><div class="mgr"></div>'
 +'<header class="mt"><div class="lg">'+EMB+'<div class="lgt">'+[...'DIGOSKY'].map((c,i)=>'<span style="--i:'+i+'">'+c+'</span>').join('')+'</div></div><div class="sb">WANDERER VX-9 · EXPEDITION SOL</div></header>'
 +'<div id="mst"></div><nav id="mn"></nav><section id="mp"></section>'
-+'<footer class="mf"><span>DIGOSTUDIOS · BETA 3.48</span><span id="mtip"></span><span class="mkh"><kbd>↑↓</kbd>AUSWAHL<kbd>ENTER</kbd>OK<kbd>ESC</kbd>ZURÜCK</span></footer>'
++'<footer class="mf"><span>DIGOSTUDIOS · BETA 3.49</span><span id="mtip"></span><span class="mkh"><kbd>↑↓</kbd>AUSWAHL<kbd>ENTER</kbd>OK<kbd>ESC</kbd>ZURÜCK</span></footer>'
 +'<div id="mfade"></div><input type="file" id="mfile" accept=".json,.txt,application/json,text/plain" style="display:none">';
 wrap.appendChild(M2);
 const mp=el('mp'),NAV=[['play','SPIEL STARTEN',0],['new','NEUES SPIEL',0],['mpl','MULTIPLAYER',0],['load','SPIELSTAND',0],['mis','MISSIONEN',1],['char','CHARAKTER',1],['ship','RAUMSCHIFF',1],['kod','KODEX',1],['set','EINSTELLUNGEN',2],['prof','SPIELERPROFIL',2]],MNG=['KAMPAGNE','BORDSYSTEME','SYSTEM'];
@@ -10080,6 +10080,14 @@ setInterval(()=>{try{x48TgtUpd()}catch(e){}},200);
 {const oP=page;page=function(p,keep){oP(p,keep);if(p=='ship'&&mpage=='ship')mp.insertAdjacentHTML('beforeend','<h3>LACKIERUNG</h3><p>Aussenfarbe deines Schiffs. Sie gilt im Spiel, und im Multiplayer sehen sie auch die anderen.</p><div class="rw">'+PAINT.map(([n,c],i)=>'<button class="mb'+(save.shc==i?' on':'')+'" style="font-size:14px" data-shc="'+i+'"><i style="display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:7px;vertical-align:-1px;border:1px solid #fff6;background:#'+c.toString(16).padStart(6,'0')+'"></i>'+n+'</button>').join('')+'</div>')}}
 {const o=mp.onclick;mp.onclick=e=>{const b=e.target.closest('button[data-shc]');if(!b)return o(e);uiS(1);save.shc=(+b.dataset.shc||0)%PAINT.length;store();try{if(MB)shPaint(MB.g,save.shc);if(vis)shPaint(vis,save.shc)}catch(_){}
 if(NET.on&&NET.host&&NET.ros[NET.me]){NET.ros[NET.me].ch.sc=save.shc;netRosOut()}page('ship',1)}}
+
+/*==== 3.49: AUSSTEIGEN OHNE COCKPIT-BLITZ – Blende bleibt schwarz, bis die Oberfläche wirklich gezeichnet ist ====*/
+/* Vorher: enterGround startete das Aufblenden schon während Gelände und Shader noch gebaut wurden – man sah kurz das alte Cockpit-Bild */
+const X49={k:0};
+/* Während des Aufbaus (X49.k) blendet trans() nicht auf, sondern hält die Blende schwarz */
+{const o=trans;trans=function(t){if(X49.k){for(const c in keys)keys[c]=0;TRF.style.transition='none';TRF.style.opacity=1;return}o(t)}}
+/* Erst nach 3 gezeichneten Bildern der Oberfläche aufblenden */
+function x49Fade(){TRF.style.transition='none';TRF.style.opacity=1;let n=0;const f=()=>{if(++n<4&&G.on)requestAnimationFrame(f);else trans(.6)};requestAnimationFrame(f)}
 
 hudTrack(hud);hudTrack(el('vs2'));
 showM();mAuto();
