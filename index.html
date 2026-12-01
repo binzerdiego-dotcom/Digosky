@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>DigoSky Beta 3.46</title>
+<title>DigoSky Beta 3.47</title>
 <style>
 :root{color-scheme:dark;--bg:#02030a;--fg:#e8ecff;--ac:#55ccff;--card:#10142bd9;--gold:#ffcc33;box-sizing:border-box}
 html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;touch-action:none}
@@ -1712,10 +1712,10 @@ const M2=document.createElement('div');M2.id='m2';
 M2.innerHTML='<canvas id="m3"></canvas><div class="mvig"></div><div class="mgr"></div>'
 +'<header class="mt"><div class="lg">'+EMB+'<div class="lgt">'+[...'DIGOSKY'].map((c,i)=>'<span style="--i:'+i+'">'+c+'</span>').join('')+'</div></div><div class="sb">WANDERER VX-9 · EXPEDITION SOL</div></header>'
 +'<div id="mst"></div><nav id="mn"></nav><section id="mp"></section>'
-+'<footer class="mf"><span>DIGOSTUDIOS · BETA 3.46</span><span id="mtip"></span><span class="mkh"><kbd>↑↓</kbd>AUSWAHL<kbd>ENTER</kbd>OK<kbd>ESC</kbd>ZURÜCK</span></footer>'
++'<footer class="mf"><span>DIGOSTUDIOS · BETA 3.47</span><span id="mtip"></span><span class="mkh"><kbd>↑↓</kbd>AUSWAHL<kbd>ENTER</kbd>OK<kbd>ESC</kbd>ZURÜCK</span></footer>'
 +'<div id="mfade"></div><input type="file" id="mfile" accept=".json,.txt,application/json,text/plain" style="display:none">';
 wrap.appendChild(M2);
-const mp=el('mp'),NAV=[['play','SPIEL STARTEN',0],['new','NEUES SPIEL',0],['load','SPIELSTAND LADEN',0],['mis','MISSIONEN',1],['char','CHARAKTER',1],['ship','RAUMSCHIFF',1],['kod','KODEX',1],['set','EINSTELLUNGEN',2],['prof','SPIELERPROFIL',2]],MNG=['KAMPAGNE','BORDSYSTEME','SYSTEM'];
+const mp=el('mp'),NAV=[['play','SPIEL STARTEN',0],['new','NEUES SPIEL',0],['mpl','MULTIPLAYER',0],['load','SPIELSTAND',0],['mis','MISSIONEN',1],['char','CHARAKTER',1],['ship','RAUMSCHIFF',1],['kod','KODEX',1],['set','EINSTELLUNGEN',2],['prof','SPIELERPROFIL',2]],MNG=['KAMPAGNE','BORDSYSTEME','SYSTEM'];
 {let h='',g=-1,i=0;NAV.forEach(([p,n,gr],j)=>{if(gr!=g){g=gr;h+='<div class="ng" style="--i:'+(i++)+'">'+MNG[gr]+'</div>'}h+='<button class="nb'+(p=='play'?' pl':'')+'" data-p="'+p+'" style="--i:'+(i++)+'">'+(p=='play'?'<i class="gl"></i>':'')+'<span class="nx">'+String(j+1).padStart(2,'0')+'</span><span class="nt"><span class="nl">'+n+'</span>'+(p=='play'?'<small id="msub"></small>':'')+'</span><span class="nk">›</span></button>'});el('mn').innerHTML=h}
 let MR=null,MS,MC,MB,MA=[],mrun=0,mpage='home',mrot=0,mdrag=0,mdx=0,mw=0,mh=0,mfire=0,mnc=0,mhov=null;
 const MZ={t0:0,lt:0,px:0,py:0,tx:0,ty:0,go:0,gs:0,ft:.016,pr:1,adj:0,occ:1,oc:1,fc:0,sp:new THREE.Vector3(6,-.4,0),cp:new THREE.Vector3(0,1.8,34),lk:new THREE.Vector3(2.5,0,0),as:new THREE.Vector3(),
@@ -1866,19 +1866,20 @@ if(sb)sb.textContent=pr?'Level '+(save.lv||1)+' · '+mTime(save.pt)+' · Mission
 const nb=document.querySelector('.nb[data-p=new]');if(nb)nb.style.display=pr?'':'none';let ni=0;document.querySelectorAll('#mn .nb').forEach(b=>{if(b.style.display!='none')b.querySelector('.nx').textContent=String(++ni).padStart(2,'0')});
 el('mst').innerHTML=(save.name?'<div><small>PILOT</small>'+mEsc(save.name)+'</div>':'')+'<div><small>LEVEL</small>'+(save.lv||1)+'</div><div><small>MÜNZEN</small><span style="color:#ffcc33">'+save.coins+'</span></div><div><small>DIAMANTEN</small><span style="color:#7ff">'+(save.dia||0)+'</span></div>'}
 function newHtml(){return '<h2>NEUES SPIEL</h2><p>Startet eine neue Expedition: Notlandung auf der Erde, Reparatur der Wanderer VX-9, danach hinaus ins Sonnensystem.</p>'
-+(hasProg()?'<div class="mcard wr" style="margin-top:14px"><p><b>Achtung:</b> Dein aktueller Fortschritt (Level '+(save.lv||1)+', '+save.coins+' Münzen, '+mTime(save.pt)+' Spielzeit) wird überschrieben.</p><small>Einstellungen, Tastenbelegung, Charakter und Pilotenname bleiben erhalten.</small></div><h3>VORHER SICHERN</h3><div class="rw"><button class="mb" data-a="fexp">Spielstand als Datei sichern</button></div>':'')
++(hasProg()?'<div class="mcard wr" style="margin-top:14px"><p><b>Achtung:</b> Dein aktueller Fortschritt (Level '+(save.lv||1)+', '+save.coins+' Münzen, '+mTime(save.pt)+' Spielzeit) wird überschrieben.</p><small>Einstellungen, Tastenbelegung, Charakter und Pilotenname bleiben erhalten.</small></div><h3>VORHER SICHERN</h3><div class="rw"><button class="mb" data-a="gold">Zum Spielstand (sichern) ›</button></div>':'')
 +'<h3>BESTÄTIGEN</h3><button class="mb big warn'+(mnc?' hot':'')+'" data-a="newgo">'+(mnc?'WIRKLICH NEU STARTEN?':'NEUE EXPEDITION STARTEN')+'</button><small id="mlm"></small>'}
-function loadHtml(){const pr=hasProg();return '<h2>SPIELSTAND LADEN</h2><p>Dein Spielstand wird automatisch in diesem Browser gespeichert. Als Datei oder Code kannst du ihn sichern und auf einem anderen Gerät wieder laden.</p><h3>LOKALER SPIELSTAND</h3>'
+function loadHtml(){const pr=hasProg();return '<h2>SPIELSTAND</h2><p>Hier speicherst und lädst du dein Spiel – an einem einzigen Ort. Das Spiel speichert ausserdem automatisch in diesem Browser. Als Datei oder Code kannst du den Spielstand sichern und auf einem anderen Gerät wieder laden.</p><h3>LOKALER SPIELSTAND</h3>'
 +(pr?'<div class="mcard"><div class="sl"><div><b>'+mEsc(save.name||'PILOT')+'</b><small>Level '+(save.lv||1)+' · '+mTime(save.pt)+'</small></div><button class="mb on" data-a="cont">FORTSETZEN</button></div><table style="width:100%"><tr><td>Mission</td><td>'+Math.min((save.mi||0)+1,MIS.length)+' / '+MIS.length+'</td></tr><tr><td>Münzen / Diamanten</td><td>'+save.coins+' / '+(save.dia||0)+'</td></tr><tr><td>Schiff</td><td>'+(save.crash?'repariert':'Absturzstelle')+'</td></tr></table></div>':'<div class="mcard"><p>Noch kein Spielstand vorhanden.</p></div>')
-+'<h3>AUS DATEI</h3><div class="rw"><button class="mb" data-a="fimp">Datei auswählen …</button><button class="mb" data-a="fexp">Als Datei sichern</button></div>'
-+'<h3>AUS CODE</h3><textarea id="ex2" rows="3" placeholder="Spielstand-Code einfügen"></textarea><div class="rw" style="margin-top:6px"><button class="mb" data-a="cimp">Code laden</button><button class="mb" data-a="cexp">Code kopieren</button></div><small id="mlm" style="display:block;margin-top:8px"></small>'}
++'<h3>SPEICHERN</h3><div class="rw"><button class="mb" data-a="fsave">Jetzt speichern</button><button class="mb" data-a="fexp">Als Datei sichern</button><button class="mb" data-a="cexp">Als Code kopieren</button></div>'
++'<h3>LADEN</h3><div class="rw"><button class="mb" data-a="fimp">Aus Datei laden …</button></div><textarea id="ex2" rows="3" placeholder="Spielstand-Code einfügen" style="margin-top:8px"></textarea><div class="rw" style="margin-top:6px"><button class="mb" data-a="cimp">Code laden</button></div>'
++'<h3>ZURÜCKSETZEN</h3><div class="rw"><button class="mb" data-a="reset">Spielstand löschen</button></div><small id="mlm" style="display:block;margin-top:8px"></small>'}
 function mMsg(t,ok){const m=el('mlm');if(m){m.textContent=t;m.style.color=ok?'#7fe8a8':'#ffb080'}}
 function loadSave(o){if(!o||typeof o!='object'||Array.isArray(o)||typeof o.coins!='number'){mMsg('Ungültiger Spielstand.');return}try{localStorage.setItem('digosky',JSON.stringify(o));sessionStorage.setItem('dsAuto','1')}catch(_){mMsg('Speichern im Browser nicht möglich.');return}mMsg('Spielstand geladen – Neustart …',1);setTimeout(()=>location.reload(),400)}
 function newGame(){const n={coins:0,dia:0};['gfx','gq','mute','vm','vs','va','vol','cine','ms','invY','kb','char','name','cam'].forEach(k=>{if(save[k]!=null)n[k]=save[k]});try{localStorage.setItem('digosky',JSON.stringify(n));sessionStorage.setItem('dsAuto','1')}catch(_){mMsg('Speichern im Browser nicht möglich.');return}location.reload()}
 async function fileExp(){try{store();const fn='DigoSky_Spielstand_'+new Date().toISOString().slice(0,10)+'.json',data=JSON.stringify(save,null,1);
 let dl=null;try{if(window.claude&&window.claude.use)dl=await Promise.race([window.claude.use('downloads'),new Promise(r=>setTimeout(()=>r(null),1500))])}catch(_){}
 if(dl){try{await dl.save({filename:fn,data});mMsg('Spielstand als Datei gesichert.',1)}catch(_){mMsg('Download abgebrochen – alternativ den Code kopieren.')}return}
-const b=new Blob([data],{type:'application/json'}),u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=fn;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);mMsg('Download gestartet. Falls nichts passiert: unter „Spielstand laden“ den Code kopieren.',1)}catch(_){mMsg('Download hier nicht möglich – bitte den Code kopieren.')}}
+const b=new Blob([data],{type:'application/json'}),u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=fn;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);mMsg('Download gestartet. Falls nichts passiert: „Als Code kopieren“ verwenden.',1)}catch(_){mMsg('Download hier nicht möglich – bitte den Code kopieren.')}}
 el('mfile').onchange=e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;if(f.size>5e6){mMsg('Datei zu gross.');return}const rd=new FileReader();rd.onload=()=>{try{loadSave(JSON.parse(rd.result))}catch(_){mMsg('Datei ist kein gültiger Spielstand.')}};rd.readAsText(f)};
 function mAuto(){try{if(sessionStorage.getItem('dsAuto')){sessionStorage.removeItem('dsAuto');setTimeout(launch,1200)}}catch(_){}}
 el('mn').addEventListener('pointerover',e=>{const b=e.target.closest('.nb');if(b&&b!=mhov){mhov=b;uiS(0)}else if(!b)mhov=null});
@@ -1896,22 +1897,20 @@ const m=KB[e.code];if(m){e.stopImmediatePropagation();e.preventDefault();if(m=='
 addEventListener('keydown',kd,true);addEventListener('keyup',kd,true);
 const kl=c=>c.replace(/^Key|^Digit/,'').replace('Left','').replace('Shift','⇧');
 function page(p,keep){if(p=='play'){if(!keep)launch();return}if(mpage==p&&!keep)p='home';if(p!='new')mnc=0;const was=mpage;mpage=p;document.querySelectorAll('.nb').forEach(b=>b.classList.toggle('on',b.dataset.p==p));if(p=='home'){mp.classList.remove('op');return}if(!keep&&was!=p){mp.classList.remove('op');void mp.offsetWidth;mp.scrollTop=0}mp.classList.add('op');let h='';
-if(p=='new')h=newHtml();else if(p=='load')h=loadHtml();else if(p=='ship')h='<h2>WANDERER VX-9</h2><p>Dein Expeditionsschiff und zugleich dein Zuhause: begehbares Panorama-Cockpit, ovale Druckschleuse, Schiffslager mit Frachtnetz, Labor mit Fabrikator und Wasseraufbereitung sowie der Schiffstank – kompakt wie in einer echten Raumkapsel.</p><h3>DATEN</h3><table style="width:100%"><tr><td>Länge</td><td>19 m</td></tr><tr><td>Spannweite</td><td>19 m</td></tr><tr><td>Antrieb</td><td>2× Direktfusion · '+(SPEC().F/1e6).toFixed(2)+' MN</td></tr><tr><td>Leermasse</td><td>'+Math.round(SPEC().dry/1000)+' t</td></tr><tr><td>Tank</td><td>'+SPEC().cap/1000+' t Reaktionsmasse</td></tr><tr><td>Spez. Impuls</td><td>'+Math.round(SPEC().Isp)+' s</td></tr><tr><td>Beschleunigung</td><td>bis '+(SPEC().F/SPEC().dry).toFixed(1)+' m/s²</td></tr><tr><td>Besatzung</td><td>1</td></tr><tr><td>Fahrwerk</td><td>3 Teleskopbeine</td></tr></table><h3>VORSCHAU</h3><div class="rw"><button class="mb" data-a="gear">Landebeine</button><button class="mb" data-a="fire">Triebwerke</button></div><small>Ziehen zum Drehen</small>';
+if(p=='new')h=newHtml();else if(p=='load')h=loadHtml();else if(p=='mpl')h=mplHtml();else if(p=='ship')h='<h2>WANDERER VX-9</h2><p>Dein Expeditionsschiff und zugleich dein Zuhause: begehbares Panorama-Cockpit, ovale Druckschleuse, Schiffslager mit Frachtnetz, Labor mit Fabrikator und Wasseraufbereitung sowie der Schiffstank – kompakt wie in einer echten Raumkapsel.</p><h3>DATEN</h3><table style="width:100%"><tr><td>Länge</td><td>19 m</td></tr><tr><td>Spannweite</td><td>19 m</td></tr><tr><td>Antrieb</td><td>2× Direktfusion · '+(SPEC().F/1e6).toFixed(2)+' MN</td></tr><tr><td>Leermasse</td><td>'+Math.round(SPEC().dry/1000)+' t</td></tr><tr><td>Tank</td><td>'+SPEC().cap/1000+' t Reaktionsmasse</td></tr><tr><td>Spez. Impuls</td><td>'+Math.round(SPEC().Isp)+' s</td></tr><tr><td>Beschleunigung</td><td>bis '+(SPEC().F/SPEC().dry).toFixed(1)+' m/s²</td></tr><tr><td>Besatzung</td><td>1</td></tr><tr><td>Fahrwerk</td><td>3 Teleskopbeine</td></tr></table><h3>VORSCHAU</h3><div class="rw"><button class="mb" data-a="gear">Landebeine</button><button class="mb" data-a="fire">Triebwerke</button></div><small>Ziehen zum Drehen</small>';
 else if(p=='mis')h=misHtml();else if(p=='kod')h=kodHtml();else if(p=='char'){const C=chO();h='<h2>CHARAKTER</h2><p>Wähle deine Figur. Die Vorschau lässt sich mit der Maus drehen.</p><h3>FIGUR</h3><div class="rw"><button class="mb cc'+(C.g!='f'?' on':'')+'" data-c="m">Astronaut</button><button class="mb cc'+(C.g=='f'?' on':'')+'" data-c="f">Astronautin</button></div>'+'<h3>ANZUGFARBE</h3><div class="rw">'+FGC.map((q,i)=>'<button class="mb cc'+(C.c==i?' on':'')+'" style="font-size:14px" data-sc="'+i+'"><i style="display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:7px;vertical-align:-1px;border:1px solid #fff8;background:#'+q[1].toString(16).padStart(6,'0')+'"></i>'+q[0]+'</button>').join('')+'</div>'+'<h3>NAMENSSCHILD</h3><input type="text" maxlength="14" id="cnm" placeholder="Name auf dem Anzug" value="'+mEsc(C.n)+'">'+'<h3>VORSCHAU</h3><div class="rw"><button class="mb" data-a="cvis">Sonnenvisier '+(C.v?'hochklappen':'herunterklappen')+'</button><button class="mb" data-a="chelm">Helm '+(MPV.h?'abnehmen':'aufsetzen')+'</button></div><small>Ziehen zum Drehen · Im Spiel klappt Taste '+kl(save.kb.KeyO||'KeyO')+' das Sonnenvisier. Im Schiff und im Habitat wird der Helm abgenommen.</small>'}
 else if(p=='set'){const q=save.gq=='auto'?3:+save.gq;h='<h2>EINSTELLUNGEN</h2><div class="rw" style="margin:12px 0 2px">'+[['gfx','🖥 Grafik'],['aud','🔊 Ton'],['ctl','🖱 Steuerung'],['keys','⌨ Tasten']].map(([k,n])=>'<button class="mb'+(MSET==k?' on':'')+'" data-st="'+k+'">'+n+'</button>').join('')+'</div>';if(MSET=='gfx')h+='<h3>GRAFIK</h3><div class="rw">'+['Niedrig','Mittel','Hoch','Automatisch'].map((n,i)=>'<button class="mb'+(q==i?' on':'')+'" data-g="'+i+'">'+n+'</button>').join('')+'</div><small>Niedrig: keine Schatten · Automatisch passt die Stufe an, damit es flüssig bleibt (unter 50 FPS wird gesenkt) · F3: Leistungsmonitor</small>';if(MSET=='aud')h+='<h3>AUDIO</h3><button class="mb'+(save.mute?'':' on')+'" data-a="mute">Ton '+(save.mute?'aus':'an')+'</button>'+[['vm','Musik'],['vs','Effekte'],['va','Umgebung']].map(([k,n])=>'<div class="kr"><span>'+n+'</span><input type="range" min="0" max="1" step=".05" value="'+(save[k]==null?1:save[k])+'" data-a="'+k+'" style="width:58%"></div>').join('')+'<button class="mb'+(save.cine?' on':'')+'" data-a="cine" style="margin-top:6px">Filmischer Aussenton '+(save.cine?'an':'aus')+'</button><br><small>Im Vakuum gibt es keinen Schall. Aus: In der Aussenansicht hörst du das Triebwerk nur gedämpft.</small>';if(MSET=='ctl')h+='<h3>MAUS & KAMERA</h3><div class="kr"><span>Mausempfindlichkeit</span><input type="range" min=".3" max="2.5" step=".05" value="'+(save.ms||1)+'" data-a="ms" style="width:58%"></div><button class="mb'+(save.invY?' on':'')+'" data-a="invY">Y-Achse invertieren (Maus und Controller): '+(save.invY?'an':'aus')+'</button><br><small>🎮 Controller (Xbox / PlayStation): einfach anschliessen und einen Knopf drücken. Linker Stick gehen bzw. lenken, rechter Stick Kamera, A/✕ springen, X/□ benutzen, Menü/Options Pause, im Menü Steuerkreuz und A/✕. Tastenhinweise passen sich automatisch an.<br>Zu Fuss: F wechselt Ich-/Verfolgerperspektive, Mausrad wählt die Schnellleiste, Shift + Mausrad zoomt. Im Flug: Maus lenkt, rechte Maustaste zum Umsehen. Hinweis: STRG+W schliesst in manchen Browsern den Tab – im Pausenmenü auf Vollbild schalten oder Schleichen auf C legen.</small>';if(MSET=='keys')h+='<h3>TASTENBELEGUNG</h3>'+ACT.map(([n,d])=>'<div class="kr"><span>'+n+'</span><button class="mb" data-k="'+d+'">'+(rb==d?'Taste drücken …':kl(save.kb[d]||d))+'</button></div>').join('')+'<button class="mb" data-a="kreset" style="margin-top:8px">Standard</button>'}
-else h='<h2>SPIELERPROFIL</h2><p>Lokales Profil, gespeichert in diesem Browser (kein Online-Konto).</p><h3>PILOT</h3><input type="text" maxlength="16" id="pn" placeholder="Pilotenname" value="'+(save.name||'')+'"><h3>FORTSCHRITT</h3><table style="width:100%"><tr><td>Level</td><td>'+(save.lv||1)+'</td></tr><tr><td>Münzen / Diamanten</td><td>'+save.coins+' / '+(save.dia||0)+'</td></tr><tr><td>Spielzeit</td><td>'+Math.floor(save.pt/60)+' min</td></tr><tr><td>Reparatur</td><td>'+(save.crash?'abgeschlossen':'offen')+'</td></tr><tr><td>Missionen</td><td>'+Math.min(save.mi,MIS.length)+' / '+MIS.length+'</td></tr></table><h3>SICHERUNG</h3><textarea id="ex" rows="3" placeholder="Spielstand-Code"></textarea><div class="rw" style="margin-top:6px"><button class="mb" data-a="exp">Exportieren</button><button class="mb" data-a="imp">Importieren</button><button class="mb" data-a="reset">Zurücksetzen</button></div>';
-mp.innerHTML='<button class="mx" data-a="close" title="Schliessen (Esc)">✕</button>'+h;mp.querySelectorAll('input,textarea').forEach(i=>i.addEventListener('keydown',e=>e.stopPropagation()));const cn=el('cnm');if(cn){cn.onkeydown=e=>e.stopPropagation();cn.oninput=()=>{chO().n=cn.value.slice(0,14)||'Diego';store()}}const pn2=el('pn');if(pn2){pn2.onkeydown=e=>e.stopPropagation();pn2.oninput=()=>{save.name=pn2.value;store()}}const ex=el('ex');if(ex)ex.onkeydown=e=>e.stopPropagation()}
+else h='<h2>SPIELERPROFIL</h2><p>Lokales Profil, gespeichert in diesem Browser (kein Online-Konto).</p><h3>PILOT</h3><input type="text" maxlength="16" id="pn" placeholder="Pilotenname" value="'+(save.name||'')+'"><h3>FORTSCHRITT</h3><table style="width:100%"><tr><td>Level</td><td>'+(save.lv||1)+'</td></tr><tr><td>Münzen / Diamanten</td><td>'+save.coins+' / '+(save.dia||0)+'</td></tr><tr><td>Spielzeit</td><td>'+Math.floor(save.pt/60)+' min</td></tr><tr><td>Reparatur</td><td>'+(save.crash?'abgeschlossen':'offen')+'</td></tr><tr><td>Missionen</td><td>'+Math.min(save.mi,MIS.length)+' / '+MIS.length+'</td></tr></table><h3>SPEICHERN</h3><p>Speichern, Laden und Zurücksetzen findest du unter „Spielstand“.</p><div class="rw"><button class="mb" data-a="gold">Zum Spielstand ›</button></div>';
+mp.innerHTML='<button class="mx" data-a="close" title="Schliessen (Esc)">✕</button>'+h;mp.querySelectorAll('input,textarea').forEach(i=>i.addEventListener('keydown',e=>e.stopPropagation()));const cn=el('cnm');if(cn){cn.onkeydown=e=>e.stopPropagation();cn.oninput=()=>{chO().n=cn.value.slice(0,14)||'Diego';store()}}const pn2=el('pn');if(pn2){pn2.onkeydown=e=>e.stopPropagation();pn2.oninput=()=>{save.name=pn2.value;store()}}}
 el('mn').onclick=e=>{const b=e.target.closest('.nb');if(b){if(b.dataset.p!='play')uiS(1);page(b.dataset.p)}};
 mp.onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
 if(d.c){chO().g=d.c;store();page('char',1)}else if(d.sc!=null){chO().c=+d.sc;store();page('char',1)}else if(d.a=='cvis'){const c=chO();c.v=c.v?0:1;store();page('char',1)}else if(d.a=='chelm'){MPV.h=MPV.h?0:1;page('char',1)}else if(d.g!=null){save.gq=+d.g==3?'auto':+d.g;QL.a=0;QL.bad=QL.good=0;qlApply();store();page('set',1)}else if(d.st){MSET=d.st;page('set',1)}else if(d.k){rb=d.k;page('set',1)}
 else if(d.a=='gear')MB.gear.visible=!MB.gear.visible;else if(d.a=='fire')mfire^=1;else if(d.a=='mute'){save.mute=save.mute?0:1;store();setVol();audioSync();el('mu').textContent=save.mute?'🔇':'🔊';page('set',1)}
 else if(d.a=='cine'){save.cine=save.cine?0:1;store();page('set',1)}else if(d.a=='invY'){save.invY=save.invY?0:1;store();page('set',1)}else if(d.a=='kreset'){save.kb={};rebT();store();page('set',1)}
-else if(d.a=='exp')el('ex').value=JSON.stringify(save);
-else if(d.a=='imp'){try{const o=JSON.parse(el('ex').value);if(o&&typeof o=='object'&&o.coins!=null){localStorage.setItem('digosky',JSON.stringify(o));location.reload()}}catch(_){b.textContent='Ungültiger Code'}}
 else if(d.a=='reset'){if(b.dataset.s){try{localStorage.removeItem('digosky')}catch(_){}location.reload()}else{b.dataset.s=1;b.textContent='Wirklich löschen?'}}};
 mp.oninput=e=>{const a=e.target.dataset.a;if(a=='vm'||a=='vs'||a=='va'){save[a]=+e.target.value;store();setVol()}else if(a=='ms'){save.ms=+e.target.value;store()}};
 {const o=mp.onclick;mp.onclick=e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.a;uiS(0);
-if(a=='close'){page('home');return}if(a=='newgo'){if(mnc)newGame();else{mnc=1;page('new',1)}return}if(a=='cont'){launch();return}if(a=='fexp'){fileExp();return}if(a=='fimp'){el('mfile').click();return}
+if(a=='close'){page('home');return}if(a=='newgo'){if(mnc)newGame();else{mnc=1;page('new',1)}return}if(a=='cont'){launch();return}if(a=='fexp'){fileExp();return}if(a=='fsave'){store();mMsg('Spielstand gespeichert.',1);return}if(a=='gold'){page('load');return}if(a=='fimp'){el('mfile').click();return}
 if(a=='cimp'){try{loadSave(JSON.parse(el('ex2').value))}catch(_){mMsg('Ungültiger Code.')}return}if(a=='cexp'){const x=el('ex2');x.value=JSON.stringify(save);x.select();try{navigator.clipboard.writeText(x.value).then(()=>mMsg('Code in die Zwischenablage kopiert.',1),()=>mMsg('Code markiert – kopieren mit Strg+C.',1))}catch(_){mMsg('Code markiert – kopieren mit Strg+C.',1)}return}o(e);if(a=='gear'||a=='fire')b.classList.toggle('on')}}
 
 /*==== 3.46: STARTBILDSCHIRM NEU – übersichtlich und modern (Hauptbutton, Kacheln, Glas-Optik, ruhige Animationen) ====*/
@@ -1986,7 +1985,7 @@ body.gpad .mkh{display:none}body.gpad .mkg{display:inline}
 {const mn=el('mn'),B=p=>mn.querySelector('.nb[data-p='+p+']'),ic=d=>'<span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg></span>',
 IC={mis:'<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>',char:'<circle cx="12" cy="9" r="5"/><path d="M8.5 9h7"/><path d="M5 21c1-4 4-6 7-6s6 2 7 6"/>',ship:'<path d="M12 2c3 3 4 7 4 11l-4 3-4-3c0-4 1-8 4-11z"/><path d="M8 13l-3 3v3l3-2M16 13l3 3v3l-3-2"/><circle cx="12" cy="9" r="1.4"/>',kod:'<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5"/><path d="M8 7h7M8 11h5"/>'};
 mn.querySelectorAll('.ng').forEach(g=>g.remove());
-const ls=document.createElement('div');ls.className='mls';['new','load','set','prof'].forEach(p=>ls.appendChild(B(p)));
+const ls=document.createElement('div');ls.className='mls';['new','mpl','load','set','prof'].forEach(p=>ls.appendChild(B(p)));
 const tl=document.createElement('div');tl.className='mtl';['mis','char','ship','kod'].forEach(p=>{const b=B(p);b.classList.add('tl');b.insertAdjacentHTML('afterbegin',ic(IC[p]));b.querySelector('.nt').insertAdjacentHTML('beforeend','<small class="tv" data-tv="'+p+'"></small>');tl.appendChild(b)});
 mn.appendChild(ls);mn.appendChild(tl);
 const mf=document.querySelector('.mf');if(mf)mf.insertAdjacentHTML('beforeend','<span class="mkg"><kbd>✚</kbd>AUSWAHL<kbd>A</kbd>OK<kbd>B</kbd>ZURÜCK</span>');
@@ -9803,6 +9802,138 @@ PH.v.set(0,0,0);PH.w.set(0,0,0);FA.ok=0;G.thr=0;const m=d.typ=='boden'?'Du bist 
 /* Tasten sperren (ausser Pause und F3); Leertaste oder Antippen ueberspringt nach 1,5 s */
 addEventListener('keydown',e=>{if(!DTH.on||!G.on)return;const c=e.code;if(c=='KeyP'||c=='Escape'||c=='F3')return;e.stopImmediatePropagation();if(c=='Space'||c=='Enter'){e.preventDefault();if(!e.repeat)dthSkip()}},true);
 addEventListener('pointerdown',e=>{if(!DTH.on||!G.on||G.paused)return;const t=e.target;if(t&&(t.id=='pb'||(t.closest&&t.closest('#ps'))))return;dthSkip()},true);
+
+/*==== 3.47: MULTIPLAYER – Räume mit Code, Lobby, Mitspieler als Schiff und Figur, Chat · Peer-to-Peer über PeerJS (Host verteilt) ====*/
+/* Ohne eigenen Server: PeerJS vermittelt nur den Verbindungsaufbau, danach laufen die Daten direkt (WebRTC). Der Host leitet alles an die anderen weiter.
+   Jeder behält seinen eigenen Spielstand – über das Netz gehen nur Name, Figur, Ort, Position und Chat. */
+const NET={on:0,host:0,code:'',peer:null,conns:{},hc:null,me:'',ros:{},rem:{},st:'',err:'',go:0,lib:0,lq:[],max:6,cin:'',sT:0,log:[],cho:0},NET_PF='digosky-mp-',NET_AB='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+{const s=document.createElement('style');s.textContent=`
+.ncd{font:800 clamp(30px,4vw,44px) ui-monospace,Consolas,monospace;letter-spacing:.32em;color:#8ef0ff;text-shadow:0 0 18px rgba(80,200,255,.45);margin:4px 0 8px}
+.npl{display:flex;flex-direction:column;gap:6px;margin:6px 0 4px}.npl div{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:10px;background:rgba(120,190,255,.07);border:1px solid rgba(120,190,255,.14)}
+.npl i{width:10px;height:10px;border-radius:50%;flex:none}.npl small{margin-left:auto;opacity:.7}
+#ncode{text-transform:uppercase;letter-spacing:.3em;font:700 18px ui-monospace,Consolas,monospace;width:9em}
+#nchat{position:absolute;left:14px;top:calc(96px + env(safe-area-inset-top,0px));width:min(380px,calc(100% - 28px));z-index:40;pointer-events:none;display:none;font:13px system-ui,sans-serif}
+#nchat .nh{display:inline-block;font:700 10px system-ui;letter-spacing:.18em;color:#8ef0ff;background:rgba(4,12,26,.6);border:1px solid rgba(120,200,255,.25);border-radius:8px;padding:3px 8px;margin-bottom:6px}
+#nchat .nl{color:#e6f2ff;background:rgba(4,12,26,.55);border-radius:8px;padding:4px 9px;margin-top:3px;width:fit-content;max-width:100%;overflow-wrap:anywhere;transition:opacity .8s}
+#nchat .nl b{color:#ffd27a;margin-right:6px}#nchat .nl.sy{color:#9fdcff;font-style:italic}
+#nchat input{pointer-events:auto;display:none;width:100%;box-sizing:border-box;margin-top:6px;padding:8px 10px;border-radius:9px;border:1px solid rgba(120,200,255,.5);background:rgba(4,12,26,.88);color:#fff;font:14px system-ui;outline:none}
+#nchat.op input{display:block}#nchat.op .nl{opacity:1!important}`;document.head.appendChild(s)}
+const NCH=document.createElement('div');NCH.id='nchat';NCH.innerHTML='<div class="nh"></div><div class="nls"></div><input maxlength="140" placeholder="Nachricht … (Enter senden, Esc schliessen)">';wrap.appendChild(NCH);
+const NCI=NCH.querySelector('input'),NCL=NCH.querySelector('.nls'),NCHH=NCH.querySelector('.nh');
+const netName=()=>String(save.name||chO().n||'Pilot').replace(/[<>]/g,'').trim().slice(0,16)||'Pilot',netCh=()=>{const c=chO();return{g:c.g,c:c.c}};
+const netCln=(v,n)=>String(v==null?'':v).replace(/[<>\u0000-\u001f]/g,'').trim().slice(0,n),netNum=a=>Array.isArray(a)&&a.length<=4&&a.every(v=>typeof v=='number'&&isFinite(v));
+function netCode(){let c='';for(let i=0;i<5;i++)c+=NET_AB[Math.floor(Math.random()*NET_AB.length)];return c}
+function netLib(cb){if(window.Peer)return cb(1);NET.lq.push(cb);if(NET.lib)return;NET.lib=1;const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js';
+const fin=ok=>{NET.lib=0;const q=NET.lq;NET.lq=[];q.forEach(f=>f(ok&&!!window.Peer))};s.onload=()=>fin(1);s.onerror=()=>{s.remove();fin(0)};document.head.appendChild(s)}
+function netErrT(e){const t=e&&e.type||'';if(t=='browser-incompatible')return 'Dieser Browser unterstützt keinen Multiplayer (WebRTC fehlt).';if(/network|server-error|socket/.test(t))return 'Keine Verbindung zum Vermittlungsserver – bitte Internet prüfen.';return 'Verbindungsfehler'+(t?' ('+t+')':'')+' – bitte nochmal versuchen.'}
+/*-- Aufbau und Abbau --*/
+function netReset(){const P=NET.peer;NET.peer=null;Object.values(NET.conns).forEach(c=>{try{c.close()}catch(_){}});if(NET.hc)try{NET.hc.close()}catch(_){}if(P)try{P.destroy()}catch(_){}
+Object.keys(NET.rem).forEach(netDrop);Object.assign(NET,{on:0,host:0,code:'',conns:{},hc:null,me:'',ros:{},st:'',go:0});netHud()}
+function netFail(m){netReset();NET.err=m;mplRef();if(G.on){toast(m);G.tt=5}}
+function netEnd(m){netReset();NET.err=m;netSys(m);mplRef();if(G.on){toast(m);G.tt=5}}
+function netLeave(){if(NET.host)netBc({t:'bye'});else if(NET.hc)try{NET.hc.send({t:'bye'})}catch(_){}setTimeout(()=>{netReset();NET.err='';mplRef()},120);NET.st='';}
+function netHost(){netReset();NET.err='';NET.st='wait';mplRef();netLib(ok=>{if(!ok)return netFail('Multiplayer konnte nicht geladen werden – keine Internetverbindung?');netTryHost(0)})}
+function netTryHost(n){if(NET.st!='wait')return;const code=netCode();let P;try{P=new Peer(NET_PF+code,{debug:0})}catch(e){return netFail(netErrT(e))}NET.peer=P;
+P.on('open',id=>{if(NET.peer!==P)return;Object.assign(NET,{on:1,host:1,code,me:id,st:'lobby',go:0});NET.ros={};NET.ros[id]={n:netName(),ch:netCh(),h:1};netSys('Raum '+code+' erstellt');mplRef();netHud()});
+P.on('connection',c=>{if(NET.peer===P)netAccept(c)});
+P.on('error',e=>{if(NET.peer!==P)return;if(e.type=='unavailable-id'&&n<5){NET.peer=null;try{P.destroy()}catch(_){}netTryHost(n+1)}else if(e.type=='peer-unavailable'){}else if(!NET.on)netFail(netErrT(e));else console.warn('MP',e.type)});
+P.on('disconnected',()=>{if(NET.peer===P&&!P.destroyed)setTimeout(()=>{try{if(NET.peer===P&&!P.destroyed)P.reconnect()}catch(_){}},1500)})}
+function netAccept(c){c.on('data',d=>netRxH(d,c));c.on('close',()=>netGone(c.peer));c.on('error',()=>netGone(c.peer))}
+function netJoin(raw){const code=String(raw||'').toUpperCase().replace(/[^A-Z0-9]/g,'');if(code.length!=5){NET.err='Bitte den 5-stelligen Raumcode eingeben.';mplRef();return}
+netReset();NET.err='';NET.st='wait';NET.code=code;mplRef();netLib(ok=>{if(!ok)return netFail('Multiplayer konnte nicht geladen werden – keine Internetverbindung?');if(NET.st!='wait')return;let P;try{P=new Peer({debug:0})}catch(e){return netFail(netErrT(e))}NET.peer=P;
+P.on('open',id=>{if(NET.peer!==P)return;NET.me=id;const c=P.connect(NET_PF+code,{reliable:true});NET.hc=c;const to=setTimeout(()=>{if(NET.peer===P&&NET.st=='wait')netFail('Raum „'+code+'“ antwortet nicht – stimmt der Code?')},12000);
+c.on('open',()=>{clearTimeout(to);if(NET.peer!==P)return;NET.on=1;try{c.send({t:'hi',n:netName(),ch:netCh()})}catch(_){}});c.on('data',d=>netRxC(d));
+c.on('close',()=>{clearTimeout(to);if(NET.peer===P&&NET.on)netEnd('Der Host hat den Raum verlassen – Multiplayer beendet.')});c.on('error',()=>{})});
+P.on('error',e=>{if(NET.peer!==P)return;if(e.type=='peer-unavailable')netFail('Raum „'+code+'“ nicht gefunden – stimmt der Code?');else if(!NET.on)netFail(netErrT(e));else console.warn('MP',e.type)})})}
+/*-- Senden: Host an alle (ausser einem), Client an den Host --*/
+function netBc(d,ex){for(const k in NET.conns){if(k==ex)continue;const c=NET.conns[k];if(c.open)try{c.send(d)}catch(_){}}}
+function netTx(d){if(!NET.on)return;if(NET.host){d.id=NET.me;netBc(d)}else if(NET.hc&&NET.hc.open)try{NET.hc.send(d)}catch(_){}}
+function netRosOut(){netBc({t:'ros',L:NET.ros,go:NET.go,code:NET.code})}
+/*-- Host empfängt --*/
+function netRxH(d,c){if(!d||typeof d!='object'||!NET.host)return;const id=c.peer;
+if(d.t=='hi'){if(NET.ros[id])return;if(Object.keys(NET.ros).length>=NET.max){try{c.send({t:'full'})}catch(_){}setTimeout(()=>{try{c.close()}catch(_){}},400);return}
+NET.conns[id]=c;const ch=d.ch||{};NET.ros[id]={n:netCln(d.n,16)||'Pilot',ch:{g:ch.g=='f'?'f':'m',c:Math.abs(ch.c|0)%4}};netRosOut();netSys(NET.ros[id].n+' ist beigetreten');sfx('lvl');mplRef();netHud();return}
+if(!NET.ros[id])return;if(d.t=='s'){d.id=id;netRxS(d);netBc(d,id)}else if(d.t=='c'){const m=netCln(d.m,140);if(!m)return;const o={t:'c',id,m};netChat(id,m);netBc(o,id)}else if(d.t=='bye'){netGone(id)}}
+function netGone(id){if(!NET.host||!NET.ros[id])return;const n=NET.ros[id].n;delete NET.ros[id];const c=NET.conns[id];delete NET.conns[id];if(c)try{c.close()}catch(_){}netDrop(id);netRosOut();netSys(n+' hat den Raum verlassen');mplRef();netHud()}
+/*-- Client empfängt (alles kommt vom Host) --*/
+function netRxC(d){if(!d||typeof d!='object')return;
+if(d.t=='ros'){const L=d.L&&typeof d.L=='object'?d.L:{},nw={};let k=0;for(const id in L){if(++k>NET.max+1)break;const q=L[id]||{},ch=q.ch||{};nw[id]={n:netCln(q.n,16)||'Pilot',ch:{g:ch.g=='f'?'f':'m',c:Math.abs(ch.c|0)%4},h:q.h?1:0}}
+const first=NET.st!='lobby'&&NET.st!='play';if(!first){for(const id in nw)if(!NET.ros[id])netSys(nw[id].n+' ist beigetreten');for(const id in NET.ros)if(!nw[id]){netSys(NET.ros[id].n+' hat den Raum verlassen');netDrop(id)}}
+else{netSys('Raum '+NET.code+' beigetreten');sfx('lvl')}NET.ros=nw;NET.go=d.go?1:0;NET.st='lobby';mplRef();netHud();return}
+if(d.t=='go'){NET.go=1;mplRef();if(!G.on&&M2.style.display=='block'&&!G.ldg&&!MZ.go)launch();return}
+if(d.t=='s'){if(d.id&&d.id!=NET.me&&NET.ros[d.id])netRxS(d)}else if(d.t=='c'){const m=netCln(d.m,140);if(m&&NET.ros[d.id])netChat(d.id,m)}
+else if(d.t=='full')netFail('Der Raum ist voll (maximal '+NET.max+' Spieler).');else if(d.t=='bye')netEnd('Der Host hat den Raum geschlossen – Multiplayer beendet.')}
+/*-- Ort: nur wer am selben Ort ist, wird angezeigt --*/
+function netLoc(){if(!G.on||DTH.on)return '';if(G.gm){const R=GR;if(R.so)return 'so:'+R.so.id+':'+(SO.lv||'');if(R.mc)return 'mc:'+(R.mc.id||R.pl&&R.pl.n||'');if(!R.free)return 'crash:'+(save.esd||0).toFixed(3);const d=G.land&&G.land.d0;return 'g:'+(R.pl?R.pl.n:'?')+(d?':'+d.x.toFixed(2)+','+d.y.toFixed(2)+','+d.z.toFixed(2):'')}
+const p=G.near,sy=p&&p.sys&&!p.sys.sol?p.sys.seed:0;return 'sp:'+sy}
+const NRD=v=>Math.round(v*100)/100;
+function netSend(){if(!NET.on||(NET.st!='lobby'&&NET.st!='play'))return;const l=netLoc();let d;
+if(!l){if(NET.sT===-1)return;NET.sT=-1;d={t:'s',l:''}}
+else if(l.startsWith('sp:')){if(!ship)return;const P=ship.position,q=ship.quaternion;d={t:'s',l,p:[NRD(P.x),NRD(P.y),NRD(P.z)],q:[+q.x.toFixed(4),+q.y.toFixed(4),+q.z.toFixed(4),+q.w.toFixed(4)]}}
+else{const R=GR,y=R.y==null?gY(R.x,R.z):R.y;d={t:'s',l,p:[NRD(R.x),NRD(y),NRD(R.z)],y:+(R.by==null?R.yaw:R.by).toFixed(3),w:R.ph=='walk'?1:0,gd:R.gnd===0?0:1}}NET.sT=0;netTx(d)}
+setInterval(netSend,83);
+function netRxS(d){const r=NET.rem[d.id]||(NET.rem[d.id]={l:'',p:null,v:new V3(),t:0,q:null,y:0,w:0,cp:null,cq:new THREE.Quaternion(),ao:{gp:0,am:0,run:0,gnd:1,fw:1,by:0,yaw:0,pit:0}});
+const l=typeof d.l=='string'?d.l.slice(0,80):'';if(l!=r.l){r.l=l;r.p=null;r.cp=null}if(!l)return;if(!netNum(d.p)||d.p.length!=3)return;const now=performance.now(),np=new V3().fromArray(d.p);
+if(r.p&&r.t){const dtt=(now-r.t)/1000;if(dtt>.01&&dtt<1)r.v.copy(np).sub(r.p).multiplyScalar(1/dtt);else r.v.set(0,0,0)}else r.v.set(0,0,0);r.p=np;r.t=now;
+if(netNum(d.q)&&d.q.length==4)r.q=new THREE.Quaternion().fromArray(d.q).normalize();r.y=typeof d.y=='number'&&isFinite(d.y)?d.y:0;r.w=d.w?1:0;r.gd=d.gd?1:0}
+/*-- Darstellung: Schiff im All, Figur am Boden, Namensschild --*/
+function netLbl(n){const c=document.createElement('canvas'),x=c.getContext('2d');c.width=256;c.height=64;x.font='700 30px system-ui,sans-serif';const w=Math.min(250,x.measureText(n).width+30);
+x.fillStyle='rgba(4,12,26,.62)';x.beginPath();if(x.roundRect)x.roundRect(128-w/2,10,w,44,14);else x.rect(128-w/2,10,w,44);x.fill();x.fillStyle='#8ef0ff';x.textAlign='center';x.textBaseline='middle';x.fillText(n,128,33);
+const t=new THREE.CanvasTexture(c),s=new THREE.Sprite(new THREE.SpriteMaterial({map:t,depthTest:false,depthWrite:false,transparent:true,sizeAttenuation:false,fog:false}));s.scale.set(.2,.05,1);s.renderOrder=9;s.frustumCulled=false;return s}
+function netFig(ch){const g=figBuild({ch:{g:ch.g,c:ch.c,n:'Pilot',v:1,sk:2}});try{mrgStatic(g,[],{ldL:1,M:1});const u=g.userData;if(u.ldL){u.ldL.length=0;g.traverse(o=>{if(o.isMesh&&o.userData.ld)u.ldL.push(o)});u.lod=-1}fgShSmall(g,.06)}catch(e){console.warn(e)}return g}
+function netDrop(id){const r=NET.rem[id];if(!r)return;[r.ship,r.fig,r.sl,r.fl].forEach(o=>{if(o&&o.parent)o.parent.remove(o)});[r.sl,r.fl].forEach(s=>{if(s){s.material.map.dispose();s.material.dispose()}});delete NET.rem[id]}
+const NETV=new V3();
+function netDraw(dt){if(!NET.on)return;const me=netLoc(),sp=me.startsWith('sp:')&&!G.gm,gr=G.gm&&!G.gi&&!!me;
+for(const id in NET.rem){const r=NET.rem[id],q=NET.ros[id];if(!q){netDrop(id);continue}const here=r.l&&r.l==me&&r.p;
+/* Ziel: letzte Position plus Geschwindigkeit (höchstens 0,4 s vorausrechnen), weich angleichen */
+let tg=null;if(here){const ex=Math.min(.4,(performance.now()-r.t)/1000);tg=NETV.copy(r.p).addScaledVector(r.v,ex);if(!r.cp||r.cp.distanceTo(tg)>(sp?5000:20))r.cp=tg.clone();else r.cp.lerp(tg,Math.min(1,dt*10))}
+/* Schiff im All */
+const showS=here&&sp&&!G.gi&&ship&&r.cp.distanceTo(ship.position)<4e4;if(showS){if(!r.ship&&vis){r.ship=new THREE.Group();const v=vis.clone(true);v.traverse(o=>{if(o.isLight)o.visible=false});r.ship.add(v);r.ship.scale.copy(vis.parent?vis.parent.scale:NETV.set(1,1,1))}
+if(r.ship){if(r.ship.parent!==S)S.add(r.ship);r.ship.visible=true;r.ship.position.copy(r.cp);if(r.q){r.cq.slerp(r.q,Math.min(1,dt*8));r.ship.quaternion.copy(r.cq)}}
+if(!r.sl)r.sl=netLbl(q.n);if(r.sl.parent!==S)S.add(r.sl);r.sl.visible=true;r.sl.position.copy(r.cp);NETV.set(0,9,0);if(r.ship)NETV.applyQuaternion(r.ship.quaternion);r.sl.position.add(NETV)}
+else{if(r.ship)r.ship.visible=false;if(r.sl)r.sl.visible=false}
+/* Figur am Boden, in Luna City oder in der Raumstation */
+const showF=here&&gr&&r.w&&Math.hypot(r.cp.x-GR.x,r.cp.z-GR.z)<350;if(showF){if(!r.fig||r.fig.userData.nch!=q.ch.g+q.ch.c){if(r.fig&&r.fig.parent)r.fig.parent.remove(r.fig);r.fig=netFig(q.ch);r.fig.userData.nch=q.ch.g+q.ch.c}
+if(r.fig.parent!==GS)GS.add(r.fig);r.fig.visible=true;r.fig.position.copy(r.cp);if(r.gd&&/^(g|crash):/.test(r.l))r.fig.position.y=gY(r.cp.x,r.cp.z);const o=r.ao,spd=Math.hypot(r.v.x,r.v.z);o.by+=angD(o.by,r.y)*Math.min(1,dt*10);o.yaw=o.by;r.fig.rotation.set(0,o.by,0);
+o.am+=((spd>.4?Math.min(1,spd/3.2):0)-o.am)*Math.min(1,dt*6);o.run=spd>5?1:0;o.gp=(o.gp+dt*Math.min(spd,9)*2.1)%6.2832;o.gnd=Math.abs(r.v.y)<3?1:0;o.vv=r.v.y;
+try{animPilot(r.fig,o,dt,{g:GR.E&&GR.E.g!=null?GR.E.g:9.81,th:1.25,shin:.3,pit:0})}catch(e){}
+if(!r.fl)r.fl=netLbl(q.n);if(r.fl.parent!==GS)GS.add(r.fl);r.fl.visible=true;r.fl.position.set(r.cp.x,r.fig.position.y+2.3,r.cp.z)}
+else{if(r.fig)r.fig.visible=false;if(r.fl)r.fl.visible=false}}}
+{const o43=x43Late;x43Late=function(dt){o43(dt);try{netDraw(dt)}catch(e){console.warn('MP',e)}}}
+/*-- Chat: Enter öffnet, Enter sendet, Esc schliesst --*/
+function netSys(m){netLine(null,m)}
+function netChat(id,m){const q=NET.ros[id];netLine(q?q.n:'?',m);if(G.on&&!NET.cho)sfx('ui')}
+function netLine(n,m){const d=document.createElement('div');d.className='nl'+(n==null?' sy':'');if(n!=null){const b=document.createElement('b');b.textContent=n;d.appendChild(b)}d.appendChild(document.createTextNode(m));NCL.appendChild(d);while(NCL.children.length>7)NCL.firstChild.remove();
+setTimeout(()=>{d.style.opacity=0},10000);netHud()}
+function netHud(){const on=NET.on&&G.on&&!G.paused;NCH.style.display=on?'block':'none';if(!on&&NET.cho)netChatT(0);NCHH.textContent='MULTIPLAYER · '+NET.code+' · '+Object.keys(NET.ros).length+' SPIELER'}
+function netChatT(v){NET.cho=v;NCH.classList.toggle('op',!!v);if(v){if(document.pointerLockElement)document.exitPointerLock();for(const k in keys)keys[k]=false;NCI.value='';setTimeout(()=>NCI.focus(),0)}else NCI.blur()}
+NCI.addEventListener('keydown',e=>{e.stopPropagation();if(e.code=='Enter'||e.code=='NumpadEnter'){e.preventDefault();const m=netCln(NCI.value,140);if(m){netTx({t:'c',m});netLine(netName(),m)}netChatT(0)}else if(e.code=='Escape'){e.preventDefault();netChatT(0)}});
+NCI.addEventListener('keyup',e=>e.stopPropagation());NCI.addEventListener('blur',()=>{if(NET.cho)netChatT(0)});
+addEventListener('keydown',e=>{if(!NET.on||!G.on||NET.cho||DTH.on||e.repeat)return;if(e.code!='Enter'&&e.code!='NumpadEnter')return;const t=e.target||{};if(/INPUT|TEXTAREA|SELECT|BUTTON/.test(t.tagName))return;if(typeof DCUR!='undefined'&&DCUR)return;e.preventDefault();e.stopImmediatePropagation();netChatT(1)},true);
+setInterval(()=>{if(NCH.style.display!=(NET.on&&G.on&&!G.paused?'block':'none'))netHud()},300);
+addEventListener('beforeunload',()=>{if(NET.on){if(NET.host)netBc({t:'bye'});else if(NET.hc)try{NET.hc.send({t:'bye'})}catch(_){}}});
+/*-- Menüseite MULTIPLAYER --*/
+function mplHtml(){let h='<h2>MULTIPLAYER</h2>';const e=NET.err?'<div class="mcard wr" style="margin-top:12px"><p>'+mEsc(NET.err)+'</p></div>':'';
+if(NET.st=='wait')return h+'<p>'+(NET.code?'Verbinde mit Raum '+mEsc(NET.code)+' …':'Raum wird erstellt …')+'</p><div class="rw"><button class="mb" data-n="leave">Abbrechen</button></div>';
+if(NET.on&&(NET.st=='lobby'||NET.st=='play')){const L=Object.entries(NET.ros),n=L.length;
+h+='<h3>RAUMCODE</h3><div class="ncd">'+mEsc(NET.code)+'</div><div class="rw"><button class="mb" data-n="copy">Code kopieren</button></div><small id="nmsg" style="display:block;margin-top:6px">Gib den Code deinen Freunden – sie wählen „Raum beitreten“.</small>';
+h+='<h3>SPIELER ('+n+' / '+NET.max+')</h3><div class="npl">'+L.map(([id,q])=>'<div><i style="background:'+['#5fd4ff','#ffcc33','#7fe8a8','#ff8a7a'][q.ch.c%4]+'"></i><b>'+mEsc(q.n)+'</b><small>'+(q.h?'HOST':'')+(id==NET.me?(q.h?' · ':'')+'DU':'')+'</small></div>').join('')+'</div>';
+if(NET.host)h+='<h3>START</h3>'+(NET.go?'<p>Das Spiel läuft – neue Spieler können jederzeit dazukommen.</p>':'<p>Wenn alle da sind, startest du das Spiel für alle.</p>')+'<button class="mb big" data-n="go">'+(NET.go?'WEITERSPIELEN':'SPIEL FÜR ALLE STARTEN')+'</button>';
+else h+='<h3>START</h3>'+(NET.go?'<p>Das Spiel läuft bereits.</p><button class="mb big" data-n="play">MITSPIELEN</button>':'<p>Warte, bis der Host das Spiel startet …</p>');
+return h+'<h3>RAUM</h3><div class="rw"><button class="mb" data-n="leave">Raum verlassen</button></div>'+e+'<small style="display:block;margin-top:10px;opacity:.75">Im Spiel: <b>Enter</b> öffnet den Chat. Jeder behält seinen eigenen Spielstand.</small>'}
+return h+'<p>Fliegt und lauft gemeinsam durchs Sonnensystem. Einer erstellt einen Raum, die anderen treten mit dem Raumcode bei – bis zu '+NET.max+' Spieler. Ihr seht euch, wenn ihr am selben Ort seid: im All, in Luna City, in einer Raumstation oder am selben Landeplatz.</p>'+e
++'<h3>DEIN NAME</h3><input type="text" maxlength="16" id="pn" placeholder="Pilotenname" value="'+mEsc(save.name||'')+'">'
++'<h3>RAUM ERSTELLEN</h3><button class="mb big" data-n="host">RAUM ERSTELLEN</button>'
++'<h3>RAUM BEITRETEN</h3><div class="rw"><input type="text" id="ncode" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false" value="'+mEsc(NET.cin)+'"><button class="mb" data-n="join">BEITRETEN</button></div>'
++'<small style="display:block;margin-top:12px;opacity:.75">Die Spieler werden direkt miteinander verbunden (Peer-to-Peer, über PeerJS). Dafür braucht es Internet. In manchen Netzen (Schule, Firma) kann die Verbindung blockiert sein. Dein Spielstand bleibt deiner und wird nicht geteilt.</small>'}
+function mplRef(){if(M2.style.display!='block'||mpage!='mpl')return;const a=document.activeElement,k=a&&a.dataset&&a.dataset.n,ci=a&&a.id=='ncode';page('mpl',1);mplBind();
+const f=k?mp.querySelector('[data-n="'+k+'"]'):ci?el('ncode'):null;if(f)f.focus({preventScroll:true})}
+function mplBind(){const c=el('ncode');if(c){c.oninput=()=>{c.value=c.value.toUpperCase().replace(/[^A-Z0-9]/g,'');NET.cin=c.value};c.onkeydown=e=>{e.stopPropagation();if(e.code=='Enter'||e.code=='NumpadEnter'){e.preventDefault();netJoin(c.value)}}}}
+{const oP=page;page=function(p,keep){oP(p,keep);if(p=='mpl'&&mpage=='mpl')mplBind()}}
+{const o=mp.onclick;mp.onclick=e=>{const b=e.target.closest('button[data-n]');if(!b)return o(e);const n=b.dataset.n;uiS(1);
+if(n=='host')netHost();else if(n=='join')netJoin((el('ncode')||{}).value);else if(n=='leave'){netLeave();NET.err=''}
+else if(n=='go'){NET.go=1;NET.st='play';netBc({t:'go'});netRosOut();launch()}else if(n=='play')launch();
+else if(n=='copy'){const m=el('nmsg');try{navigator.clipboard.writeText(NET.code).then(()=>{if(m)m.textContent='Code kopiert: '+NET.code},()=>{if(m)m.textContent='Code: '+NET.code})}catch(_){if(m)m.textContent='Code: '+NET.code}}}}
 
 hudTrack(hud);hudTrack(el('vs2'));
 showM();mAuto();
