@@ -33,8 +33,7 @@ Sprache des Spiels, der Code-Kommentare und der Commits ist **Deutsch**.
 3. `index.html` als `DigoSky_Beta_3_XX.html` kopieren (Unterstriche statt Punkt).
 4. Beide Dateien zusammen committen. Format der Commit-Nachricht:
    `DigoSky Beta 3.XX: kurze Beschreibung auf Deutsch`
-
-Committen und pushen nur, wenn Diego es sagt.
+5. Auf `main` pushen. GitHub Pages stellt die Version dann unter https://binzerdiego-dotcom.github.io/Digosky/ online (dauert 1–2 Minuten). Danach prüfen, ob die Seite die neue Versionsnummer im Titel zeigt.
 
 ## Regeln von Diego automatisch übernehmen
 
@@ -43,6 +42,7 @@ Wenn Diego im Gespräch eine Regel, Vorliebe oder Arbeitsweise nennt, die erkenn
 ### Diegos Regeln
 
 - Neue feste Regeln selbstständig in diese Datei eintragen (siehe oben).
+- Jede fertige neue Version automatisch committen und pushen, damit sie sofort unter https://binzerdiego-dotcom.github.io/Digosky/ online ist. Nicht erst nachfragen.
 
 ## Testen
 
