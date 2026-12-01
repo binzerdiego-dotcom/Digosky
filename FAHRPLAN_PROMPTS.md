@@ -1,0 +1,789 @@
+# DigoSky – Fahrplan zum Neustart („Next Level“)
+
+Dieser Fahrplan zerlegt den kompletten Umbau von DigoSky in Prompts. Jeder Prompt ist so gross, dass er in **einem Chat** sauber fertig werden kann. Grosse Themen sind in Teile aufgeteilt (z. B. 05a, 05b, 05c).
+
+**So benutzt du ihn:** Starte einen neuen Chat im Projektordner und schreib einfach:
+
+> **Mach weiter am Fahrplan**
+
+Ich schaue dann unten unter **Fortschritt** nach und mache beim ersten Prompt weiter, der noch nicht fertig ist. Du kannst auch Wünsche dazuschreiben („Mach weiter am Fahrplan, aber die Bäume sollen grösser sein“) oder einen bestimmten Prompt verlangen („Mach Prompt 09a“).
+
+---
+
+## Leitbild (gilt für JEDEN Prompt)
+
+### 1. Design zuerst
+
+Das Design ist eines der wichtigsten Ziele. Alles soll **übersichtlich, schön und wie aus einem echten, fertigen Spiel** aussehen. Die Stil-Vorlage ist `docs/stil/vorlage_01.png`.
+
+**Was den Stil der Vorlage ausmacht** (gilt für Planeten, Städte, Schiffe, Figuren, Innenräume und UI):
+- **Stilisiert und malerisch**, nicht fotorealistisch und nicht „Low Poly“. Formen sind leicht übertrieben, rund und weich, mit vielen Details.
+- **Satte, warme, harmonische Farben:** leuchtendes Grün, warmes Gelb/Orange bei Blumen, klares Himmelsblau. Jeder Planet hat seine eigene Palette, aber immer harmonisch abgestimmt.
+- **Weiches, warmes Sonnenlicht** mit leichtem Glühen (Bloom), sanftes Gegenlicht an Kanten (Rim Light).
+- **Weiche, farbige Schatten:** Schatten sind bläulich oder grünlich getönt, nie schwarz, mit weichem Rand.
+- **Starke Luftperspektive:** Ferne Dinge werden heller, blauer und dunstiger. Dadurch wirkt alles tief und weit.
+- **Dichte, lebendige Natur:** dichtes Gras, das sich im Wind wiegt, Blumen in Gruppen, Büsche, Moos und Ranken auf Felsen und Ruinen.
+- **Runde, bemooste Felsen** mit sanften Formen, keine scharfen Kanten.
+- **Fluffige Wolken** mit weichem Volumen am blauen Himmel.
+- **Ruhige Tiefenschärfe:** Ferne Teile dürfen leicht weich werden.
+- **Geschichte in der Welt:** Ruinen, Türme, alte Wege, überwachsen von Pflanzen.
+
+**Regeln für die Arbeit:**
+- Nach jeder sichtbaren Änderung einen Screenshot machen und mit der Vorlage vergleichen. Passt es nicht, nachbessern, bevor der Prompt als fertig gilt.
+- Nichts darf eckig, kahl, grau oder unfertig wirken. Leere Flächen bekommen Leben (Pflanzen, Details, Licht).
+- Die UI ist übersichtlich: wenige, klare Elemente, abgerundet, halbtransparent, gut lesbar, mit sanften Animationen.
+- Weitere Vorlagen von Diego kommen als `docs/stil/vorlage_02.png` usw. dazu und gelten genauso.
+
+### 2. Das Spiel
+
+**DigoSky ist ein Paralleluniversum zu unserem.** Bekannte Namen dürfen anklingen (eine „Erde“, ein Mond mit Luna City, eine Sonne), aber alles ist anders, fantasievoller und lebendiger. Gefühl: weites, farbenfrohes Sci-Fi-Abenteuer mit Basisbau, Städten voller Leben und GTA-artiger Freiheit (Unfug machen, Space Police, Sterne).
+
+**Die Säulen**
+1. **Schön, weich, einladend** (siehe oben).
+2. **Ein Universum ohne Ladebruch:** Der Planet, den man aus dem All sieht, ist derselbe, auf dem man landet. Man sucht sich beim Eintritt in die Atmosphäre selbst aus, wo man landet.
+3. **Jeder Planet ist einzigartig** und wird ernst genommen: eigene Farben, Himmel, Pflanzen, Gesteine, Wetter, Geschichte, Spuren von Zivilisation bis in die entlegensten Ecken.
+4. **Überall gibt es etwas zu tun:** Basis aufbauen und automatisieren, Städte mit Bars, Clubs, Casinos und Läden, NPCs, die reagieren, Kreuzer am Himmel.
+5. **Flüssig:** Auch mit grosser Welt läuft das Spiel flüssig (Detailstufen, Instanzen, Culling, Streaming).
+
+**Eigene Designs:** No Man's Sky, GTA, Hay Day und Star Wars sind nur Stimmungsvorbilder. Alle Schiffe, Kreuzer, Figuren, Städte und Effekte werden eigenständig entworfen, mit eigenen Namen und eigenem Look.
+
+### 3. Ablauf bei jedem Prompt
+
+1. `CLAUDE.md`, dieses Leitbild und den Abschnitt „Getroffene Entscheidungen“ lesen.
+2. Den betroffenen Code lesen, bei Bedarf Vorlagen und Techniken im Internet nachschlagen, einen eigenen Plan machen.
+3. Umsetzen. Alten Code, der ersetzt wird, wirklich entfernen und nicht nur abschalten.
+4. Im Browser testen: Konsole ohne Fehler, Bildrate mit F3, Screenshot mit der Stil-Vorlage vergleichen.
+5. Jeden Punkt unter **„Fertig, wenn …“** prüfen. Erst wenn alle erfüllt sind, ist der Prompt `[x]`. Sonst `[~]` mit Notiz, was fehlt.
+6. Neue Version (Versionsnummer hochzählen, Versionsdatei kopieren), Fortschritt unten aktualisieren, committen, pushen.
+7. Diego kurz sagen, was fertig ist, was fehlt und was als Nächstes kommt.
+
+---
+
+## Fortschritt
+
+Wird nach jedem Prompt aktualisiert. `[x]` = fertig, `[~]` = angefangen (die Notiz sagt, was fehlt), `[ ]` = offen.
+
+| Prompt | Stand | Version | Notiz |
+|---|---|---|---|
+| 00 Bestandsaufnahme | [~] | – | `docs/BESTANDSAUFNAHME.md` fertig (Systemkarte, 30 Bugs, Tastentabelle, Behalten/Ersetzen, Technik-Empfehlung). Fehlt: Diegos Technik-Entscheidung. Flug wurde nur im Code geprüft, nicht live. |
+| 01 Neue Code-Basis | [ ] | | |
+| 02 Steuerung | [ ] | | |
+| 03a Licht und Rendering im Stil der Vorlage | [ ] | | |
+| 03b Formen- und Material-Baukasten | [ ] | | |
+| 03c UI-Stil und Hauptmenü | [ ] | | |
+| 04 Galaxie-Generator | [ ] | | |
+| 05a Planeten-Gelände-Technik | [ ] | | |
+| 05b Grossformen, Schwerkraft, Laufen | [ ] | | |
+| 05c Alle Planetentypen | [ ] | | |
+| 06a Atmosphäre, Himmel, Tag und Nacht | [ ] | | |
+| 06b Wolken, Wasser, Wetter | [ ] | | |
+| 07a Biome, Gras und Blumen | [ ] | | |
+| 07b Exotische Pflanzen | [ ] | | |
+| 07c Gesteinsarten und Rohstoffe | [ ] | | |
+| 08 Weitere Himmelskörper | [ ] | | |
+| 09a Flugmodell und Atmosphäreneintritt | [ ] | | |
+| 09b Landen, Starten, Aussteigen | [ ] | | |
+| 10 Hyperraum | [ ] | | |
+| 11 HUD Leben und Ausdauer, Jetpack | [ ] | | |
+| 12 Speichern am Ort, Startplanet | [ ] | | |
+| 13 Spielfigur | [ ] | | |
+| 14 Kaputte Hütte | [ ] | | |
+| 15 Tutorial | [ ] | | |
+| 16 Basis-Ausbau mit Level und Münzen | [ ] | | |
+| 17a Abbau, Energie, Lager | [ ] | | |
+| 17b Fabriken und Transport | [ ] | | |
+| 17c Felder, Offline-Produktion, Upgrades | [ ] | | |
+| 18 Schiff finden, Missionen | [ ] | | |
+| 19a NPC-Modelle | [ ] | | |
+| 19b NPC-Animationen und Detailstufen | [ ] | | |
+| 20a NPC-Tagesablauf und Wege | [ ] | | |
+| 20b NPC-Wahrnehmung, Stimmung, Gespräche, D-Phone | [ ] | | |
+| 21 Schiffsverkehr | [ ] | | |
+| 22a Kreuzer aussen | [ ] | | |
+| 22b Kreuzer innen | [ ] | | |
+| 23 Zivilisationsspuren | [ ] | | |
+| 24a Stadt-Baukasten: Strassen und Gebäude | [ ] | | |
+| 24b Stadt-Baukasten: Innenräume, Vibe, Fahrzeuge | [ ] | | |
+| 25a Luna City: Aufbau | [ ] | | |
+| 25b Luna City: Leben und Aktivitäten | [ ] | | |
+| 26a Kometenstadt | [ ] | | |
+| 26b Wüsten-Handelsstadt | [ ] | | |
+| 26c Baumstadt | [ ] | | |
+| 26d Hafenstadt | [ ] | | |
+| 26e Wolkenstadt | [ ] | | |
+| 26f Dörfer und Aussenposten | [ ] | | |
+| 27a Bars und Clubs | [ ] | | |
+| 27b Stripclubs und Casinos | [ ] | | |
+| 28 Läden | [ ] | | |
+| 29 Raumhafen-Personal | [ ] | | |
+| 30 Nahkampf und Waffen | [ ] | | |
+| 31 Fahndungssterne | [ ] | | |
+| 32 Space Police | [ ] | | |
+| 33 Stehlen | [ ] | | |
+| 34a Kreuzer überfallen | [ ] | | |
+| 34b Kreuzer stehlen und fliegen | [ ] | | |
+| 35a Multiplayer: gemeinsame Welt | [ ] | | |
+| 35b Multiplayer: PvP und Zusammenspiel | [ ] | | |
+| 36 Klang und Musik | [ ] | | |
+| 37a Durchspielen und Bugs | [ ] | | |
+| 37b Balance und Leistung | [ ] | | |
+
+**Getroffene Entscheidungen** (Technik aus Prompt 00, Wünsche von Diego unterwegs):
+- Grafikstil: stilisiert und malerisch nach `docs/stil/vorlage_01.png` (statt fotorealistisch).
+
+---
+
+# PHASE 0 – FUNDAMENT
+
+## Prompt 00 – Bestandsaufnahme und Bug-Liste (keine Änderungen am Spiel)
+
+Untersuche `index.html` komplett und schreibe `docs/BESTANDSAUFNAHME.md` mit:
+1. **Systemkarte:** alle Systeme (Flug, Landen, Planeten, Luna City, Stationen, NPCs, Inventar, Basisbau, Missionen, Multiplayer, Menüs, Speichern, Audio, Gamepad …), Zeilenbereiche, Abhängigkeiten.
+2. **Bug-Liste:** Konsolenfehler, Logikfehler, doppelte Tastenbelegungen, Tasten, die nicht reagieren oder zwei Dinge auslösen, Zustände ohne Ausweg, Speicherfehler, Ruckler. Mit Ort im Code und Schweregrad.
+3. **Tastenbelegung heute:** Tabelle aller Tasten und Gamepad-Knöpfe je Zustand und wo sie sich widersprechen.
+4. **Behalten oder ersetzen:** Empfehlung je System mit Blick auf diesen Fahrplan.
+5. **Technik-Empfehlung:** eine HTML-Datei oder mehrere JavaScript-Module ohne Build (läuft auf GitHub Pages)? three.js r128 behalten oder auf eine aktuelle Version per Import-Map wechseln (bessere Shader, Licht, Nachbearbeitung für den Stil der Vorlage)? Folgen für Leistung und Aufwand, klare Empfehlung.
+
+Keine neue Version. Mir die wichtigsten Punkte zusammenfassen und die Technik-Entscheidung von mir einholen.
+
+**Fertig, wenn …**
+- `docs/BESTANDSAUFNAHME.md` alle fünf Teile enthält.
+- Die Bug-Liste mindestens alle Konsolenfehler und Tastenkonflikte nennt, die beim Durchklicken aller Zustände auftreten.
+- Diego die Technik-Entscheidung getroffen hat und sie unter „Getroffene Entscheidungen“ steht.
+
+## Prompt 01 – Neue Code-Basis und Spielstand 2.0
+
+Setze die Technik-Entscheidung um und baue das Fundament:
+- **Struktur:** je nach Entscheidung Module (`js/core`, `js/render`, `js/world`, `js/player`, `js/npc`, `js/ui`, `js/net`, `js/audio`) oder klar getrennte Abschnitte. `CLAUDE.md` anpassen (Aufbau, Versionsablauf).
+- **Kern:** zentraler Spielzustand als Zustandsmaschine (Menü, zu Fuss, Fahrzeug, Schiff, Station, Karte, Hyperraum, Dialog), Spielschleife mit festem Physik-Takt, Ereignis-Bus.
+- **Grosse Welt:** Floating Origin (die Welt verschiebt sich um die Kamera, damit nichts zittert) und Positionen in doppelter Genauigkeit.
+- **Spielstand 2.0:** Format mit Versionsnummer, mehrere Welten mit eigenem Seed, automatisches Speichern alle paar Sekunden und beim Schliessen. Alte Spielstände werden nicht übernommen, das Hauptmenü erklärt das freundlich.
+- Alte Systeme, die ersetzt werden, entfernen.
+
+**Fertig, wenn …**
+- Das Spiel ins Hauptmenü und in eine Testszene startet, in der man laufen und ein Schiff fliegen kann.
+- 10 km vom Ursprung entfernt nichts zittert.
+- Neuladen der Seite den Spielstand wiederherstellt.
+- Die Konsole fehlerfrei ist.
+
+## Prompt 02 – Steuerung und Tastenbelegung komplett neu
+
+- **Aktionen statt Tasten:** Jede Funktion ist eine Aktion mit Standard-Taste und Gamepad-Knopf und gilt nur in passenden Zuständen.
+- **Standard PC zu Fuss:** WASD laufen, Maus schauen, Shift sprinten, Leertaste springen, **doppelt Leertaste = Jetpack** (halten = steigen), E interagieren, F schlagen, Tab Inventar, M Karte, Esc Pause, C ducken, G ergeben. **Im Schiff:** W/S Schub, Maus lenken, A/D rollen, Shift Boost, Leertaste/Strg hoch/runter, H Hyperraum, L Fahrwerk.
+- **Gamepad:** Xbox und PlayStation, Totzonen, Vibration, passende Knopfsymbole.
+- **Einstellungen:** jede Aktion umbelegen (Tastatur und Gamepad), Maus-Empfindlichkeit, Y-Achse umkehren, zurücksetzen.
+- **Kontext-Hinweise** („E – Tür öffnen“) zeigen immer die aktuelle Belegung.
+
+**Fertig, wenn …**
+- Alle alten Tastenabfragen durch das neue System ersetzt sind.
+- In keinem Zustand eine Taste zwei Dinge auslöst (je Zustand getestet).
+- Umbelegen funktioniert und nach Neuladen erhalten bleibt.
+- Alle Tasten-Bugs aus der Bestandsaufnahme behoben sind.
+
+## Prompt 03a – Licht und Rendering im Stil der Vorlage
+
+Baue die Grafik so, dass die Testszene aussieht wie `docs/stil/vorlage_01.png`:
+- **Stilisierte Beleuchtung:** weiches Wrap-Lighting, warmes Sonnenlicht, kühles Himmelslicht von oben, Rim Light an Kanten, farbig getönte, weiche Schatten (nie schwarz).
+- **Tonemapping und Farben:** ACES/Filmic, sRGB, leicht angehobene Sättigung, Farbkorrektur je Ort.
+- **Luftperspektive:** Höhen- und Entfernungsdunst in Himmelsfarbe, ferne Dinge hell, blau und weich.
+- **Nachbearbeitung:** Bloom für Sonne und Lichter, leichte Tiefenschärfe in der Ferne, weiche Kontaktschatten (SSAO oder Ersatz), Anti-Aliasing, leichte Vignette.
+- **Qualitätsstufen** Niedrig, Mittel, Hoch, Ultra.
+- Testszene: Wiese mit Gras und Blumen, runde bemooste Felsen, eine kleine Ruine, Himmel mit Wolken.
+
+**Fertig, wenn …**
+- Ein Screenshot der Testszene neben der Vorlage im Licht, in den Farben und im Dunst klar ähnlich wirkt.
+- Keine schwarzen Schatten und keine harten Kanten im Licht zu sehen sind.
+- Die Stufe „Mittel“ in der Testszene flüssig läuft (F3).
+
+## Prompt 03b – Formen- und Material-Baukasten
+
+- **Formen-Bibliothek** mit abgerundeten Kanten: abgerundete Boxen, Kapseln, weiche Zylinder, Kuppeln, Bögen, Röhren, organische Felsformen. Alle späteren Modelle nutzen sie.
+- **Material-Baukasten** mit prozeduralen Texturen: lackiertes und gebürstetes Metall, Glas, Stoff, Keramik, Holz, Stein, Moos, Pflanze, Leuchtflächen. Leichte Abnutzung, aufgehellte Kanten, kein Kachelmuster, nichts Pixeliges.
+- Stil-Regeln für Modelle in `docs/STIL.md` (Proportionen, Rundungen, Farbregeln, Detaildichte).
+- Testszene: ein Schiff, ein Haus, eine Kiste, ein Terminal im neuen Stil.
+
+**Fertig, wenn …**
+- Die Testobjekte rund, detailliert und hochwertig wirken und zur Vorlage passen.
+- `docs/STIL.md` die Regeln enthält.
+
+## Prompt 03c – UI-Stil und Hauptmenü
+
+- **UI-Stilguide:** eine runde, gut lesbare Schrift, Farbpalette, abgerundete Glas-Panels, einheitliche Knöpfe, SVG-Symbole, sanfte Animationen. In `docs/STIL.md` ergänzen.
+- **Übersichtlichkeit:** wenige, klare Elemente, viel Luft, wichtige Dinge gross.
+- **Neues Hauptmenü:** im Hintergrund eine schöne, langsam bewegte Planetenszene im Stil der Vorlage, Knöpfe Weiterspielen, Neue Welt, Welten, Einstellungen, Mitspielen. Fusszeile mit Version.
+- Pausenmenü und Einstellungen im gleichen Stil.
+
+**Fertig, wenn …**
+- Hauptmenü, Pausenmenü und Einstellungen einheitlich im neuen Stil sind.
+- Alles mit Maus, Tastatur und Gamepad bedienbar ist.
+- Kein alter Menü-Code mehr übrig ist.
+
+---
+
+# PHASE 1 – UNIVERSUM
+
+## Prompt 04 – Galaxie-Generator: das Paralleluniversum
+
+- **Galaxie** aus dem Seed der Welt, Sternsysteme nur bei Bedarf erzeugt, Sterntypen mit Farben, Doppelsterne. Ein **Heimatsystem** als Paralleluniversum zum Sonnensystem („Erde“, Mond mit Luna City, weitere fantasievolle Planeten).
+- **Planeten-Steckbrief:** Typ (gemässigt, Wüste, Eis, Vulkan, Ozean, Dschungel, giftig, Kristall, Pilzwelt, tot, exotisch …), Grösse, Schwerkraft, Tag-Länge, Himmelsfarbe, Wolken, Wasserfarbe, Gesteins-Palette, Pflanzen-Familien, Wetter, Bewohner, Fraktion, Geschichte.
+- **Einzigartigkeit:** Regeln, damit keine zwei Planeten gleich wirken (Farbpaletten immer harmonisch, Besonderheiten wie schwebende Felsen, Riesenbögen, Kristallfelder, leuchtende Nächte).
+- **Namensgenerator** für Systeme, Planeten, Städte, Orte.
+- **Sternenkarte** neu im UI-Stil: Galaxie → System → Planet mit Steckbrief.
+
+**Fertig, wenn …**
+- Gleicher Seed immer dasselbe Universum ergibt.
+- 20 zufällige Planeten-Steckbriefe alle klar unterschiedlich sind.
+- Die Karte flüssig zoomt und übersichtlich ist.
+
+## Prompt 05a – Planeten-Gelände-Technik
+
+- **Würfel-Kugel (Cube-Sphere)** mit Quadtree-Detailstufen pro Seite, Kacheln teilen und zusammenfassen sich nach Kamera-Entfernung, keine Risse an Nähten.
+- **Kachel-Erzeugung im Web Worker**, damit nichts ruckelt.
+- **Grösse:** mehrere hundert bis einige tausend Kilometer Radius.
+- Obergrenzen für Kacheln und Dreiecke je Qualitätsstufe, F3 zeigt die Kachelzahl.
+- Erst mit einer einfachen Höhenfunktion für die „Erde“.
+
+**Fertig, wenn …**
+- Man ohne Ladebildschirm vom Orbit bis auf den Boden fliegen kann.
+- Keine Risse, kein Flackern und kein Aufploppen sichtbar sind.
+- Der Flug flüssig bleibt (F3).
+
+## Prompt 05b – Grossformen, Schwerkraft, Laufen
+
+- **Eine Höhen- und Farbfunktion** für jede Entfernung: Kontinente, Ozeane, Gebirgsketten, Täler, Flussläufe, Krater, Plateaus, Polkappen. Was man aus dem Orbit sieht, steht beim Landen genau dort.
+- Gelände-Farben im Stil der Vorlage (sattes Grün, warme Erde, bemooste Hänge, runde Felsformen statt Zacken).
+- **Schwerkraft zur Planetenmitte**, Laufen auf der Kugel, Kollision in jeder Detailstufe.
+- Alter Planeten- und Mond-Code (Lande-Patch, getrennte Bodenszene) entfernen.
+
+**Fertig, wenn …**
+- Ein Gebirge, das man aus dem Orbit anvisiert, nach dem Anflug am selben Ort steht.
+- Man rund um den Planeten laufen kann, ohne durchzufallen.
+- Die „Erde“ aus dem All und am Boden schön aussieht (Screenshot-Vergleich).
+
+## Prompt 05c – Alle Planetentypen
+
+- Höhen- und Farbregeln für alle Planetentypen aus Prompt 04 (Dünenmeere, Eisschollen, Lavaflüsse, Inselwelten, Kristallwüsten, Pilzwälder, Canyons, schwebende Felsen …).
+- Jeder Typ mit eigener Palette, harmonisch nach den Stilregeln.
+
+**Fertig, wenn …**
+- Jeder Planetentyp aus dem All und am Boden klar erkennbar und schön ist.
+- Mindestens 10 besuchte Planeten sich deutlich unterscheiden.
+
+## Prompt 06a – Atmosphäre, Himmel, Tag und Nacht
+
+- **Atmosphären-Streuung** (Shader): leuchtender Rand aus dem All, Himmel am Boden in der Planetenfarbe, warme Sonnenauf- und -untergänge, weicher Übergang beim Durchfliegen.
+- **Himmel** wie in der Vorlage: klares, sattes Blau (oder Planetenfarbe), heller zum Horizont.
+- **Tag und Nacht:** Planet dreht sich, Sonne wandert, Sterne, Nachbarplaneten und Monde am Nachthimmel, Nächte nicht pechschwarz, sondern bläulich und stimmungsvoll.
+- Ringe und Monde sind vom Boden sichtbar.
+
+**Fertig, wenn …**
+- Der Übergang All → Atmosphäre → Boden ohne Sprung aussieht.
+- Tag, Abend und Nacht alle schön und gut spielbar sind.
+
+## Prompt 06b – Wolken, Wasser, Wetter
+
+- **Wolken:** fluffige, weiche Wolken wie in der Vorlage, aus dem All als Schicht, am Boden mit Volumen-Eindruck, Wolkenschatten.
+- **Wasser:** Ozeane und Seen mit Wellen, Spiegelung, Schaum an Küsten, Farbe je Planet.
+- **Wetter je Planet:** Regen, Schnee, Sandsturm, Sporen, Gewitter, weich ein- und ausblendend, mit Klang.
+
+**Fertig, wenn …**
+- Wolken und Wasser zum Stil der Vorlage passen (Screenshot-Vergleich).
+- Jedes Wetter ohne Leistungseinbruch läuft.
+
+## Prompt 07a – Biome, Gras und Blumen
+
+- **Biome** aus Höhe, Breitengrad und Feuchte (Küste, Wiese, Wald, Hochland, Wüste, Eis, Sumpf …).
+- **Dichtes Gras wie in der Vorlage:** Instanzen mit Vertex-Shader, im Wind wiegend, Farbverlauf von Wurzel zu Spitze, dicht nah an der Kamera und weich ausblendend.
+- **Blumen in Gruppen**, Büsche, Moos und Bodendecker, Farben je Planet.
+- Platzierung pro Gelände-Kachel im Worker.
+
+**Fertig, wenn …**
+- Eine Wiese am Boden aussieht wie der Vordergrund der Vorlage.
+- Die Wiese bei „Mittel“ flüssig läuft.
+
+## Prompt 07b – Exotische Pflanzen
+
+- **Pflanzen-Generator** aus Bausteinen: Stämme (gebogen, spiralig, knollig), Kronen (Schirme, Kugeln, Fächer, Blasen, Tentakel), Blüten, Leuchtpunkte, Ranken, Pilze, Kristallgewächse, Riesenbäume.
+- Pflanzen-Familien je Planet mit Form und Farbe aus dem Steckbrief, sanftes Wiegen, Leuchten bei Nacht.
+- Ranken und Moos wachsen auf Felsen und Ruinen.
+
+**Fertig, wenn …**
+- Mindestens 5 Planeten völlig verschiedene Pflanzenwelten haben.
+- Pflanzen rund, weich und hochwertig aussehen.
+
+## Prompt 07c – Gesteinsarten und Rohstoffe
+
+- Mindestens **12 Gesteinsarten** (Basalt, Sandstein, Marmor, Obsidian, Kristallquarz, Lavagestein, Eisfels, Moosstein, Erzadern, Leuchtgestein, Schichtgestein, Säulen), mit eigener Form und Material, rund und bemoost wie in der Vorlage.
+- Felsbögen, Findlinge, Säulenfelder, schwebende Felsen auf exotischen Welten.
+- **Rohstoffe** sichtbar in Gestein und Pflanzen, abbaubar mit einem Werkzeug (Abbau-Effekt, Klang, Inventar).
+
+**Fertig, wenn …**
+- Alle Gesteinsarten im Spiel vorkommen und unterscheidbar sind.
+- Abbauen funktioniert und Rohstoffe im Inventar landen.
+
+## Prompt 08 – Weitere Himmelskörper
+
+- **Monde** als volle, begehbare Himmelskörper.
+- **Kometen:** gross, begehbar, mit Eis- und Staubschweif, ziehen durchs System.
+- **Asteroidengürtel** mit Instanzen, einige landbar, mit Bergbau-Aussenposten.
+- **Gasriesen** mit Wolkenbändern, Stürmen, Ringen, Andock-Plattformen.
+- **Sonnen** mit Korona, Bloom, Lens Flare.
+- **Raumstationen** im neuen Stil überarbeitet.
+
+**Fertig, wenn …**
+- Jedes Heimatsystem Monde, mindestens einen Kometen, einen Gürtel und einen Gasriesen hat.
+- Alles im Stil der Vorlage wirkt und flüssig läuft.
+
+## Prompt 09a – Flugmodell und Atmosphäreneintritt
+
+- **Flugzonen:** Weltraum (schnell, Newton mit Assistenz), Orbit, Atmosphäre (Luftwiderstand, Auftrieb, Wind), Bodennähe (Schwebe-Modus).
+- **Atmosphäreneintritt:** glühendes Plasma, Rütteln, Klang, danach öffnet sich die Landschaft unter den Wolken.
+- Wegpunkte von der Karte als Markierung mit Entfernung.
+- Cockpit- und Verfolgerkamera, weich gefedert.
+
+**Fertig, wenn …**
+- Man vom All bis in Bodennähe ohne Bruch fliegt und sich das Ziel frei aussucht.
+- Sich jede Flugzone anders und gut anfühlt.
+
+## Prompt 09b – Landen, Starten, Aussteigen
+
+- **Kein automatischer Start und keine automatische Landung.** Man fliegt ab der ersten Sekunde selbst.
+- Landen erst in der Atmosphäre: Fahrwerk ausfahren, Landeanzeige (Höhe, Sinkrate, Neigung), Leitlichter an Landeplätzen, harte Landungen beschädigen das Schiff.
+- Aussteigen und Einsteigen ohne Blitz und ohne Ladepause, das Schiff bleibt dort stehen.
+- Alter Landeassistent und Autostart entfernen.
+
+**Fertig, wenn …**
+- Man überall auf festem Boden von Hand landen und wieder starten kann.
+- Es keinen automatischen Start oder Landeablauf mehr gibt.
+
+## Prompt 10 – Hyperraum-Animation
+
+- **Ablauf:** Ziel wählen → Ausrichten → Aufladen (Vibration, Sterne dehnen sich) → Sprung (Lichtlinien, Blitz) → **Tunnel** (blau-weiss wirbelnd, Lichtfäden, leichtes Wackeln, Dröhnen) → Austritt (Linien ziehen sich zusammen, Schiff gleitet ins neue System).
+- Shader-Tunnel, Partikel-Linien, Sichtfeld-Änderung, Bloom, eigene Klänge. 4–8 Sekunden, nach dem ersten Mal überspringbar.
+- Zielsystem wird während des Tunnels erzeugt.
+
+**Fertig, wenn …**
+- Der Sprung spektakulär aussieht und ruckelfrei endet.
+- Er mit Tastatur und Gamepad funktioniert.
+
+---
+
+# PHASE 2 – SPIELERIN / SPIELER
+
+## Prompt 11 – HUD: Leben und Ausdauer, Jetpack, Atmen überall
+
+- **HUD:** nur noch Lebens- und Ausdaueranzeige, schön und übersichtlich. Alle anderen Balken (Sauerstoff, Lebenserhaltung, Anzug-Energie, Gefahrenschutz) samt Code entfernen. Das HUD blendet sich aus, wenn nichts passiert.
+- **Atmen überall** mit dem Raumanzug, auf jedem Himmelskörper.
+- **Mehr Leben** (z. B. 200), Erholung nach einigen Sekunden ohne Schaden.
+- **Ausdauer:** Sprint ca. 8–10 Sekunden, Erholung ca. 5–6 Sekunden, Sprint wieder ab ca. 25 %. Anzeige blinkt sanft, wenn leer.
+- **Jetpack unbegrenzt:** doppelt Leertaste, halten = steigen, loslassen = gleiten. Schöner Düsen-Effekt, keine Treibstoffanzeige.
+
+**Fertig, wenn …**
+- Im HUD nur Leben und Ausdauer zu sehen sind.
+- Es nirgends Ersticken oder Sauerstoff mehr gibt.
+- Sich Sprint und Jetpack gut anfühlen (getestet).
+
+## Prompt 12 – Speichern am Ort, zufälliger Startplanet, Welten
+
+- **Genau da weitermachen:** Planet, Position, Blickrichtung und Zustand (zu Fuss, Schiff, Gebäude, Fahrzeug) werden gespeichert. Kein Aufwachen im Bett mehr.
+- **Schiff, Fahrzeuge und gestohlene Kreuzer** bleiben, wo sie stehen.
+- **Zufälliger Startplanet** beim ersten Betreten einer neuen Welt, immer ein schöner, bewohnbarer.
+- Ungültige Orte (im Boden, in Wand) → nächster sicherer Punkt.
+- Welten im Hauptmenü anlegen, umbenennen, löschen, mit Vorschaubild und Spielzeit.
+
+**Fertig, wenn …**
+- Nach Neuladen alles exakt wie vorher ist, in jedem Zustand getestet.
+- Drei neue Welten auf drei verschiedenen Planeten starten.
+
+## Prompt 13 – Spielfigur
+
+- Neue Figur im Stil der Vorlage: stilisierte Proportionen, runde, weiche Formen, ausdrucksstarkes Gesicht im Helm, Anzug mit Stoffpartien, Rucksack mit Jetpack-Düsen. Mehrere Anzüge und Farben.
+- Animationen: Stehen, Gehen, Rennen, Springen, Landen, Jetpack, Schlagen, Ducken, Ergeben, Einsteigen, Sitzen, Tanzen, Telefonieren.
+- Ich- und Dritte-Person-Kamera, Kamera geht nicht durch Wände.
+- Charakter-Editor beim Anlegen einer Welt.
+
+**Fertig, wenn …**
+- Die Figur in der Wiese neben der Vorlage stimmig aussieht.
+- Alle Animationen flüssig ineinander übergehen.
+
+---
+
+# PHASE 3 – START & BASIS
+
+## Prompt 14 – Kaputte Hütte
+
+- Alte Geschichte und alle Story-Texte am Anfang entfernen.
+- Start vor einer **heruntergekommenen Hütte**: eingefallenes Dach, kaputte Fenster, Gerümpel, alter Generator, verwilderter Garten, Werkbank, in einer wunderschönen Landschaft.
+- Kein Raumschiff am Anfang. Erste Aufgabe: Hütte reparieren.
+- Die Hütte sieht in jedem Zustand liebevoll aus (auch kaputt charmant, nicht hässlich).
+
+**Fertig, wenn …**
+- Eine neue Welt direkt vor der Hütte startet, ohne Texte.
+- Die Hütte in mindestens 3 Reparaturschritten sichtbar schöner wird.
+
+## Prompt 15 – Tutorial (überspringbar)
+
+- Freundliche Hinweise am Rand und Markierungen in der Welt: umsehen, laufen, sprinten, Jetpack, sammeln, Werkbank, Dach reparieren, Generator starten, erstes Beet, erste Sammelmaschine, Level aufsteigen, Münzen verdienen.
+- Fortschritt gespeichert, jederzeit überspringbar, im Pausenmenü neu startbar.
+- Endet mit der Mission „Schiff finden“.
+
+**Fertig, wenn …**
+- Das Tutorial vom Start bis zur Schiff-Mission durchspielbar ist.
+- Überspringen sofort alles freischaltet, was das Tutorial gegeben hätte.
+
+## Prompt 16 – Basis-Ausbau mit Level und Münzen
+
+- **Spieler-Level** durch Sammeln, Bauen, Verkaufen, Missionen, Erkunden. Level schalten Gebäude und Upgrades frei.
+- **Münzen** als Hauptwährung.
+- **Gebäude in Stufen:** Hütte → Haus → Basis-Zentrale, Lager, Werkstatt, Landeplatz, Garage, Gewächshaus, Generator → Solarfeld → Fusionsreaktor, Wohnräume, Deko.
+- **Bauen:** Raster und freie Drehung, Vorschau grün/rot, Anpassung ans Gelände, Bau-Animation. Upgrades kosten Münzen und Rohstoffe und brauchen ein Mindest-Level.
+- Weitere Basen auf anderen Planeten (Basis-Bake).
+- Basis-Übersicht im Menü.
+
+**Fertig, wenn …**
+- Man von der Hütte bis zur Basis-Zentrale ausbauen kann.
+- Jede Stufe sichtbar schöner wird und zum Stil passt.
+- Level-Fortschritt und Münzen gespeichert werden.
+
+## Prompt 17a – Abbau, Energie, Lager
+
+- Bohrer/Extraktoren auf Erzvorkommen (Gold, Kupfer, Eisen, Titan, Kristalle, Edelsteine, Gas), Pumpen, Pflanzensammler. Bohrköpfe drehen sich, Staub, Licht, Klang.
+- Energie aus Generatoren, Anzeige der Auslastung.
+- Lagerhallen mit sichtbarem Füllstand.
+
+**Fertig, wenn …**
+- Eine Goldmine automatisch Gold ins Lager fördert und das sichtbar ist.
+- Ohne Strom alles stoppt und das klar angezeigt wird.
+
+## Prompt 17b – Fabriken und Transport
+
+- Schmelze (Erz → Barren), Raffinerie, Montagehalle (Bauteile, Schiffsteile, Waren), Kristall-Veredler.
+- Transport sichtbar über Förderbänder, Rohre oder Drohnen.
+- Handelsterminal oder Fracht-Drohnen zum Verkauf.
+
+**Fertig, wenn …**
+- Eine Kette Mine → Schmelze → Montage → Verkauf vollautomatisch läuft.
+- Man den Transport sieht und alles hochwertig aussieht.
+
+## Prompt 17c – Felder, Offline-Produktion, Upgrades
+
+- Felder und Gewächshäuser mit exotischen Pflanzen, sichtbares Wachstum, Erntemaschinen.
+- **Offline-Fortschritt** mit Obergrenze und schöner Zusammenfassung beim Zurückkommen.
+- Upgrades je Maschine (schneller, mehr Ausbeute, schöneres Modell).
+- Leistung: Instanzen, grobe Simulationstakte, Animation nur in Sichtweite.
+
+**Fertig, wenn …**
+- Nach einer Stunde Pause die Basis passend produziert hat.
+- Eine grosse Basis mit 30+ Maschinen flüssig läuft.
+
+## Prompt 18 – Schiff finden und Missionsstruktur
+
+- Nach dem Tutorial: Spuren zu einem **abgestürzten Schiff**. Reparatur mit **Cyberkristallen** aus der Gegend (Kristallfelder, Höhlen, Wrackteile) und Bauteilen aus der Basis. Danach erster eigener Flug.
+- **Missionen neu:** Hauptmissionen ohne Textwände (über Funk und NPC-Gespräche), Nebenaufträge, Terminal-Aufträge, Entdeckungen. Logbuch im neuen Stil, Wegpunkte.
+- Alte Missionen und Geschichte entfernen.
+
+**Fertig, wenn …**
+- Man vom Start bis zum ersten eigenen Flug durchspielen kann.
+- Im Logbuch immer klar ist, was als Nächstes zu tun ist.
+
+---
+
+# PHASE 4 – LEBENDIGE WELT
+
+## Prompt 19a – NPC-Modelle
+
+- Menschen des Paralleluniversums und 4–6 eigene Alien-Spezies, im Stil der Vorlage: stilisiert, rund, freundlich, ausdrucksstarke Gesichter.
+- Vielfalt: Kleidung, Farben, Frisuren/Kopfformen, Accessoires, Grössen.
+- Berufskleidung: Space Police, Flugpersonal, Barkeeper, Händler, Arbeiter, Türsteher, Tänzerinnen und Tänzer, Wachen.
+
+**Fertig, wenn …**
+- Eine Gruppe von 20 NPCs abwechslungsreich und hochwertig aussieht.
+- Alle Berufe erkennbar sind.
+
+## Prompt 19b – NPC-Animationen und Detailstufen
+
+- Gehen, Reden mit Gesten, Sitzen, Trinken, Tanzen, Telefonieren mit dem D-Phone, Erschrecken, Flüchten, Kämpfen, Fallen, Aufstehen.
+- Detailstufen: nah volles Modell, mittel vereinfacht, fern Instanzen. Geteilte Animationen.
+- Alte NPC-Systeme (Luna City, Stationen) entfernen bzw. ersetzen.
+
+**Fertig, wenn …**
+- 100 NPCs in Sichtweite flüssig laufen.
+- Die Animationen weich wirken.
+
+## Prompt 20a – NPC-Tagesablauf und Wege
+
+- Tagesablauf nach Uhrzeit: arbeiten, einkaufen, Bar, heim, schlafen.
+- Wegfindung auf Gehwegen, Ausweichen, Gruppen, Sitzplätze, Gespräche untereinander.
+
+**Fertig, wenn …**
+- NPCs morgens, abends und nachts sichtbar Verschiedenes tun.
+- Niemand in Wänden hängt oder im Kreis läuft.
+
+## Prompt 20b – NPC-Wahrnehmung, Stimmung, Gespräche, D-Phone
+
+- **Wahrnehmung:** Sichtkegel und Hörweite. NPCs bemerken Anrempeln, Schlagen, Stehlen, Waffe ziehen.
+- **Stimmung:** freundlich, neutral, genervt, sauer, ängstlich, panisch. Anrempeln macht genervt oder sauer.
+- **Gesprächsrad mit E:** Grüssen, Fragen (Tipps, Gerüchte, Weg), **Beleidigen** (macht sauer, kann zur Prügelei führen), **Beschwichtigen/Entschuldigen** (beruhigt, Erfolg je nach Stimmung), Handeln, Auftrag annehmen.
+- **Reaktionen:** schimpfen, schubsen, angreifen, flüchten. Sprechblasen und Laute in einer Fantasiesprache.
+- **D-Phone:** sichtbares Gerät der NPCs mit Leuchtbildschirm. Zeugen rufen damit später die Space Police.
+
+**Fertig, wenn …**
+- Anrempeln → NPC wird sauer → Beschwichtigen beruhigt ihn, Beleidigen führt zum Streit, beides getestet.
+- Ein Zeuge sichtbar das D-Phone zückt.
+
+## Prompt 21 – Schiffsverkehr
+
+- **Schiffs-Baukasten** aus weichen Bauteilen: Jäger, Shuttle, Frachter, Polizei, Luxusjacht, Bergbauschiff.
+- Verkehr: Start und Landung an Städten, Flüge zwischen Planeten und Stationen, Warten im Orbit, Formationen. Gleiter in Städten.
+- Funk: Schiffe anfunken (Handel, Gruss, Provokation).
+- Ferne Schiffe als Lichtpunkte, grobe Simulation ausser Sicht.
+
+**Fertig, wenn …**
+- Über jeder Stadt und im Orbit ständig Schiffe unterwegs sind.
+- Das flüssig läuft.
+
+## Prompt 22a – Kreuzer aussen
+
+- **Kleine Kreuzer** (einige hundert Meter) und **riesige Kreuzer** (mehrere Kilometer) mit eigenem Design: lange Rümpfe, Lichterreihen, Hangars, Antennen, glühende Triebwerke, im weichen Stil.
+- Sie schweben über Städten, ziehen über den Himmel, liegen im Orbit. Kleine Schiffe fliegen ein und aus.
+- Detailstufen für flüssige Darstellung.
+
+**Fertig, wenn …**
+- Ein Riesenkreuzer über einer Stadt beeindruckend aussieht und nichts ruckelt.
+
+## Prompt 22b – Kreuzer innen
+
+- Begehbar: Hangar, Gänge, Frachtraum mit Tresor, Brücke mit Steuerstand.
+- Besatzung als NPCs, Anzahl beim Scannen sichtbar.
+- Grundlage für Überfall und Diebstahl (34a/34b).
+
+**Fertig, wenn …**
+- Man mit dem Schiff in einen Hangar fliegen, aussteigen und bis zur Brücke laufen kann.
+
+## Prompt 23 – Zivilisationsspuren
+
+- Verlassene Strassen und Pisten, zerfallene Brücken, Strommasten.
+- Ruinen: Siedlungen, Wachtürme, Funkstationen, Fabriken, Bunker, überwachsen wie der Turm in der Vorlage.
+- **Abgestürzte Riesenkreuzer:** kilometerlange Wracks halb im Boden, Schleifspur, zerbrochene Sektionen, Rauch oder Bewuchs, begehbar mit Beute. Eigenes Design.
+- Kleinere Wracks, Container, Rettungskapseln.
+- Aus der Luft sichtbar, beim Scannen markiert, jeder Fund mit kleiner Geschichte (Logbuch, Hologramm).
+
+**Fertig, wenn …**
+- Man auf jedem Planeten bei einem Rundflug mehrere Spuren entdeckt.
+- Mindestens ein begehbares Kreuzer-Wrack pro Heimatsystem-Planet existiert.
+
+---
+
+# PHASE 5 – STÄDTE
+
+## Prompt 24a – Stadt-Baukasten: Strassen und Gebäude
+
+- Strassen, Plätze, Gebäude aus Modulen (Ladengeschoss, Etagen, Dächer, Türme), Brücken, Hochbahnen, Parks, Märkte, Leuchtreklame, Lampen, Bänke, Pflanzen. Alles rund, weich, detailreich.
+- Leistung: Instanzen, statische Teile zusammengefasst.
+
+**Fertig, wenn …**
+- Eine Teststadt aus dem Baukasten wie aus einem echten Spiel aussieht.
+
+## Prompt 24b – Stadt-Baukasten: Innenräume, Vibe, Fahrzeuge
+
+- Begehbare Innenräume über Türen, nur bei Bedarf erzeugt.
+- **Vibe je Stadt:** Architektur, Farben, Licht, Musik, Wetter, Bewohner, Polizei-Präsenz, Reichtum, Kriminalität, Nachtleben.
+- Fahrzeuge (Gleiter, Rover) zum Fahren und später Stehlen.
+- Platz für Raumhafen (Prompt 29).
+
+**Fertig, wenn …**
+- Zwei Teststädte mit verschiedenem Vibe sich klar anders anfühlen.
+
+## Prompt 25a – Luna City: Aufbau
+
+- Luna City mit dem Baukasten neu und grösser: elegante Mondmetropole, Kuppelgärten, leuchtende Türme, Hochbahn, Blick auf die „Erde“.
+- Viertel: Raumhafen, Einkaufsstrasse, Ausgehviertel, Wohnviertel, Industrie, Kuppelpark, Polizeirevier.
+- Alte Luna-City-Abschnitte im Code entfernen.
+
+**Fertig, wenn …**
+- Luna City aus der Luft und am Boden beeindruckend und übersichtlich ist.
+
+## Prompt 25b – Luna City: Leben und Aktivitäten
+
+- Läden, Aufträge, Rover-Rennen, Gespräche, Wohnung kaufen, NPCs nach Tageszeit.
+- Vorbereitete Plätze für Bars, Club, Casino (Prompt 27).
+
+**Fertig, wenn …**
+- Man in Luna City mindestens 8 verschiedene Dinge tun kann.
+
+## Prompt 26a–26f – Neue Städte
+
+Jede Stadt ein eigener Prompt, jede mit eigenem Vibe, Raumhafen, Läden, Bar, eigener Musik, Aufträgen und Besonderheit:
+- **26a Kometenstadt** auf einem Kometen: wilde Partystadt, Neon, Clubs, Schmuggler, wenig Polizei, Eisschweif am Himmel.
+- **26b Wüsten-Handelsstadt:** Basare, Sandsegler, Kuppelzelte, warmes Licht, Händler-Spezies.
+- **26c Baumstadt** im Dschungel: Häuser in Riesenbäumen, Hängebrücken, leuchtende Pflanzen, ruhig.
+- **26d Hafenstadt** am Ozean: Docks, Kräne, Fabriken, Frachter, Arbeiterkneipen, raues Wetter.
+- **26e Wolkenstadt** über einem Gasriesen: schwebende Plattformen, Casinos, Jachten, viel Polizei.
+- **26f Dörfer und Aussenposten:** kleine Siedlungen, Raststätten, Bergbau-Posten auf vielen Planeten.
+
+**Fertig, wenn …** (je Stadt)
+- Die Stadt einen unverwechselbaren Look und Vibe hat.
+- Man dort mindestens 5 Dinge tun kann.
+- Sie flüssig läuft.
+
+## Prompt 27a – Bars und Clubs
+
+- **Bars:** Theke, Barkeeper, Getränke (kurzer Schwank-Effekt), Gerüchte und Aufträge, Billard- oder Dart-Minispiel.
+- **Clubs:** Tanzfläche mit Lichtshow, DJ, Musik passend zur Stadt, Spielfigur tanzt, Türsteher (Eintritt, Dresscode).
+- NPCs je nach Tageszeit und Vibe.
+
+**Fertig, wenn …**
+- Jede Stadt mindestens eine Bar hat und die grossen Städte einen Club.
+- Die Lichtshow schön aussieht und flüssig läuft.
+
+## Prompt 27b – Stripclubs und Casinos
+
+- **Stripclubs:** Bühne mit Tänzerinnen und Tänzern in Show-Outfits, Lichtshow, Lounge, Trinkgeld. Ohne Nacktheit und ohne explizite Inhalte.
+- **Casinos:** Minispiele mit Spielmünzen: Slots, Roulette, Blackjack, Raumschiff-Wetten. Nur Spielwährung.
+
+**Fertig, wenn …**
+- Alle Casino-Spiele funktionieren und fair abrechnen.
+- Beides im weichen Stil hochwertig aussieht.
+
+## Prompt 28 – Läden
+
+- **Waffenläden:** Nahkampfwaffen, Blaster, Betäuber, Schilde, Munition, Schiessstand, Vitrinen.
+- **Einkaufsläden:** Essen (Heilung), Kleidung und Anzüge, Schiffsteile, Lacke, Basis-Deko, Baupläne, Fahrzeug- und Schiffshändler.
+- Laden-UI mit 3D-Vorschau, Preise je Stadt verschieden.
+
+**Fertig, wenn …**
+- Man in jeder Ladenart kaufen und verkaufen kann.
+- Das Laden-UI übersichtlich und schön ist.
+
+## Prompt 29 – Raumhafen-Personal
+
+- Der alte Tank- und Reparaturbalken beim Landen entfällt.
+- **Flugpersonal** (Overall, Leuchtstäbe) am Raumhafen: hingehen, E, wählen: Volltanken, Reparieren, Lackieren, Einlagern. Preis nennen, bestätigen.
+- Personal arbeitet sichtbar am Schiff (Tankschlauch, Werkzeug).
+- Landeplatz-Zuweisung per Funk, Leitlichter.
+
+**Fertig, wenn …**
+- In jeder Stadt Tanken und Reparieren nur noch über das Personal läuft.
+- Kein Balken mehr aufploppt.
+
+---
+
+# PHASE 6 – FREIHEIT (GTA-SYSTEM)
+
+## Prompt 30 – Nahkampf und Waffen
+
+- Schlagen (F), Kombo, Ausweichen, Blocken, Treffer-Reaktionen, K.o. (NPCs stehen wieder auf oder werden abgeholt). Kein Blut, Comic-Effekte.
+- Waffen ziehen, zielen, schiessen, betäuben, Waffen-Rad.
+- Schiffswaffen für Raumkämpfe.
+- Leben 0 → Ohnmacht → Aufwachen im nächsten Krankenhaus/Raumhafen mit kleinem Münzverlust.
+
+**Fertig, wenn …**
+- Sich Nahkampf und Schiessen gut anfühlen (Treffer-Feedback, Klang).
+- Der Ohnmacht-Ablauf funktioniert.
+
+## Prompt 31 – Fahndungssterne
+
+- Sterne oben rechts **nur, wenn man welche hat**.
+- **Erst wenn ein Zeuge es mitbekommt:** Nach einer Straftat zückt ein Zeuge sein D-Phone und ruft die Space Police (ein paar Sekunden). Wer den Zeugen verscheucht, beschwichtigt oder schnell flieht, bekommt keine Sterne. Warnung „Zeuge telefoniert!“.
+- **1 Stern:** wenige Polizisten zu Fuss. **Ergeben** (G): Man verliert nur das mitgeführte Geld, Sterne weg.
+- **2 Sterne:** mehr Polizei, Gleiter, Betäuben.
+- **3 Sterne:** Grossaufgebot, Polizeischiffe, Sperren, kaum eine Chance.
+- **Verblassen:** ausserhalb der Sicht blinken die Sterne und verschwinden nach einer Weile. Suchbereich auf der Minikarte.
+- Festnahme mit Gegenwehr: Geldverlust und kurze Zelle.
+- Werte zentral einstellbar.
+
+**Fertig, wenn …**
+- Straftat ohne Zeugen → keine Sterne. Mit Zeugen → Sterne nach dem Anruf.
+- Ergeben bei 1 Stern nur Geld kostet.
+- Sterne nach Abtauchen verschwinden.
+
+## Prompt 32 – Space Police
+
+- Eigener Look (Uniform, Helm, Leuchtstreifen), Gleiter, Schiffe, kleine Polizeikreuzer.
+- Suchen, Verfolgen zu Fuss, im Gleiter und im All, Umzingeln, Durchsagen, Betäuben, Festnehmen.
+- Reviere in Städten, Streifen je nach Vibe.
+- Im All: Scans nahe Stationen, Verfolgung mit Sirene, Hyperraum erst nach Abschütteln bei 2–3 Sternen.
+
+**Fertig, wenn …**
+- Jede Sternstufe sich spürbar anders anfühlt.
+- 3 Sterne wirklich kaum zu überleben sind.
+
+## Prompt 33 – Stehlen
+
+- Taschendiebstahl (anschleichen, E halten), Ladendiebstahl, Kasse ausrauben.
+- Gleiter und Schiffe knacken (Minispiel), Piloten aus dem Cockpit ziehen.
+- Hehler in zwielichtigen Vierteln.
+- Alles über das Zeugen-System.
+
+**Fertig, wenn …**
+- Jede Diebstahlart funktioniert und das Zeugen-System greift.
+
+## Prompt 34a – Kreuzer überfallen
+
+- Andocken oder in den Hangar fliegen, an Bord gehen, Besatzung überwältigen oder einschüchtern, Tresor im Frachtraum ausräumen.
+- **Sterne:** kleine Kreuzer meist 1 Stern, **keine Sterne**, wenn nur eine Person an Bord ist und sie keinen Notruf absetzen kann. Grössere Frachter 2 Sterne, Riesenkreuzer bis 3 Sterne. Notruf übers D-Phone wie beim Zeugen-System.
+
+**Fertig, wenn …**
+- Ein Überfall auf jeden Kreuzertyp durchspielbar ist und die Sterne nach den Regeln kommen.
+
+## Prompt 34b – Kreuzer stehlen und fliegen
+
+- Auf der Brücke den Steuerstand übernehmen und den Kreuzer selbst fliegen, auch die ganz grossen (träge, mächtig, eigene Kamera).
+- Parken an der Basis oder im Orbit, bleibt gespeichert.
+- Gestohlener Kreuzer ist gesucht, bis er umlackiert wird.
+
+**Fertig, wenn …**
+- Man einen Riesenkreuzer stehlen, fliegen, parken und nach Neuladen wiederfinden kann.
+
+---
+
+# PHASE 7 – MULTIPLAYER
+
+## Prompt 35a – Multiplayer: gemeinsame Welt
+
+- Bestehenden Multiplayer (Räume mit Code, Peer-to-Peer) auf das neue Universum umstellen: gleicher Seed, gemeinsame Planeten und Städte.
+- Basen, Farmen, gestohlene Kreuzer und Sterne werden synchronisiert. Besuch und Mitbauen an der Basis (Rechte einstellbar).
+- Chat, Emotes, Namensschilder im neuen Stil.
+
+**Fertig, wenn …**
+- Zwei Spieler sich auf demselben Planeten treffen und gemeinsam an einer Basis bauen können.
+
+## Prompt 35b – Multiplayer: PvP und Zusammenspiel
+
+- PvP: Mitspieler schlagen und angreifen (im Raum ein-/ausschaltbar). Schlagen von Mitspielern kann Sterne geben, wenn NPCs es sehen.
+- Gemeinsam fliegen (Beifahrer, Mitflug im Kreuzer), gemeinsamer Überfall.
+
+**Fertig, wenn …**
+- PvP, Mitflug und gemeinsamer Überfall mit zwei Spielern getestet sind.
+
+---
+
+# PHASE 8 – FEINSCHLIFF
+
+## Prompt 36 – Klang und Musik
+
+- Prozedurale Musik: ruhige Erkundungsmusik je Planetentyp, eigene Musik je Stadt und Club, Verfolgungsmusik je Sternstufe, Hyperraum-Musik.
+- Umgebungsgeräusche je Biom, Stadtgeräusche, Innenraum-Hall, weiche UI-Klänge, Schritte je Untergrund, Triebwerke je Schiffsklasse.
+- Lautstärke-Regler für Musik, Effekte, Stimmen, Umgebung.
+
+**Fertig, wenn …**
+- Jeder Ort eigen klingt und nichts nervt oder übersteuert.
+
+## Prompt 37a – Durchspielen und Bugs
+
+- Komplett durchspielen: Hütte → Basis → Schiff → Städte → Fahndung → Kreuzer → Multiplayer. Alle Fehler beheben.
+- Tastenbelegung und Gamepad in jedem Zustand prüfen.
+- Alle Screens mit der Stil-Vorlage vergleichen und nachbessern.
+
+**Fertig, wenn …**
+- Ein kompletter Durchlauf ohne Fehler und ohne Konsolenfehler möglich ist.
+
+## Prompt 37b – Balance und Leistung
+
+- Balance: Preise, Level-Kurve, Farm-Erträge, Sterne-Dauer, Polizeistärke, Ausdauer.
+- Leistung an den schwersten Orten messen (Stadt nachts, Riesenkreuzer, dichter Dschungel, Multiplayer) und optimieren.
+- `docs/BESTANDSAUFNAHME.md` aktualisieren und eine Liste für die nächsten Ideen anlegen.
+
+**Fertig, wenn …**
+- Das Spiel bei „Mittel“ überall flüssig läuft.
+- Der Fortschritt sich weder zu zäh noch zu schnell anfühlt.

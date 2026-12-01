@@ -43,6 +43,11 @@ Wenn Diego im Gespräch eine Regel, Vorliebe oder Arbeitsweise nennt, die erkenn
 
 - Neue feste Regeln selbstständig in diese Datei eintragen (siehe oben).
 - Jede fertige neue Version automatisch committen und pushen, damit sie sofort unter https://binzerdiego-dotcom.github.io/Digosky/ online ist. Nicht erst nachfragen.
+- Für Grafik und neue Funktionen darf jederzeit im Internet nach Vorlagen und Referenzen gesucht werden (Stil, Formen, Shader-Techniken). Nachgebaut wird nichts, alles bekommt ein eigenes Design.
+- **Design ist eines der wichtigsten Ziele.** Alles soll übersichtlich, schön und wie aus einem echten, fertigen Spiel aussehen, im Stil der Vorlage `docs/stil/vorlage_01.png`: stilisiert und malerisch, satte, warme Farben, weiches Sonnenlicht, weiche farbige Schatten (nie schwarz), dichtes Gras mit Blumen, runde, bemooste Felsen, fluffige Wolken, starker Dunst in der Ferne. Nichts wirkt eckig, kahl oder unfertig. Bei jeder sichtbaren Änderung einen Screenshot machen und mit der Vorlage vergleichen. Weitere Vorlagen von Diego als `docs/stil/vorlage_XX.png` ablegen.
+- Grosse Umbauten laufen nach `FAHRPLAN_PROMPTS.md`. Sagt Diego „Mach Prompt XX“, diesen Prompt samt Leitbild aus der Datei lesen und umsetzen.
+- Sagt Diego „Mach weiter mit dem Fahrplan“ (oder ähnlich), selbst im Abschnitt „Fortschritt“ von `FAHRPLAN_PROMPTS.md` nachsehen und den ersten Prompt umsetzen, der nicht `[x]` ist. Ein `[~]` wird an der Stelle der Notiz fortgesetzt.
+- Nach jedem Fahrplan-Prompt die Fortschritts-Tabelle aktualisieren (Stand, Version, Notiz, was noch fehlt) und Entscheidungen unter „Getroffene Entscheidungen“ festhalten. Die Datei wird mit der Version committet und gepusht.
 
 ## Testen
 

@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "digosky",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "8346"],
+      "port": 8346
+    }
+  ]
+}
