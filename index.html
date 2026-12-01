@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>DigoSky Beta 3.47</title>
+<title>DigoSky Beta 3.48</title>
 <style>
 :root{color-scheme:dark;--bg:#02030a;--fg:#e8ecff;--ac:#55ccff;--card:#10142bd9;--gold:#ffcc33;box-sizing:border-box}
 html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;touch-action:none}
@@ -1042,10 +1042,10 @@ function natStep(dt){const N=NAT,U=N.u;if(!N.on||!G.gm)return;U.uT.value+=dt;U.u
 if(G.gi&&GR.ship)U.uView.value.copy(GR.ship.position);else U.uView.value.copy(GC.position);if(!G.gi&&GR.ph=='walk')U.uPl.value.set(GR.x,0,GR.z);else U.uPl.value.set(0,-999,0);natLOD(0);natRockSh();
 /* automatische Detailstufe: wird es ruckelig, wird die Pflanzendichte gesenkt, läuft es flüssig, steigt sie wieder */
 N.ft=N.ft*.96+Math.min(.1,dt)*.04;if((N.fc+=dt)>2.5){N.fc=0;const o=N.dq;if(N.ft>.027&&N.dq>.35)N.dq=Math.max(.35,N.dq-.15);else if(N.ft<.019&&N.dq<1)N.dq=Math.min(1,N.dq+.1);if(o!=N.dq)N.lay.forEach(l=>l.g.instanceCount=Math.max(1,Math.round(l.n*Math.min(N.dq,QL.dens))))}}
-function enterGround(fr){const R=GR;G.gm=1;R.free=fr;const mcS=fr&&G.st=='docked'&&G.cur&&G.cur.city?G.cur:null;R.pl=(q=>fr&&q&&q.n!='Erde'?q:null)(G.st=='landed'&&G.land?G.land.p:mcS?mcS.body:G.near);R.ne=!!R.pl;CTY.on=0;CTY.fl=0;CC.on=0;CC.car=CC.ped=CC.dr=CC.rb=null;MVF.rov=null;MVF.bs=null;MNL.on=0;R.E=ENV(R.pl||G.pl[3]);Object.assign(R,{nodes:[],sites:[],emit:[],ps:null,st:null,par:null,lamp:null,stormP:0,rain:0,dph:fr&&G.land&&G.land.ph!=null?G.land.ph:.3,sdir:new V3(.5,.7,.3).normalize()});R.sd=R.pl?[...R.pl.n].reduce((a,c)=>a+c.charCodeAt(0),0)*7.3%80:(save.esd||(save.esd=Math.random()*80));R.mc=mcS;try{mbSetup(R.E,mcS?new V3(...mcS.dir).normalize():(G.land&&G.land.p===R.pl&&G.land.d0?G.land.d0.clone().normalize():null),mcS?mcS.body.R+(mcS.hb||0):null,R.pl)}catch(e){console.warn(e);MNL.on=0}if(mcS){CTY.h0=gInfo(0,0).h;CTY.fl=1}R.ph='walk';R.t=0;R.rs=[0,0,0];R.bt=4;R.bob=0;R.done=0;R.bm=null;{const old=GS.children.slice();old.forEach(o=>GS.remove(o));if(GS.fog)GS.fog.f0=null;try{memFree(old)}catch(e){console.warn(e)}}
+function enterGround(fr){const R=GR;G.gm=1;R.free=fr;const mcS=fr&&G.st=='docked'&&G.cur&&G.cur.city?G.cur:x48City(fr);R.pl=(q=>fr&&q&&q.n!='Erde'?q:null)(G.st=='landed'&&G.land?G.land.p:mcS?mcS.body:G.near);R.ne=!!R.pl;CTY.on=0;CTY.fl=0;CC.on=0;CC.car=CC.ped=CC.dr=CC.rb=null;MVF.rov=null;MVF.bs=null;MNL.on=0;R.E=ENV(R.pl||G.pl[3]);Object.assign(R,{nodes:[],sites:[],emit:[],ps:null,st:null,par:null,lamp:null,stormP:0,rain:0,dph:fr&&G.land&&G.land.ph!=null?G.land.ph:.3,sdir:new V3(.5,.7,.3).normalize()});R.sd=R.pl?[...R.pl.n].reduce((a,c)=>a+c.charCodeAt(0),0)*7.3%80:37.31;R.mc=mcS;try{mbSetup(R.E,mcS?new V3(...mcS.dir).normalize():(G.land&&G.land.p===R.pl&&G.land.d0?G.land.d0.clone().normalize():null),mcS?mcS.body.R+(mcS.hb||0):null,R.pl)}catch(e){console.warn(e);MNL.on=0}if(mcS){CTY.h0=gInfo(0,0).h;CTY.fl=1}R.ph='walk';R.t=0;R.rs=[0,0,0];R.bt=4;R.bob=0;R.done=0;R.bm=null;{const old=GS.children.slice();old.forEach(o=>GS.remove(o));if(GS.fog)GS.fog.f0=null;try{memFree(old)}catch(e){console.warn(e)}}
 const EE=R.E;GS.background=new THREE.Color(EE.bg[0],EE.bg[1],EE.bg[2]);GS.fog=new THREE.Fog(new THREE.Color(EE.fog[0],EE.fog[1],EE.fog[2]),EE.fog[3],EE.fog[4]);GS.add(new THREE.HemisphereLight(EE.hemi[0],EE.hemi[1],EE.amb));const dl=new THREE.DirectionalLight(EE.n=='Venus'||EE.n=='Titan'||EE.n=='Mars'?0xffe0b8:0xfff0d8,EE.sunI);dl.position.set(500,700,300);dl.castShadow=true;dl.shadow.mapSize.set(1536,1536);const sc=dl.shadow.camera;sc.left=sc.bottom=-70;sc.right=sc.top=70;sc.near=50;sc.far=2200;dl.shadow.bias=-.0007;dl.shadow.normalBias=.4;GS.add(dl,dl.target);R.dl=dl;
 R.g=new THREE.Group();GS.add(R.g);R.sky=null;if(EE.sky){const z=EE.sky[0],h=EE.sky[1];R.sky=new THREE.Mesh(new THREE.SphereGeometry(4000,24,12),new THREE.ShaderMaterial({uniforms:{dl:{value:1}},side:THREE.BackSide,depthWrite:false,fog:false,vertexShader:'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'uniform float dl;varying vec3 p;void main(){float h=clamp(normalize(p).y,0.,1.);vec3 c=mix(vec3('+h.map(v=>v.toFixed(3)).join(',')+'),vec3('+z.map(v=>v.toFixed(3)).join(',')+'),pow(h,.55));gl_FragColor=vec4(c*dl,1.);}'}));R.sky.frustumCulled=false;GS.add(R.sky)}R.items=[];R.cg={};R.rayL=[];R.pc=null;R.hc=null;if(!fr){let b=null,bh=-1e9;for(let i=0;i<12;i++){const a=i*.5236+R.sd,x=Math.cos(a)*118,z=Math.sin(a)*118,h=gInfo(x,z).h;if(h>bh){bh=h;b={x,z}}}R.hc={x:b.x,z:b.z,h:17,r:34}}gTerrain();gScatter();if(!fr)gCyber();pop();if(fr)gPlanetExtras();MGB.on=0;if(R.pl&&R.pl.n=='Mond')try{mgEnter()}catch(e){console.warn(e)}if(R.mc)try{mcBuild()}catch(e){console.warn(e)}try{flStart()}catch(e){console.warn(e)}try{mvRovBuild()}catch(e){console.warn(e)}
-const v=vis.clone(true);v.visible=true;v.traverse(o=>{if(o.isSprite)o.raycast=()=>{};if(o.isMesh)o.castShadow=!o.userData.ns;if(o.userData.noG)o.visible=false;if(o.name=='lodN'||o.name=='lodM')o.visible=true;if(o.name=='gear'){o.visible=!!fr;gearPose(o,1)}});v.scale.setScalar(SHX.S);R.ship=new THREE.Group();R.ship.add(v);R.ship.userData.free=!!fr;R.h0=gY(0,0);R.ship.position.set(0,R.h0+(fr?-SHX.foot*SHX.S:1.0),0);R.ship.rotation.set(fr?0:-.14,fr?0:.5,fr?0:.16);R.g.add(R.ship);try{fgShSmall(R.ship,.05)}catch(e){}R.sx=R.sz=0;R.pc=null;if(fr&&G.land&&G.land._gsp)dthShipAt(G.land._gsp.x,G.land._gsp.z,1);
+const v=vis.clone(true);v.visible=true;v.traverse(o=>{if(o.isSprite)o.raycast=()=>{};if(o.isMesh)o.castShadow=!o.userData.ns;if(o.userData.noG)o.visible=false;if(o.name=='lodN'||o.name=='lodM')o.visible=true;if(o.name=='gear'){o.visible=!!fr;gearPose(o,1)}});v.scale.setScalar(SHX.S);R.ship=new THREE.Group();R.ship.add(v);R.ship.userData.free=!!fr;R.h0=gY(0,0);R.ship.position.set(0,R.h0+(fr?-SHX.foot*SHX.S:1.0),0);R.ship.rotation.set(fr?0:-.14,fr?0:.5,fr?0:.16);R.g.add(R.ship);try{fgShSmall(R.ship,.05)}catch(e){}R.sx=R.sz=0;R.pc=null;{const q=x48Gsp(fr);if(q)dthShipAt(q.x,q.z,1)}
 const pc=document.createElement('canvas');pc.width=pc.height=64;const px=pc.getContext('2d'),pg=px.createRadialGradient(32,32,0,32,32,32);pg.addColorStop(0,'rgba(50,50,50,.8)');pg.addColorStop(1,'rgba(50,50,50,0)');px.fillStyle=pg;px.fillRect(0,0,64,64);const pt=new THREE.CanvasTexture(pc);
 R.sm=Array.from({length:14},(_,i)=>{const s=new THREE.Sprite(new THREE.SpriteMaterial({map:pt,transparent:true,depthWrite:false}));s.userData.p=i/14;GS.add(s);return s});
 const sp=(c,s)=>{const q=new THREE.Sprite(new THREE.SpriteMaterial({map:GD,color:c,blending:THREE.AdditiveBlending,depthWrite:false,fog:false}));q.scale.setScalar(s);GS.add(q);return q};R.fire=sp(0xff8a30,10);R.sun=sp(0xfff2c0,420);
@@ -1055,7 +1055,7 @@ bt.dn.textContent='Zurück';bt.up.textContent='Vorwärts';bt.bo.textContent='Ren
 sysGround(fr);qlDens();pfCompile(GS,GC);if(R.mc){toast('Willkommen in Luna City – die Ankunftshalle mit der Luftschleuse liegt geradeaus');G.tt=6}if(!fr){CYB.o2=100;toast(save.sk?'Energiekern aktiv – steig ein und starte das Schiff':'Notlandung! Der Energiekern ist zerbrochen.')}G.tt=6}
 function gOff(){if(!G.gm)return;G.gm=0;if(GR.so)soLeave();mgOff();if(CYB.sc)CYB.sc.style.display='none';if(CYB.dust){CYB.dust.forEach(q=>GS.remove(q));CYB.dust=null}CYB.storm=0;GR.ph='';bt.dn.textContent='Schub −';bt.up.textContent='Schub +';bt.bo.textContent='Boost';bt.wp.style.display=bt.vw.style.display=''}
 function exitGround(){gOff();FC.init=0;FC.bl=1;trans(.8);save.crash=1;save.sk=1;G.near=G.pl[3];mEvt('repair');save.coins+=50;store();setV(0);G.thr=0;G.st='fly';parkOrbit(G.pl[3],4.5);G.fov=75;toast('Abgehoben! +50 Münzen – ab jetzt gehört dir das All. Viel Erfolg, Pilot');G.tt=5}
-function repair(){const R=GR;if(R.ph!='walk'||G.gi)return;if(!save.sk)return toast('Ohne Energiekern startet das Schiff nicht – finde zuerst einen Cyberkristall');if(Math.hypot(R.x,R.z)>32)return toast('Geh näher an dein Schiff');R.ph='rep';R.t=0;sfx('ab')}
+function repair(){const R=GR;if(R.ph!='walk'||G.gi)return;if(!save.sk)return toast('Ohne Energiekern startet das Schiff nicht – finde zuerst einen Cyberkristall');if(Math.hypot(R.x,R.z)>32)return toast('Geh näher an dein Schiff');x48Start()}
 function beep(){if(save.mute||!AC||AC.state!='running')return;const t=AC.currentTime;for(let i=0;i<6;i++){const f=500+Math.random()*1900;tone(f,t+i*.075,.07,'sine',.09,SG,f*(.6+Math.random()))}}
 function gbot(dt){const R=GR,b=R.bot,tx=R.x-Math.sin(R.yaw)*2.8+Math.cos(R.yaw)*1.9,tz=R.z-Math.cos(R.yaw)*2.8-Math.sin(R.yaw)*1.9,dx=tx-b.position.x,dz=tz-b.position.z,d=Math.hypot(dx,dz);
 if(d>40){b.position.x=tx;b.position.z=tz}else if(d>.4){const s=Math.min(d,(2+d*1.5)*dt);b.position.x+=dx/d*s;b.position.z+=dz/d*s;b.rotation.y=Math.atan2(dx,dz);b.rotation.z=Math.sin(T*9)*.05}else{b.rotation.y=Math.atan2(R.x-b.position.x,R.z-b.position.z);b.rotation.z=0}
@@ -1399,8 +1399,8 @@ if(P.m.cone){P.m.cone.opacity=.22*a;P.m.bay.emissiveIntensity=.15+1.1*a}}
 /*==== AUFBAU ====*/
 function buildShip(){const T=shTex(),PI=Math.PI,V=(x,y,z)=>new THREE.Vector3(x,y,z),G0=new THREE.Group(),GM=new THREE.Group(),GN=new THREE.Group();GM.name='lodM';GN.name='lodN';G0.add(GM,GN);const sid='sh'+(++SHN);G0.userData.sid=sid;
 const Mt=o=>new THREE.MeshStandardMaterial(o),
-mHull=Mt({map:T.hull,roughnessMap:T.rough,bumpMap:T.hull,bumpScale:.035,color:0xf2f3f5,metalness:.18,roughness:.6}),
-mDark=Mt({map:T.hull,roughnessMap:T.rough,bumpMap:T.hull,bumpScale:.03,color:0x5c626c,metalness:.45,roughness:.55}),
+mHull=x48Tag(Mt({map:T.hull,roughnessMap:T.rough,bumpMap:T.hull,bumpScale:.035,color:0xf2f3f5,metalness:.18,roughness:.6}),1),
+mDark=x48Tag(Mt({map:T.hull,roughnessMap:T.rough,bumpMap:T.hull,bumpScale:.03,color:0x5c626c,metalness:.45,roughness:.55}),2),
 mMet=Mt({color:0x8c929b,metalness:.9,roughness:.34}),mGun=Mt({color:0x3a3f47,metalness:.8,roughness:.42}),mChr=Mt({color:0xe2e6ec,metalness:1,roughness:.12}),
 mRub=Mt({color:0x17191c,metalness:0,roughness:.95}),mBlk=Mt({color:0x0c0d10,metalness:.4,roughness:.7}),mRed=Mt({color:0xb3261e,metalness:.3,roughness:.5}),
 mWarn=Mt({map:T.warn,metalness:.2,roughness:.6}),mSpr=Mt({color:0xe0a020,metalness:.5,roughness:.4}),mSeat=Mt({color:0x2a2c31,metalness:.1,roughness:.75}),
@@ -1712,7 +1712,7 @@ const M2=document.createElement('div');M2.id='m2';
 M2.innerHTML='<canvas id="m3"></canvas><div class="mvig"></div><div class="mgr"></div>'
 +'<header class="mt"><div class="lg">'+EMB+'<div class="lgt">'+[...'DIGOSKY'].map((c,i)=>'<span style="--i:'+i+'">'+c+'</span>').join('')+'</div></div><div class="sb">WANDERER VX-9 · EXPEDITION SOL</div></header>'
 +'<div id="mst"></div><nav id="mn"></nav><section id="mp"></section>'
-+'<footer class="mf"><span>DIGOSTUDIOS · BETA 3.47</span><span id="mtip"></span><span class="mkh"><kbd>↑↓</kbd>AUSWAHL<kbd>ENTER</kbd>OK<kbd>ESC</kbd>ZURÜCK</span></footer>'
++'<footer class="mf"><span>DIGOSTUDIOS · BETA 3.48</span><span id="mtip"></span><span class="mkh"><kbd>↑↓</kbd>AUSWAHL<kbd>ENTER</kbd>OK<kbd>ESC</kbd>ZURÜCK</span></footer>'
 +'<div id="mfade"></div><input type="file" id="mfile" accept=".json,.txt,application/json,text/plain" style="display:none">';
 wrap.appendChild(M2);
 const mp=el('mp'),NAV=[['play','SPIEL STARTEN',0],['new','NEUES SPIEL',0],['mpl','MULTIPLAYER',0],['load','SPIELSTAND',0],['mis','MISSIONEN',1],['char','CHARAKTER',1],['ship','RAUMSCHIFF',1],['kod','KODEX',1],['set','EINSTELLUNGEN',2],['prof','SPIELERPROFIL',2]],MNG=['KAMPAGNE','BORDSYSTEME','SYSTEM'];
@@ -1825,7 +1825,7 @@ MZ.sp.lerp(mV.fromArray(T3[0]),k);MZ.cp.lerp(mV.fromArray(T3[1]),k);MZ.lk.lerp(m
 MZ.px+=(MZ.tx-MZ.px)*Math.min(1,dt*2.5);MZ.py+=(MZ.ty-MZ.py)*Math.min(1,dt*2.5);
 if(!mdrag){if(sh)mrot+=dt*.22;else{const n=Math.round(mrot/6.2832)*6.2832;mrot+=(n-mrot)*Math.min(1,dt*.6)}}
 /*-- Schiff --*/
-const g=MB.g,go=MZ.go?Math.max(0,(t-MZ.gs)/1000):0;g.visible=true;g.position.copy(MZ.sp);g.position.y+=Math.sin(s*.8)*.22;g.position.x+=Math.sin(s*.31)*.15;
+const g=MB.g,go=MZ.go?Math.max(0,(t-MZ.gs)/1000):0;g.visible=!ch;g.position.copy(MZ.sp);g.position.y+=Math.sin(s*.8)*.22;g.position.x+=Math.sin(s*.31)*.15;
 g.rotation.set(.1+Math.sin(s*.23)*.035,(sh?.6:2.35)+mrot+Math.sin(s*.13)*.07,-.26+Math.sin(s*.37)*.05);g.updateMatrixWorld();
 if(go){mQ.set(0,0,-1).applyQuaternion(g.quaternion);g.position.addScaledVector(mQ,go*go*38+go*4);g.updateMatrixWorld()}
 const boost=go?1:mfire?.8:0;MB.fl.forEach(f=>{f.visible=boost>0;f.scale.set(.8,.8,(.3+boost*.9)+Math.random()*.1)});MZ.nz.forEach(o=>{const v=(2.3+boost*2.5)*(.92+Math.random()*.12);o.scale.set(v,v,1)});MZ.el.intensity=2+boost*3+Math.random()*.3;animNav(g,s);
@@ -2691,7 +2691,7 @@ if(m){const pc=Math.min(100,Math.round(save.mp/(m.n||1)*100));h+='<h3>AKTUELL ('
 return h+'<h3>VERLAUF</h3>'+MIS.map((x,i)=>'<div class="kr"><span>'+(i<save.mi?'✓ ':i==save.mi?'▶ ':'🔒 ')+(i<=save.mi?x.t:'???')+'</span><span style="opacity:.6">'+(i<=save.mi?'+'+x.r+' ●':'')+'</span></div>').join('')}
 /*==== AUFWACHEN IM SCHIFF ====*/
 const wk=mkd('position:absolute;inset:0;z-index:15;background:#000;display:none;pointer-events:none;color:#7fe8ff;font:600 13px system-ui;letter-spacing:.3em;text-align:center;padding-top:42vh');
-function wakeUp(){if(!save.crash&&G.gm&&!GR.free){G.gi=0;cybIntro();return}if(!I.built)buildInt();G.gi=1;Object.assign(I,{x:1.45,z:-8.22,yaw:Math.PI/2,pit:1.2,rampOn:0,ramp:0,wk:1,tg:null});locoReset(I);for(const c in keys)keys[c]=0;setDoor(0,1);panel(null);
+function wakeUp(){if(!save.crash&&!save.sk&&G.gm&&!GR.free){G.gi=0;cybIntro();return}if(!I.built)buildInt();G.gi=1;Object.assign(I,{x:1.45,z:-8.22,yaw:Math.PI/2,pit:1.2,rampOn:0,ramp:0,wk:1,tg:null});locoReset(I);for(const c in keys)keys[c]=0;setDoor(0,1);panel(null);
 wk.textContent=save.crash?'SYSTEME FAHREN HOCH':'NOTSTROM AKTIV · HÜLLENSCHADEN';wk.style.display='block';wk.style.animation='none';void wk.offsetWidth;wk.style.animation='wku 4.2s ease-out forwards';setTimeout(()=>{wk.style.display='none'},4300);
 mbox.style.display='block';mhud();setTimeout(startM,4800);toast(save.crash?'Guten Morgen, Pilot':'Du erwachst im abgestürzten Schiff …');G.tt=4;try{if(!save.crash)for(let i=0;i<3;i++)setTimeout(beep,600+i*700)}catch(e){}}
 function emerg(dt){if(!I.lts){I.lts=[];GI.traverse(o=>{if(o.isPointLight&&!o.userData.fx)I.lts.push([o,o.intensity])});I.lts.sort((a,b)=>b[0].position.z-a[0].position.z)}
@@ -3048,7 +3048,7 @@ else if(s.ty=='gnd'&&s.city){try{mcOrbit(s,g,{pad})}catch(e){console.warn(e)}}
 else if(s.ty=='gnd'){const R0=s.body.R,leg=(x,z)=>{const L=s.hd+(x*x+z*z)/(2*R0)+16;cy(2,2.6,L,8,TR,x,-3-L/2,z)};
 bx(150,3,72,DK2,0,-1.5,0);bx(150,3,34,DK2,0,-1.5,-53);[-70,-24,24,70].forEach(x=>[30,-30,-64].forEach(z=>leg(x,z)));
 [-1,1].forEach(k=>{gl(150,.4,.6,LED,0,.1,k*35.7);gl(.6,.4,106,LED,k*74.7,.1,-17)});
-pad(g,-37,0,0,27,'1');pad(g,37,0,0,27,'2');
+pad(g,-37,0,0,27,'1');pad(g,37,0,0,27,'2');/*3.48: zweite Reihe*/bx(150,3,72,DK2,0,-1.5,72);[-70,-24,24,70].forEach(x=>[60,104].forEach(z=>leg(x,z)));[-1,1].forEach(k=>gl(.6,.4,72,LED,k*74.7,.1,72));pad(g,-37,0,72,27,'3');pad(g,37,0,72,27,'4');
 bx(16,26,14,H,0,13,-58);bx(22,7,18,H,0,29.5,-58);gl(22.3,2.2,18.3,WIN,0,30,-58);cy(.6,.6,14,6,TR,0,40,-58);blink(0,47.5,-58,0xff3030,g,1.4);
 [-1,1].forEach(k=>{M(new THREE.SphereGeometry(10,18,10,0,PI*2,0,PI/2),H,k*52,0,-55);gl(6,1.2,.5,WIN,k*52,4,-45.3);cy(4,4,18,12,H,k*26,4.2,-62,0,0,PI/2);
 [-1,1].forEach(j=>{cy(.6,.8,14,6,TR,k*72,7,j*33,0,0,0,g,0);gl(2.6,1,2.6,WIN,k*72,14.3,j*33)})});
@@ -3533,7 +3533,7 @@ const mk=(pos,c,t,r0)=>{if(!pos||!mpPr(pos,Q)||!Q.on)return;const X=Q.x,Y=Q.y,r=
 mk(tp,'#ff6ae6','◎ WEGPUNKT',15);if(hp&&hp!==tp)mk(hp,'#6fb0ff','◆ HYPERZIEL',19);
 /* eigenes Schiff */
 if(mpPr(P,Q)){const X=Q.x,Y=Q.y,fw=MP.tv.set(0,0,-1).applyQuaternion(ship.quaternion);let an=0;if(mpPr(MKW.copy(P).addScaledVector(fw,D*.05),Q2))an=Math.atan2(Q2.y-Y,Q2.x-X);x.save();x.translate(X,Y);x.rotate(an);x.fillStyle='#ffffff';x.strokeStyle='#5fd4ff';x.lineWidth=1.2;x.shadowColor='#5fd4ff';x.shadowBlur=8;x.beginPath();x.moveTo(10,0);x.lineTo(-7,6);x.lineTo(-3.5,0);x.lineTo(-7,-6);x.closePath();x.fill();x.restore();
-const pl=1+Math.sin(T0*2.4)*.5;x.strokeStyle='rgba(95,212,255,'+(.25+.2*pl)+')';x.lineWidth=1;x.beginPath();x.arc(X,Y,14+pl*3,0,6.3);x.stroke();lab('DU',X,Y,95,'#ffffff',1,1,-20);
+const pl=1+Math.sin(T0*2.4)*.5;x.strokeStyle='rgba(95,212,255,'+(.25+.2*pl)+')';x.lineWidth=1;x.beginPath();x.arc(X,Y,14+pl*3,0,6.3);x.stroke();lab('DU',X,Y,95,'#ffffff',1,1,-20);try{netMap(x,lab)}catch(e){}
 if(G.gm&&lv<=1&&typeof cybTarget=='function'){const ct=cybTarget();if(ct&&ct.x!=null)lab('◈ SCANNER: CYBERKRISTALL '+fmtD(Math.hypot(ct.x-GR.x,ct.z-GR.z)),X,Y,94,'#7fe8ff',0,1,30)}}
 /* Auswahl: animierter Ring */
 if(SEL){const sp=mpPos(SEL);if(sp&&mpPr(sp,Q)){const q=O.find(z=>z.o.n==SEL.n),r=Math.max(12,(q?q.r:6)+7),X=Q.x,Y=Q.y,a0=T0*1.4;x.strokeStyle='#ffcc33';x.lineWidth=2;for(let k=0;k<4;k++){x.beginPath();x.arc(X,Y,r,a0+k*1.5708,a0+k*1.5708+.9);x.stroke()}x.strokeStyle='rgba(255,204,51,'+(.5-((T0*1.2)%1)*.5)+')';x.lineWidth=1;x.beginPath();x.arc(X,Y,r+((T0*1.2)%1)*12,0,6.3);x.stroke()}}
@@ -5907,7 +5907,7 @@ LCF.ms=performance.now()-t0;LCF.st=3}
 function mcOrbit(s,g,X){mcfSetup(s);const det=new THREE.Group();det.visible=false;g.add(det);g.userData.det=det;g.userData.mcf=1;
 /* Landefeld 1: Schiff steht nach dem Aussteigen bei (0,0) mit den Fuessen auf dem Boden -> Dockpunkt D = Bucht + 3,2 m (wie stnInit) */
 const ft=typeof SHX!='undefined'&&isFinite(SHX.foot)&&isFinite(SHX.S)?-SHX.foot*SHX.S:2.6,P=mcfP(0,LCF.h0+ft-3.2,0,new V3());const pg=X.pad(g,P.x,P.y,P.z,18,'1'),pt=s.ports[s.ports.length-1];pt.city=1;
-pg.children.forEach(o=>{if(o!==pt.beam){o.visible=false;if(o.userData.c)o.userData.c=0}});
+pg.children.forEach(o=>{if(o!==pt.beam){o.visible=false;if(o.userData.c)o.userData.c=0}});try{x48CityPads(s,g,X)}catch(e){console.warn(e)}
 for(let i=0;i<2;i++){const l=new THREE.PointLight(0,0,1,2);l.userData.I=0;g.add(l);LCF.pl.push(l)}}
 /* pro Bild aus stAnim: Aufbau anstossen, Detailstufe, Lichter wie am Boden (Halbkugel-Licht Mondnacht), Gleiter */
 function mcfAnim(s,d,dt){const det=s.m.userData.det;if(!LCF.st&&d<65000&&!G.gm){LCF.st=1;jobAdd(mcfJob(s),'mcf')}/* Aufbau schon weit draussen, damit die Stadt nie aufpoppt */
@@ -6426,7 +6426,7 @@ else if(G.gm){const R=GR;bt.ld.style.display=R.free?'none':'';if(R.free){R.sm.fo
 const gi=R.free&&R.ph=='walk'&&!ROV.on&&!BMS.on&&groundInteract(),t=!ROV.on&&extTarget(),cb=!R.free&&cybNear();el('hn').textContent=cb?(cb.k=='pick'?'[E] Cyberkristall aufheben':cb.k=='ins'?'[E] Cyberkristall einsetzen':'Cyberkristall · mit dem Abbaulaser herausbrechen'):gi?(gi.k=='so'?'[E] '+gi.l:gi.k=='hb'?'[E] '+gi.o.l:gi.k=='mc'?'[E] Ansprechen':gi.k=='cc'?'[E] '+gi.l:gi.k=='lcs'?'[E] Schild Luna City':gi.k=='node'?(ITM[gi.o.g]?ITM[gi.o.g].n:gi.o.g)+'-Ader · mit dem Abbaulaser abbauen':gi.k=='mod'?'[E] '+ITM[gi.o.t].n:'[E] '+gi.o.s.n+' untersuchen'):t?'[E] Einsteigen':'';
 (R.pk||[]).forEach(o=>{if(o.k!='sheep')return;{const dd=Math.hypot(o.x-R.x,o.z-R.z)||1;if(R.ph=='walk'&&dd<(R.cr>.5?1.6:R.spr?14:3.5)){o.wt=2.2;o.vx=(o.x-R.x)/dd*4.5;o.vz=(o.z-R.z)/dd*4.5}}o.wt-=dt;if(o.wt<=0){o.wt=2+Math.random()*4;const a=Math.random()*6.28,s=Math.random()<.5?0:.8;o.vx=Math.sin(a)*s;o.vz=Math.cos(a)*s}const nx=o.x+o.vx*dt,nz=o.z+o.vz*dt;if(gY(nx,nz)>1&&Math.hypot(nx,nz)>25){o.x=nx;o.z=nz}o.g.position.set(o.x,gY(o.x,o.z),o.z);if(o.vx||o.vz)o.g.rotation.y=Math.atan2(o.vx,o.vz)})}
 if((vt.a+=dt)>.25){vt.a=0;if(w)hudInv()}}
-function doIA(t){const n=t.t;if(n=='sitz'){if(G.gm&&!GR.free&&!save.crash){if(save.sk)return cybLaunchInt();mEvt('bericht');panel(PAN.schaden)}else sit()}else if(n=='rampe'&&soHere()){sfx('ab');soBoard()}else if(n=='rampe'){const cs=G.st=='docked'&&G.cur&&G.cur.city;if(!G.gm&&G.st!='landed'&&!cs)return toast(G.st=='docked'?'Angedockt – zur Station über das Stationsmenü [T]':'Im Flug lässt sich die Rampe nicht öffnen');if(!I.rampOn&&!G.gm&&!I2.ack)return panel(PAN.umwelt);I.rampOn=!I.rampOn;if(!I.rampOn)I2.ack=0;sfx('ab')}
+function doIA(t){const n=t.t;if(n=='sitz'){if(G.gm&&!GR.free&&!save.crash){if(save.sk)return x48Start();mEvt('bericht');panel(PAN.schaden)}else sit()}else if(n=='rampe'&&soHere()){sfx('ab');soBoard()}else if(n=='rampe'){const cs=G.st=='docked'&&G.cur&&G.cur.city;if(!G.gm&&G.st!='landed'&&!cs)return toast(G.st=='docked'?'Angedockt – zur Station über das Stationsmenü [T]':'Im Flug lässt sich die Rampe nicht öffnen');if(!I.rampOn&&!G.gm&&!I2.ack)return panel(PAN.umwelt);I.rampOn=!I.rampOn;if(!I.rampOn)I2.ack=0;sfx('ab')}
 else if(n=='karte')mapTog(1);else if(n=='cklicht')ckLight();else if(n=='tuer')doorT();else if(n=='licht')lightT();else if(n=='bett')rest();
 else if(n=='fab')nxOpen('fab',{fm:'ship',ttl:'🛠 CRAFTING-TISCH'});else if(n=='labor'||n=='kueche'||n=='filter')nxOpen('fab',{fm:'ship',fonly:['chem','treib','vorrat'],ttl:'🧪 LABOR'});
 else if(n=='lager')nxOpen('inv',{side:'sh',ttl:'📦 SCHIFFSLAGER'});else if(n=='fracht')nxOpen('inv',{side:'cg',ttl:'🚚 FRACHTRAUM'});else if(n=='anzug')nxOpen('suit',{ttl:'🦺 ANZUGSSPIND'});else if(n=='forsch')nxOpen('res',{lab:1,ttl:'🔬 FORSCHUNG'});else if(n=='kai')kaiOpen();else if(PAN[n])panel(PAN[n])}
@@ -9820,7 +9820,7 @@ const NET={on:0,host:0,code:'',peer:null,conns:{},hc:null,me:'',ros:{},rem:{},st
 #nchat.op input{display:block}#nchat.op .nl{opacity:1!important}`;document.head.appendChild(s)}
 const NCH=document.createElement('div');NCH.id='nchat';NCH.innerHTML='<div class="nh"></div><div class="nls"></div><input maxlength="140" placeholder="Nachricht … (Enter senden, Esc schliessen)">';wrap.appendChild(NCH);
 const NCI=NCH.querySelector('input'),NCL=NCH.querySelector('.nls'),NCHH=NCH.querySelector('.nh');
-const netName=()=>String(save.name||chO().n||'Pilot').replace(/[<>]/g,'').trim().slice(0,16)||'Pilot',netCh=()=>{const c=chO();return{g:c.g,c:c.c}};
+const netName=()=>String(save.name||chO().n||'Pilot').replace(/[<>]/g,'').trim().slice(0,16)||'Pilot',netCh=()=>{const c=chO();return{g:c.g,c:c.c,sc:save.shc|0}};
 const netCln=(v,n)=>String(v==null?'':v).replace(/[<>\u0000-\u001f]/g,'').trim().slice(0,n),netNum=a=>Array.isArray(a)&&a.length<=4&&a.every(v=>typeof v=='number'&&isFinite(v));
 function netCode(){let c='';for(let i=0;i<5;i++)c+=NET_AB[Math.floor(Math.random()*NET_AB.length)];return c}
 function netLib(cb){if(window.Peer)return cb(1);NET.lq.push(cb);if(NET.lib)return;NET.lib=1;const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js';
@@ -9834,16 +9834,16 @@ function netEnd(m){netReset();NET.err=m;netSys(m);mplRef();if(G.on){toast(m);G.t
 function netLeave(){if(NET.host)netBc({t:'bye'});else if(NET.hc)try{NET.hc.send({t:'bye'})}catch(_){}setTimeout(()=>{netReset();NET.err='';mplRef()},120);NET.st='';}
 function netHost(){netReset();NET.err='';NET.st='wait';mplRef();netLib(ok=>{if(!ok)return netFail('Multiplayer konnte nicht geladen werden – keine Internetverbindung?');netTryHost(0)})}
 function netTryHost(n){if(NET.st!='wait')return;const code=netCode();let P;try{P=new Peer(NET_PF+code,{debug:0})}catch(e){return netFail(netErrT(e))}NET.peer=P;
-P.on('open',id=>{if(NET.peer!==P)return;Object.assign(NET,{on:1,host:1,code,me:id,st:'lobby',go:0});NET.ros={};NET.ros[id]={n:netName(),ch:netCh(),h:1};netSys('Raum '+code+' erstellt');mplRef();netHud()});
+P.on('open',id=>{if(NET.peer!==P)return;/*3.48: erneutes open nach Neuverbindung zum Vermittlungsserver - Raum und Spielerliste behalten*/if(NET.on&&NET.host)return;Object.assign(NET,{on:1,host:1,code,me:id,st:'lobby',go:0});NET.ros={};NET.ros[id]={n:netName(),ch:netCh(),h:1};netSys('Raum '+code+' erstellt');mplRef();netHud()});
 P.on('connection',c=>{if(NET.peer===P)netAccept(c)});
 P.on('error',e=>{if(NET.peer!==P)return;if(e.type=='unavailable-id'&&n<5){NET.peer=null;try{P.destroy()}catch(_){}netTryHost(n+1)}else if(e.type=='peer-unavailable'){}else if(!NET.on)netFail(netErrT(e));else console.warn('MP',e.type)});
 P.on('disconnected',()=>{if(NET.peer===P&&!P.destroyed)setTimeout(()=>{try{if(NET.peer===P&&!P.destroyed)P.reconnect()}catch(_){}},1500)})}
 function netAccept(c){c.on('data',d=>netRxH(d,c));c.on('close',()=>netGone(c.peer));c.on('error',()=>netGone(c.peer))}
 function netJoin(raw){const code=String(raw||'').toUpperCase().replace(/[^A-Z0-9]/g,'');if(code.length!=5){NET.err='Bitte den 5-stelligen Raumcode eingeben.';mplRef();return}
 netReset();NET.err='';NET.st='wait';NET.code=code;mplRef();netLib(ok=>{if(!ok)return netFail('Multiplayer konnte nicht geladen werden – keine Internetverbindung?');if(NET.st!='wait')return;let P;try{P=new Peer({debug:0})}catch(e){return netFail(netErrT(e))}NET.peer=P;
-P.on('open',id=>{if(NET.peer!==P)return;NET.me=id;const c=P.connect(NET_PF+code,{reliable:true});NET.hc=c;const to=setTimeout(()=>{if(NET.peer===P&&NET.st=='wait')netFail('Raum „'+code+'“ antwortet nicht – stimmt der Code?')},12000);
+P.on('open',id=>{if(NET.peer!==P||NET.hc)return;NET.me=id;const c=P.connect(NET_PF+code,{reliable:true});NET.hc=c;const to=setTimeout(()=>{if(NET.peer===P&&NET.st=='wait')netFail('Raum „'+code+'“ antwortet nicht – stimmt der Code?')},12000);
 c.on('open',()=>{clearTimeout(to);if(NET.peer!==P)return;NET.on=1;try{c.send({t:'hi',n:netName(),ch:netCh()})}catch(_){}});c.on('data',d=>netRxC(d));
-c.on('close',()=>{clearTimeout(to);if(NET.peer===P&&NET.on)netEnd('Der Host hat den Raum verlassen – Multiplayer beendet.')});c.on('error',()=>{})});
+c.on('close',()=>{clearTimeout(to);if(NET.peer===P&&NET.on)netRetry(code)});c.on('error',()=>{})});
 P.on('error',e=>{if(NET.peer!==P)return;if(e.type=='peer-unavailable')netFail('Raum „'+code+'“ nicht gefunden – stimmt der Code?');else if(!NET.on)netFail(netErrT(e));else console.warn('MP',e.type)})})}
 /*-- Senden: Host an alle (ausser einem), Client an den Host --*/
 function netBc(d,ex){for(const k in NET.conns){if(k==ex)continue;const c=NET.conns[k];if(c.open)try{c.send(d)}catch(_){}}}
@@ -9852,25 +9852,26 @@ function netRosOut(){netBc({t:'ros',L:NET.ros,go:NET.go,code:NET.code})}
 /*-- Host empfängt --*/
 function netRxH(d,c){if(!d||typeof d!='object'||!NET.host)return;const id=c.peer;
 if(d.t=='hi'){if(NET.ros[id])return;if(Object.keys(NET.ros).length>=NET.max){try{c.send({t:'full'})}catch(_){}setTimeout(()=>{try{c.close()}catch(_){}},400);return}
-NET.conns[id]=c;const ch=d.ch||{};NET.ros[id]={n:netCln(d.n,16)||'Pilot',ch:{g:ch.g=='f'?'f':'m',c:Math.abs(ch.c|0)%4}};netRosOut();netSys(NET.ros[id].n+' ist beigetreten');sfx('lvl');mplRef();netHud();return}
+NET.conns[id]=c;const ch=d.ch||{};NET.ros[id]={n:netCln(d.n,16)||'Pilot',ch:{g:ch.g=='f'?'f':'m',c:Math.abs(ch.c|0)%4,sc:Math.abs(ch.sc|0)%8}};netRosOut();netSys(NET.ros[id].n+' ist beigetreten');sfx('lvl');mplRef();netHud();return}
 if(!NET.ros[id])return;if(d.t=='s'){d.id=id;netRxS(d);netBc(d,id)}else if(d.t=='c'){const m=netCln(d.m,140);if(!m)return;const o={t:'c',id,m};netChat(id,m);netBc(o,id)}else if(d.t=='bye'){netGone(id)}}
 function netGone(id){if(!NET.host||!NET.ros[id])return;const n=NET.ros[id].n;delete NET.ros[id];const c=NET.conns[id];delete NET.conns[id];if(c)try{c.close()}catch(_){}netDrop(id);netRosOut();netSys(n+' hat den Raum verlassen');mplRef();netHud()}
 /*-- Client empfängt (alles kommt vom Host) --*/
 function netRxC(d){if(!d||typeof d!='object')return;
-if(d.t=='ros'){const L=d.L&&typeof d.L=='object'?d.L:{},nw={};let k=0;for(const id in L){if(++k>NET.max+1)break;const q=L[id]||{},ch=q.ch||{};nw[id]={n:netCln(q.n,16)||'Pilot',ch:{g:ch.g=='f'?'f':'m',c:Math.abs(ch.c|0)%4},h:q.h?1:0}}
+if(d.t=='ros'){const L=d.L&&typeof d.L=='object'?d.L:{},nw={};let k=0;for(const id in L){if(++k>NET.max+1)break;const q=L[id]||{},ch=q.ch||{};nw[id]={n:netCln(q.n,16)||'Pilot',ch:{g:ch.g=='f'?'f':'m',c:Math.abs(ch.c|0)%4,sc:Math.abs(ch.sc|0)%8},h:q.h?1:0}}
 const first=NET.st!='lobby'&&NET.st!='play';if(!first){for(const id in nw)if(!NET.ros[id])netSys(nw[id].n+' ist beigetreten');for(const id in NET.ros)if(!nw[id]){netSys(NET.ros[id].n+' hat den Raum verlassen');netDrop(id)}}
 else{netSys('Raum '+NET.code+' beigetreten');sfx('lvl')}NET.ros=nw;NET.go=d.go?1:0;NET.st='lobby';mplRef();netHud();return}
 if(d.t=='go'){NET.go=1;mplRef();if(!G.on&&M2.style.display=='block'&&!G.ldg&&!MZ.go)launch();return}
 if(d.t=='s'){if(d.id&&d.id!=NET.me&&NET.ros[d.id])netRxS(d)}else if(d.t=='c'){const m=netCln(d.m,140);if(m&&NET.ros[d.id])netChat(d.id,m)}
 else if(d.t=='full')netFail('Der Raum ist voll (maximal '+NET.max+' Spieler).');else if(d.t=='bye')netEnd('Der Host hat den Raum geschlossen – Multiplayer beendet.')}
 /*-- Ort: nur wer am selben Ort ist, wird angezeigt --*/
-function netLoc(){if(!G.on||DTH.on)return '';if(G.gm){const R=GR;if(R.so)return 'so:'+R.so.id+':'+(SO.lv||'');if(R.mc)return 'mc:'+(R.mc.id||R.pl&&R.pl.n||'');if(!R.free)return 'crash:'+(save.esd||0).toFixed(3);const d=G.land&&G.land.d0;return 'g:'+(R.pl?R.pl.n:'?')+(d?':'+d.x.toFixed(2)+','+d.y.toFixed(2)+','+d.z.toFixed(2):'')}
+function netLoc(){if(!G.on||DTH.on)return '';if(G.gm){const R=GR;if(R.so)return 'so:'+R.so.id+':'+(SO.lv||'');if(R.mc)return 'mc:'+R.mc.id;if(!R.free)return 'crash';if(MNL.on)return 'moon';return 'g:'+(R.pl?R.pl.n:'Erde')}
 const p=G.near,sy=p&&p.sys&&!p.sys.sol?p.sys.seed:0;return 'sp:'+sy}
 const NRD=v=>Math.round(v*100)/100;
 function netSend(){if(!NET.on||(NET.st!='lobby'&&NET.st!='play'))return;const l=netLoc();let d;
 if(!l){if(NET.sT===-1)return;NET.sT=-1;d={t:'s',l:''}}
-else if(l.startsWith('sp:')){if(!ship)return;const P=ship.position,q=ship.quaternion;d={t:'s',l,p:[NRD(P.x),NRD(P.y),NRD(P.z)],q:[+q.x.toFixed(4),+q.y.toFixed(4),+q.z.toFixed(4),+q.w.toFixed(4)]}}
-else{const R=GR,y=R.y==null?gY(R.x,R.z):R.y;d={t:'s',l,p:[NRD(R.x),NRD(y),NRD(R.z)],y:+(R.by==null?R.yaw:R.by).toFixed(3),w:R.ph=='walk'?1:0,gd:R.gnd===0?0:1}}NET.sT=0;netTx(d)}
+else if(l.startsWith('sp:')){if(!ship)return;const P=ship.position,q=ship.quaternion;d={t:'s',l,p:[NRD(P.x),NRD(P.y),NRD(P.z)],q:[+q.x.toFixed(4),+q.y.toFixed(4),+q.z.toFixed(4),+q.w.toFixed(4)],m:NET.pas?'p':'s',pas:NET.pas||'',st:G.st,pi:G.land&&G.land.p?G.pl.indexOf(G.land.p):-1,cu:G.st=='docked'&&G.cur?G.cur.id:''}}
+else{const R=GR,y=R.y==null?gY(R.x,R.z):R.y;d={t:'s',l,p:[NRD(R.x),NRD(y),NRD(R.z)],y:+(R.by==null?R.yaw:R.by).toFixed(3),w:R.ph=='walk'?1:0,gd:R.gnd===0?0:1,m:'f'};if(l=='moon'){const v=mbDir(R.x,R.z,new V3());d.md=[+v.x.toFixed(6),+v.y.toFixed(6),+v.z.toFixed(6)]}}
+NET.sT=0;netTx(d)}
 setInterval(netSend,83);
 function netRxS(d){const r=NET.rem[d.id]||(NET.rem[d.id]={l:'',p:null,v:new V3(),t:0,q:null,y:0,w:0,cp:null,cq:new THREE.Quaternion(),ao:{gp:0,am:0,run:0,gnd:1,fw:1,by:0,yaw:0,pit:0}});
 const l=typeof d.l=='string'?d.l.slice(0,80):'';if(l!=r.l){r.l=l;r.p=null;r.cp=null}if(!l)return;if(!netNum(d.p)||d.p.length!=3)return;const now=performance.now(),np=new V3().fromArray(d.p);
@@ -9888,13 +9889,13 @@ for(const id in NET.rem){const r=NET.rem[id],q=NET.ros[id];if(!q){netDrop(id);co
 /* Ziel: letzte Position plus Geschwindigkeit (höchstens 0,4 s vorausrechnen), weich angleichen */
 let tg=null;if(here){const ex=Math.min(.4,(performance.now()-r.t)/1000);tg=NETV.copy(r.p).addScaledVector(r.v,ex);if(!r.cp||r.cp.distanceTo(tg)>(sp?5000:20))r.cp=tg.clone();else r.cp.lerp(tg,Math.min(1,dt*10))}
 /* Schiff im All */
-const showS=here&&sp&&!G.gi&&ship&&r.cp.distanceTo(ship.position)<4e4;if(showS){if(!r.ship&&vis){r.ship=new THREE.Group();const v=vis.clone(true);v.traverse(o=>{if(o.isLight)o.visible=false});r.ship.add(v);r.ship.scale.copy(vis.parent?vis.parent.scale:NETV.set(1,1,1))}
+const showS=here&&sp&&!G.gi&&ship&&r.m!='p'&&r.cp.distanceTo(ship.position)<4e4;if(showS){if(!r.ship&&vis){r.ship=new THREE.Group();const v=vis.clone(true);v.traverse(o=>{if(o.isLight)o.visible=false});x48PaintClone(v,q.ch.sc|0);r.ship.add(v);r.ship.scale.copy(vis.parent?vis.parent.scale:NETV.set(1,1,1))}
 if(r.ship){if(r.ship.parent!==S)S.add(r.ship);r.ship.visible=true;r.ship.position.copy(r.cp);if(r.q){r.cq.slerp(r.q,Math.min(1,dt*8));r.ship.quaternion.copy(r.cq)}}
 if(!r.sl)r.sl=netLbl(q.n);if(r.sl.parent!==S)S.add(r.sl);r.sl.visible=true;r.sl.position.copy(r.cp);NETV.set(0,9,0);if(r.ship)NETV.applyQuaternion(r.ship.quaternion);r.sl.position.add(NETV)}
 else{if(r.ship)r.ship.visible=false;if(r.sl)r.sl.visible=false}
 /* Figur am Boden, in Luna City oder in der Raumstation */
 const showF=here&&gr&&r.w&&Math.hypot(r.cp.x-GR.x,r.cp.z-GR.z)<350;if(showF){if(!r.fig||r.fig.userData.nch!=q.ch.g+q.ch.c){if(r.fig&&r.fig.parent)r.fig.parent.remove(r.fig);r.fig=netFig(q.ch);r.fig.userData.nch=q.ch.g+q.ch.c}
-if(r.fig.parent!==GS)GS.add(r.fig);r.fig.visible=true;r.fig.position.copy(r.cp);if(r.gd&&/^(g|crash):/.test(r.l))r.fig.position.y=gY(r.cp.x,r.cp.z);const o=r.ao,spd=Math.hypot(r.v.x,r.v.z);o.by+=angD(o.by,r.y)*Math.min(1,dt*10);o.yaw=o.by;r.fig.rotation.set(0,o.by,0);
+if(r.fig.parent!==GS)GS.add(r.fig);r.fig.visible=true;r.fig.position.copy(r.cp);if(r.gd&&/^(g:|crash|moon)/.test(r.l))r.fig.position.y=gY(r.cp.x,r.cp.z);const o=r.ao,spd=Math.hypot(r.v.x,r.v.z);o.by+=angD(o.by,r.y)*Math.min(1,dt*10);o.yaw=o.by;r.fig.rotation.set(0,o.by,0);
 o.am+=((spd>.4?Math.min(1,spd/3.2):0)-o.am)*Math.min(1,dt*6);o.run=spd>5?1:0;o.gp=(o.gp+dt*Math.min(spd,9)*2.1)%6.2832;o.gnd=Math.abs(r.v.y)<3?1:0;o.vv=r.v.y;
 try{animPilot(r.fig,o,dt,{g:GR.E&&GR.E.g!=null?GR.E.g:9.81,th:1.25,shin:.3,pit:0})}catch(e){}
 if(!r.fl)r.fl=netLbl(q.n);if(r.fl.parent!==GS)GS.add(r.fl);r.fl.visible=true;r.fl.position.set(r.cp.x,r.fig.position.y+2.3,r.cp.z)}
@@ -9920,12 +9921,12 @@ h+='<h3>RAUMCODE</h3><div class="ncd">'+mEsc(NET.code)+'</div><div class="rw"><b
 h+='<h3>SPIELER ('+n+' / '+NET.max+')</h3><div class="npl">'+L.map(([id,q])=>'<div><i style="background:'+['#5fd4ff','#ffcc33','#7fe8a8','#ff8a7a'][q.ch.c%4]+'"></i><b>'+mEsc(q.n)+'</b><small>'+(q.h?'HOST':'')+(id==NET.me?(q.h?' · ':'')+'DU':'')+'</small></div>').join('')+'</div>';
 if(NET.host)h+='<h3>START</h3>'+(NET.go?'<p>Das Spiel läuft – neue Spieler können jederzeit dazukommen.</p>':'<p>Wenn alle da sind, startest du das Spiel für alle.</p>')+'<button class="mb big" data-n="go">'+(NET.go?'WEITERSPIELEN':'SPIEL FÜR ALLE STARTEN')+'</button>';
 else h+='<h3>START</h3>'+(NET.go?'<p>Das Spiel läuft bereits.</p><button class="mb big" data-n="play">MITSPIELEN</button>':'<p>Warte, bis der Host das Spiel startet …</p>');
-return h+'<h3>RAUM</h3><div class="rw"><button class="mb" data-n="leave">Raum verlassen</button></div>'+e+'<small style="display:block;margin-top:10px;opacity:.75">Im Spiel: <b>Enter</b> öffnet den Chat. Jeder behält seinen eigenen Spielstand.</small>'}
+return h+'<h3>RAUM</h3><div class="rw"><button class="mb" data-n="leave">Raum verlassen</button></div>'+e+'<small style="display:block;margin-top:10px;opacity:.75">Im Spiel: <b>Enter</b> öffnet den Chat, <b>Z</b> setzt einen Mitspieler als Navigationsziel, <b>U</b> fragt einen Mitspieler in der Nähe, ob du mitfliegen darfst (Beifahrersitz). Jeder behält seinen eigenen Spielstand.</small>'}
 return h+'<p>Fliegt und lauft gemeinsam durchs Sonnensystem. Einer erstellt einen Raum, die anderen treten mit dem Raumcode bei – bis zu '+NET.max+' Spieler. Ihr seht euch, wenn ihr am selben Ort seid: im All, in Luna City, in einer Raumstation oder am selben Landeplatz.</p>'+e
 +'<h3>DEIN NAME</h3><input type="text" maxlength="16" id="pn" placeholder="Pilotenname" value="'+mEsc(save.name||'')+'">'
 +'<h3>RAUM ERSTELLEN</h3><button class="mb big" data-n="host">RAUM ERSTELLEN</button>'
 +'<h3>RAUM BEITRETEN</h3><div class="rw"><input type="text" id="ncode" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false" value="'+mEsc(NET.cin)+'"><button class="mb" data-n="join">BEITRETEN</button></div>'
-+'<small style="display:block;margin-top:12px;opacity:.75">Die Spieler werden direkt miteinander verbunden (Peer-to-Peer, über PeerJS). Dafür braucht es Internet. In manchen Netzen (Schule, Firma) kann die Verbindung blockiert sein. Dein Spielstand bleibt deiner und wird nicht geteilt.</small>'}
++'<small style="display:block;margin-top:12px;opacity:.75">Die Spieler werden direkt miteinander verbunden (Peer-to-Peer, über PeerJS). Dafür braucht es Internet. In manchen Netzen (Schule, Firma) kann die Verbindung blockiert sein. Dein Spielstand bleibt deiner und wird nicht geteilt. Klappt der Beitritt nicht, probiert ein anderes Netz (z. B. Handy-Hotspot).</small>'}
 function mplRef(){if(M2.style.display!='block'||mpage!='mpl')return;const a=document.activeElement,k=a&&a.dataset&&a.dataset.n,ci=a&&a.id=='ncode';page('mpl',1);mplBind();
 const f=k?mp.querySelector('[data-n="'+k+'"]'):ci?el('ncode'):null;if(f)f.focus({preventScroll:true})}
 function mplBind(){const c=el('ncode');if(c){c.oninput=()=>{c.value=c.value.toUpperCase().replace(/[^A-Z0-9]/g,'');NET.cin=c.value};c.onkeydown=e=>{e.stopPropagation();if(e.code=='Enter'||e.code=='NumpadEnter'){e.preventDefault();netJoin(c.value)}}}}
@@ -9934,6 +9935,151 @@ function mplBind(){const c=el('ncode');if(c){c.oninput=()=>{c.value=c.value.toUp
 if(n=='host')netHost();else if(n=='join')netJoin((el('ncode')||{}).value);else if(n=='leave'){netLeave();NET.err=''}
 else if(n=='go'){NET.go=1;NET.st='play';netBc({t:'go'});netRosOut();launch()}else if(n=='play')launch();
 else if(n=='copy'){const m=el('nmsg');try{navigator.clipboard.writeText(NET.code).then(()=>{if(m)m.textContent='Code kopiert: '+NET.code},()=>{if(m)m.textContent='Code: '+NET.code})}catch(_){if(m)m.textContent='Code: '+NET.code}}}}
+
+/*==== 3.48: MULTIPLAYER SPIELBAR – gemeinsame Orte, Marker, Karte, Beifahrersitz, Neuverbindung · Landerampen, Aussenposten, Kapitel 6, Schiffslack, Bugfixes ====*/
+/*-- Schiffslack: Rumpf (hp 1) und dunkle Paneele (hp 2) bekommen die gewählte Farbe --*/
+const PAINT=[['Weiss',0xf2f3f5],['Rot',0xd8453c],['Blau',0x3d7fe0],['Grün',0x4bb86a],['Gold',0xe0b040],['Orange',0xf08a2a],['Violett',0x8c5ad2],['Schwarz',0x3a3d44]];
+function x48Tag(m,k){m.userData.hp=k;return m}
+const x48Col=(i,k)=>{const c=new THREE.Color(PAINT[i%PAINT.length][1]);if(k==2)c.multiplyScalar(.42);return c};
+function shPaint(root,i){if(!root)return;root.traverse(o=>{const L=Array.isArray(o.material)?o.material:[o.material];L.forEach(m=>{if(m&&m.userData&&m.userData.hp)m.color.copy(x48Col(i|0,m.userData.hp))})})}
+function x48PaintClone(root,i){const C={};root.traverse(o=>{if(!o.material||Array.isArray(o.material))return;const m=o.material;if(m.userData&&m.userData.hp){if(!C[m.uuid]){C[m.uuid]=m.clone();C[m.uuid].color.copy(x48Col(i|0,m.userData.hp))}o.material=C[m.uuid]}})}
+save.shc=Math.abs(save.shc|0)%PAINT.length;
+{const o=mkShip;mkShip=function(){o();try{shPaint(vis,save.shc)}catch(e){console.warn(e)}}}
+{const o=init3D;init3D=function(){o();try{if(MB)shPaint(MB.g,save.shc)}catch(e){}}}
+
+/*-- Neue Aussenposten (Bodenhäfen mit je 4 Rampen) – hinten an STN angehängt, damit feste Indizes gleich bleiben --*/
+STN.push({id:'europa',n:'Eisstation Europa',f:'union',at:17,dir:[.32,.78,.54],ty:'gnd',gnd:1,r:90,prod:['Wassereis','Salze'],need:['Nahrung','Elektronik','Ersatzteile','Medizin'],svc:['rep','fuel'],d:'Forschungs- und Bohrstation der Union auf dem Eispanzer von Europa. Unter 20 km Eis liegt ein ganzer Ozean.'},
+{id:'ganymed',n:'Aussenposten Ganymed',f:'frei',at:18,dir:[-.4,.7,.6],ty:'gnd',gnd:1,r:90,prod:['Eisenerz','Wassereis'],need:['Medizin','Nahrung','Methan','Elektronik'],svc:['rep','fuel'],d:'Ein Schürfer-Aussenposten der Freihändler. Rau, laut und ehrlich – meistens.'},
+{id:'huygens',n:'Huygens-Basis',f:'helion',at:20,dir:[.5,.6,-.62],ty:'gnd',gnd:1,r:90,prod:['Methan','Tholine'],need:['Elektronik','Ersatzteile','Medizin','Wassereis'],svc:['rep','fuel'],d:'Helion-Basis in den Methandünen von Titan, benannt nach der ersten Sonde, die hier landete.'});
+
+/*-- Luna City: drei weitere Landefelder ausserhalb der Stadt (zusätzlich zu Landefeld 1 in der Mitte) --*/
+const LCX=[[205,30],[205,150],[205,270]].map(([r,a],i)=>({x:Math.cos(a*Math.PI/180)*r,z:Math.sin(a*Math.PI/180)*r,n:String(i+2)}));
+function x48CityPads(s,g,X){const ft=typeof SHX!='undefined'&&isFinite(SHX.foot)&&isFinite(SHX.S)?-SHX.foot*SHX.S:2.6;
+LCX.forEach(q=>{const N=new V3(),P=mcfP(q.x,LCF.h0+ft-3.2,q.z,new V3(),N);const pg=X.pad(g,P.x,P.y,P.z,18,q.n);pg.quaternion.setFromUnitVectors(Y3,N);const pt=s.ports[s.ports.length-1];pt.city=1;pt.lx=q.x;pt.lz=q.z;
+const L=new THREE.Mesh(new THREE.CylinderGeometry(3,4,40,8),new THREE.MeshStandardMaterial({color:0x3a3f48,metalness:.6,roughness:.55}));L.position.set(0,-20,0);pg.add(L)})}
+/* Am Boden: die drei Felder als einfache Plattformen (ein Mesh pro Feld, keine Lichter) */
+{const o=mcBuild;mcBuild=function(){o();try{const R=GR,M=new THREE.MeshStandardMaterial({color:0x44464b,metalness:.3,roughness:.7}),Y=new THREE.MeshBasicMaterial({color:0xffcc33});
+LCX.forEach(q=>{const y=gY(q.x,q.z),g=new THREE.Group();g.position.set(q.x,y,q.z);const d=new THREE.Mesh(new THREE.CylinderGeometry(18,19,1.2,32),M);d.position.y=.3;d.receiveShadow=true;g.add(d);
+const r=new THREE.Mesh(new THREE.TorusGeometry(16.5,.35,4,48),Y);r.rotation.x=Math.PI/2;r.position.y=.95;g.add(r);const b=new THREE.Mesh(new THREE.BoxGeometry(2,.05,12),Y);b.position.y=.95;g.add(b);const c=b.clone();c.rotation.y=Math.PI/2;g.add(c);R.g.add(g)})}catch(e){console.warn(e)}}}
+
+/*-- Landen in der Nähe einer Stadt = in der Stadt sein. Liefert die Stadt-Station, wenn das Schiff höchstens 260 m vom Stadtzentrum steht --*/
+function x48City(fr){if(!fr||G.st!='landed'||!G.land||!G.land.p||!G.land.d0)return null;const p=G.land.p,s=STN.find(q=>q.city&&!q.dead&&q.body===p);if(!s)return null;
+const d=G.land.d0.clone().normalize(),c=new V3(...s.dir).normalize(),a=Math.acos(clamp(d.dot(c),-1,1));return a*p.R<260?s:null}
+/* Wo das eigene Schiff am Boden steht: Landefeld in Luna City, echter Landepunkt neben der Stadt, oder Todesort */
+function x48Gsp(fr){if(!fr)return null;const R=GR;
+if(R.mc&&G.st=='docked'&&G.dport&&G.dport.lx!=null)return{x:G.dport.lx,z:G.dport.lz};
+if(R.mc&&G.st=='landed'&&G.land&&G.land.d0&&MNL.on){const v=G.land.d0.clone().normalize(),c=v.dot(MNL.up);if(c>.3){const t=MNL.Rg/c;let x=t*v.dot(MNL.ta),z=t*v.dot(MNL.tb);const r=Math.hypot(x,z);
+/* nicht mitten in die Häuser: in der Stadtfläche an den Rand schieben */if(r<MCR+25&&r>40){x*=(MCR+25)/r;z*=(MCR+25)/r}x=clamp(x,-700,700);z=clamp(z,-700,700);return{x,z}}}
+return G.land&&G.land._gsp||null}
+{const o=enterGround;enterGround=function(fr){o(fr);try{if(GR.mc){mEvt('mcity');if(G.st=='landed')toast('Willkommen in Luna City – du bist neben der Stadt gelandet')}}catch(e){console.warn(e)}}}
+
+/*-- Erster Start: man bleibt im Schiff. Statt Startsequenz von aussen steht das Schiff startklar auf der Erde, man sitzt im Cockpit und hebt selbst ab [L] --*/
+function x48Start(){if(!(G.gm&&!GR.free&&!save.crash&&save.sk))return;if(GR.ph!='walk')return;
+save.crash=1;save.sk=1;G.gi=0;panel(null);gOff();try{x48LandAt(G.pl[3],null)}catch(e){console.warn(e);G.st='fly';parkOrbit(G.pl[3],4.5)}
+mEvt('repair');save.coins+=50;store();FC.bl=0;FC.init=0;setV(1);trans(.8);G.fov=75;setTimeout(()=>{if(G.on){toast('Systeme bereit! +50 Münzen – drücke L zum Abheben');G.tt=6}},900)}
+/* Schiff gelandet auf Planet p hinstellen (an Position P aus dem All, sonst an fester Stelle) – wie beim Aufwachen am Todesort */
+function x48LandAt(p,P,off){let dir=P?P.clone().sub(p.pos).normalize():new V3(.35,.78,.52).normalize();const f=new V3(1,0,0);f.addScaledVector(dir,-f.dot(dir));if(f.lengthSq()<1e-6)f.crossVectors(PT2.set(0,0,1),dir);f.normalize();
+if(off){dir.addScaledVector(f,off/p.R).normalize();f.addScaledVector(dir,-f.dot(dir)).normalize()}
+rmPatch();bPatch(p,dir);W3.copy(p.pos).addScaledVector(dir,p.R);const h=gH(p,W3)+3.4;ship.position.copy(p.pos).addScaledVector(dir,p.R+h);orient(f,dir);ship.quaternion.copy(Q);
+G.land={d0:dir.clone(),f:f.clone(),th:0,aE:h,a0:h,p,t:0,last:ship.position.clone(),al:h,ph:.4,_gsp:null};G.st='landed';G.near=p;PH.v.set(0,0,0);PH.w.set(0,0,0);FA.ok=0;G.thr=0}
+
+/*-- Kapitel 6: Neue Grenzen (Koop: erledigt einer im Raum die Mission, gilt sie für alle, die gerade dieselbe Mission haben) --*/
+CHR.juna=['Juna Brandt · Koordinatorin der Aussenposten','#7fe8a8','J'];
+const CH6='Kapitel 6 · Neue Grenzen';
+MIS.push(
+{ch:CH6,t:'Neue Grenzen',coop:1,d:'Docke an der Eisstation Europa im Jupitersystem an (Karte [M], Ziel gesetzt).',ev:'dock',at:'europa',r:220,tg:'europa',w:'Nach LYRA blickt die Menschheit wieder nach draussen.',
+st:()=>dlg([['voss','Pilot, das Sonnensystem ist ruhiger geworden – aber nicht leerer. Seit dem Signal entstehen überall neue Aussenposten.'],['voss','Die Union hat eine Koordinatorin ernannt: Juna Brandt. Sie sitzt auf Europa und braucht erfahrene Piloten. Am liebsten mehrere.'],['kai','Ziel gesetzt: Eisstation Europa. Tipp: Im Multiplayer zählt diese Mission für alle in deinem Raum.']]),
+end:()=>dlg([['juna','Endlich jemand, der nicht nur Funksprüche schickt! Willkommen auf Europa.'],['juna','Wir bohren nach dem Ozean unter dem Eis. Die Bohrköpfe fressen Material schneller, als wir es herbringen können.']])},
+{ch:CH6,t:'Unter dem Eis',coop:1,d:'Lande auf Europa und baue 8 Rohstoffe ab.',ev:'mine',n:8,r:180,tg:'p:Europa',w:'Juna braucht Proben aus dem Eispanzer.',
+end:()=>dlg([['juna','Salze, Wassereis – und Spuren von etwas Organischem. LYRA hat nicht gelogen: Hier unten wartet Leben.'],['juna','Aber der Aussenposten auf Ganymed meldet sich nicht mehr. Kannst du nachsehen?']])},
+{ch:CH6,t:'Funkstille auf Ganymed',coop:1,d:'Docke am Aussenposten Ganymed an und finde heraus, was los ist.',ev:'dock',at:'ganymed',r:240,tg:'ganymed',w:'Seit zwei Tagen kein Lebenszeichen.',
+end:()=>dlg([['rasko','Na sieh mal an, der berühmte Pilot! Keine Panik – nur ein Sonnensturm hat unsere Antenne gegrillt.'],['rasko','Aber jetzt wo du da bist: Die Huygens-Basis auf Titan zahlt gut für Wassereis. Und Juna will, dass die Aussenposten zusammenhalten.']])},
+{ch:CH6,t:'Fracht für Huygens',coop:1,d:'Bringe 3 Wassereis zur Huygens-Basis auf Titan (Wassereis gibt es auf Europa und Ganymed).',ev:'deliver',at:'huygens',g:'Wassereis',n:3,r:280,dia:1,tg:'huygens',w:'Die Basis in den Methandünen braucht Wasser.',
+end:()=>dlg([['okafor','Huygens hier – und ja, ich bin es, Mira Okafor. Nach Kronos wollte ich näher an die Tholine.'],['okafor','Mit deinem Eis läuft die Wasseraufbereitung wieder. Die Aussenposten sind jetzt verbunden: Europa, Ganymed, Titan.']])},
+{ch:CH6,t:'Gemeinsam stark',coop:1,d:'Fliege 60 Sekunden lang zusammen mit einem Mitspieler (höchstens 3 km Abstand). Nur im Multiplayer – allein wird diese Mission übersprungen.',ev:'team',n:60,set:1,r:200,dia:1,skip:()=>!NET.on,w:'Im All ist niemand gern allein.'},
+{ch:CH6,t:'Treffpunkt Luna City',coop:1,d:'Geh in Luna City von Bord – dock an einem Landefeld oder lande einfach neben der Stadt.',ev:'mcity',r:200,dia:2,tg:'selene',w:'Juna lädt alle Piloten zum Treffen ein.',
+end:()=>dlg([['juna','Da seid ihr! Ab heute gibt es in Luna City vier Landefelder – damit ganze Staffeln gleichzeitig landen können.'],['voss','Gut gemacht, Pilot. Die Aussenposten stehen, die Routen sind sicher. Was jetzt kommt, schreibt ihr selbst.']])});
+
+/*-- MULTIPLAYER: Ort, Senden, Empfangen --*/
+function netLocTxt(id){const r=NET.rem[id],q=NET.ros[id];if(!r||!r.l)return 'im Menü';const l=r.l;if(r.m=='p'){const p=NET.ros[r.pas];return 'Beifahrer'+(p?' bei '+p.n:'')}
+if(l.startsWith('sp:'))return r.st=='docked'?'angedockt':r.st=='landed'?'gelandet':'im All';if(l=='crash')return 'an der Notlandestelle';if(l=='moon')return 'zu Fuss auf dem Mond';if(l.startsWith('mc:'))return 'in Luna City';if(l.startsWith('so:'))return 'in einer Raumstation';if(l.startsWith('g:'))return 'zu Fuss auf '+l.slice(2);return ''}
+{const o=netRxS;netRxS=function(d){if(d&&d.l=='moon'&&netNum(d.md)&&d.md.length==3&&netNum(d.p)&&d.p.length==3){if(!(G.gm&&MNL.on&&netLoc()=='moon'))return;const v=new V3().fromArray(d.md).normalize(),c=v.dot(MNL.up);if(c<.2)return;const t=MNL.Rg/c;d.p=[t*v.dot(MNL.ta),d.p[1],t*v.dot(MNL.tb)]}
+o(d);const r=NET.rem[d.id];if(!r)return;r.m=d.m=='p'?'p':d.m=='f'?'f':'s';r.pas=typeof d.pas=='string'?d.pas.slice(0,64):'';
+if(typeof d.l=='string'&&d.l.startsWith('sp:')&&r.p){r.sp=(r.sp||new V3()).copy(r.p);if(typeof d.st=='string')r.st=d.st.slice(0,8);r.pi=typeof d.pi=='number'?d.pi|0:-1;r.cu=typeof d.cu=='string'?d.cu.slice(0,24):''}}}
+/* Sonderbotschaften: md = Koop-Mission erledigt, pr/pa/px = Beifahrer anfragen/erlauben/ausgestiegen */
+const NETX={md:1,pr:1,pa:1,px:1};
+function netX(d){if(!d||!d.id||d.id==NET.me||!NET.ros[d.id])return;const n=NET.ros[d.id].n;
+if(d.t=='md'){const i=d.i|0,m=MIS[i];if(m&&m.coop&&save.mi==i&&G.on){NET.cd=1;try{toast('Gemeinsam erledigt mit '+n);mDone()}finally{NET.cd=0}}return}
+if(d.to!=NET.me)return;
+if(d.t=='pr'){NET.req={id:d.id,t:performance.now()};toast(n+' möchte bei dir mitfliegen – ['+kl(save.kb.KeyU||'KeyU')+'] erlauben');G.tt=8;sfx('ui');netSys(n+' möchte mitfliegen ([U] erlauben)')}
+else if(d.t=='pa'){if(G.on&&!G.gm&&!G.gi&&G.st=='fly'&&!NET.pas){NET.pas=d.id;NET.pasA=0;G.thr=0;toast('Du fliegst bei '+n+' mit – ['+kl(save.kb.KeyU||'KeyU')+'] aussteigen');G.tt=5;sfx('door');netSys('Beifahrer bei '+n)}}
+else if(d.t=='px'){toast(n+' ist ausgestiegen');netSys(n+' ist ausgestiegen')}}
+{const o=netRxH;netRxH=function(d,c){if(d&&typeof d=='object'&&NETX[d.t]&&NET.host&&NET.ros[c.peer]){const e={t:d.t,id:c.peer,to:typeof d.to=='string'?d.to.slice(0,64):'',i:d.i|0};netBc(e,c.peer);netX(e);return}o(d,c)}}
+{const o=netRxC;netRxC=function(d){if(d&&typeof d=='object'&&NETX[d.t])return netX(d);if(d&&d.t=='ros')NET.rt=0;o(d)}}
+{const o=mDone;mDone=function(){const i=save.mi,m=MIS[i];o();if(m&&m.coop&&NET.on&&!NET.cd)netTx({t:'md',i})}}
+
+/*-- Beifahrer: das eigene Schiff wird unsichtbar und fliegt exakt im Schiff des Piloten mit (statt eigener Physik) --*/
+function netPasStep(dt){const id=NET.pas,r=NET.rem[id];if(!r||!NET.ros[id]){netPasEnd('');return 1}
+const inSp=r.l&&r.l.startsWith('sp:');if(!inSp||r.st=='landed'||r.st=='docked'){netPasEnd(r.st||'');return 1}
+if(r.cp){ship.position.copy(r.cp).add(NETV.set(.9,0,0).applyQuaternion(r.cq));ship.quaternion.copy(r.cq);PH.v.copy(r.v)}PH.w.set(0,0,0);G.thr=0;FA.ok=0;
+let near=null,na=1e12;G.pl.forEach(p=>{const a=ship.position.distanceTo(p.pos)-p.R;if(a<na){na=a;near=p}});G.near=near;G.alt=na;if(vis)vis.visible=false;return 1}
+function netPasEnd(st){const id=NET.pas,r=NET.rem[id];NET.pas='';if(vis)vis.visible=true;if(!G.on)return;
+try{if(r&&st=='landed'&&r.pi>=0&&G.pl[r.pi]&&r.sp){x48LandAt(G.pl[r.pi],r.sp,28);toast('Gelandet neben '+(NET.ros[id]?NET.ros[id].n:'dem Piloten')+' – über die Rampe aussteigen');G.tt=5}
+else if(r&&st=='docked'){const s=STN.find(q=>q.id==r.cu);if(s&&s.city&&r.sp){x48LandAt(s.body,r.sp,40);toast('Gelandet neben '+s.n+' – über die Rampe in die Stadt')}else if(s){ship.position.copy(s.app);PH.v.set(0,0,0);G.st='fly';toast('Ausgestiegen bei '+s.n+' – zum Andocken selbst anfliegen [L]')}G.tt=5}
+else{ship.position.add(NETV.set(-30,0,0).applyQuaternion(ship.quaternion));G.st='fly';toast('Ausgestiegen – du fliegst wieder selbst');G.tt=4}}catch(e){console.warn(e);G.st='fly'}
+if(id&&NET.on)netTx({t:'px',to:id});netSys('Ausgestiegen')}
+{const o=step;step=function(dt){if(NET.pas&&netPasStep(dt))return;o(dt)}}
+{const o=netReset;netReset=function(){if(NET.pas)try{netPasEnd('')}catch(e){}NET.req=null;o()}}
+addEventListener('keydown',e=>{if(e.code!='KeyU'||e.repeat||!G.on||!NET.on||G.paused||NET.cho)return;const t=e.target||{};if(/INPUT|TEXTAREA|SELECT/.test(t.tagName))return;
+if(NET.pas){netPasEnd('');return}
+if(NET.req&&performance.now()-NET.req.t<20000&&NET.ros[NET.req.id]){const id=NET.req.id;NET.req=null;netTx({t:'pa',to:id});toast(NET.ros[id].n+' fliegt jetzt bei dir mit');G.tt=4;return}
+const c=x48PasCand();if(c){netTx({t:'pr',to:c});toast('Anfrage an '+NET.ros[c].n+' gesendet …');G.tt=4}});
+ACT.push(['Beifahrer anfragen / erlauben / aussteigen (Multiplayer)','KeyU']);
+/* Kandidat zum Mitfliegen: Mitspieler im All, höchstens 400 m entfernt, selbst Pilot */
+function x48PasCand(){if(NET.pas||G.gm||G.gi||G.st!='fly'||!ship)return null;const me=netLoc();let b=null,bd=400;for(const id in NET.rem){const r=NET.rem[id];if(!NET.ros[id]||r.l!=me||r.m!='s'||!r.cp)continue;const d=r.cp.distanceTo(ship.position);if(d<bd){bd=d;b=id}}return b}
+
+/*-- Neu verbinden, wenn die Verbindung zum Host abreisst (bis zu 3 Versuche) --*/
+function netRetry(code){NET.rt=(NET.rt||0)+1;if(NET.rt>3){NET.rt=0;return netEnd('Verbindung zum Host verloren – Multiplayer beendet.')}netSys('Verbindung unterbrochen – verbinde neu ('+NET.rt+'/3) …');const g=NET.go;setTimeout(()=>{netJoin(code);NET.go=g},1500)}
+
+/*-- HUD: Marker für Mitspieler im All (Name + Entfernung, am Rand als Pfeil), Spielerliste, Hinweis zum Mitfliegen --*/
+{const s=document.createElement('style');s.textContent=`#nmk{position:absolute;inset:0;pointer-events:none;z-index:7;overflow:hidden}
+#nmk .m{position:absolute;transform:translate(-50%,-50%);font:700 11px system-ui;color:#8ef0ff;text-shadow:0 0 4px #000;white-space:nowrap;text-align:center}
+#nmk .m i{display:block;width:12px;height:12px;margin:0 auto 3px;border:2px solid #8ef0ff;transform:rotate(45deg);box-shadow:0 0 8px rgba(80,220,255,.6)}
+#nmk .m.e i{border:none;width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-bottom:12px solid #8ef0ff;transform:rotate(var(--a))}
+#nmk .h{position:absolute;left:50%;bottom:calc(190px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);font:700 13px system-ui;color:#fff;background:rgba(4,12,26,.7);border:1px solid rgba(120,200,255,.4);border-radius:10px;padding:6px 12px;display:none}
+#nchat .np{font:600 11px system-ui;color:#cfe6ff;background:rgba(4,12,26,.5);border-radius:8px;padding:4px 9px;margin-bottom:4px;width:fit-content;line-height:1.5}
+#nchat .np b{color:#ffd27a;font-weight:700}`;document.head.appendChild(s)}
+const NMK=document.createElement('div');NMK.id='nmk';wrap.appendChild(NMK);const NMH=document.createElement('div');NMH.className='h';NMK.appendChild(NMH);
+const NPL=document.createElement('div');NPL.className='np';NCH.insertBefore(NPL,NCH.querySelector('.nls'));
+const NMS={},NMV=new V3();
+function x48Marks(){const on=NET.on&&G.on&&!G.paused&&!G.gm&&!G.gi&&!!ship;const me=on?netLoc():'',W=wrap.clientWidth,H=wrap.clientHeight;if(on){C.updateMatrixWorld();C.matrixWorldInverse.copy(C.matrixWorld).invert()}
+const seen={};for(const id in NET.rem){const r=NET.rem[id],q=NET.ros[id];if(!on||!q||!r.cp||r.l!=me||r.m=='p'||id==NET.pas)continue;seen[id]=1;let e=NMS[id];if(!e){e=NMS[id]=document.createElement('div');e.className='m';e.innerHTML='<i></i><span></span>';NMK.appendChild(e)}
+NMV.copy(r.cp).applyMatrix4(C.matrixWorldInverse);const beh=NMV.z>0;NMV.applyMatrix4(C.projectionMatrix);let x=NMV.x,y=NMV.y;if(beh){x=-x;y=-y}const edge=beh||Math.abs(x)>.95||Math.abs(y)>.9;
+if(edge){const m=Math.max(Math.abs(x)/.92,Math.abs(y)/.86)||1;x/=m;y/=m}e.classList.toggle('e',edge);if(edge)e.style.setProperty('--a',(Math.atan2(x,y)).toFixed(2)+'rad');
+e.style.left=((x*.5+.5)*W).toFixed(0)+'px';e.style.top=((-y*.5+.5)*H).toFixed(0)+'px';e.lastChild.textContent=q.n+' · '+fmtD(r.cp.distanceTo(ship.position));e.style.display='block'}
+for(const id in NMS)if(!seen[id]){if(!NET.rem[id]||!NET.ros[id]){NMS[id].remove();delete NMS[id]}else NMS[id].style.display='none'}
+let h='';if(on){if(NET.pas)h='Beifahrer bei '+((NET.ros[NET.pas]||{}).n||'?')+' · ['+kl(save.kb.KeyU||'KeyU')+'] aussteigen';else if(NET.req&&performance.now()-NET.req.t<20000&&NET.ros[NET.req.id])h=NET.ros[NET.req.id].n+' möchte mitfliegen · ['+kl(save.kb.KeyU||'KeyU')+'] erlauben';else{const c=x48PasCand();if(c)h='['+kl(save.kb.KeyU||'KeyU')+'] Bei '+NET.ros[c].n+' mitfliegen'}}
+NMH.textContent=h;NMH.style.display=h?'block':'none'}
+function x48List(){if(!NET.on){NPL.style.display='none';return}const L=Object.keys(NET.ros).filter(id=>id!=NET.me);NPL.style.display=L.length?'block':'none';NPL.innerHTML=L.map(id=>'<b>'+mEsc(NET.ros[id].n)+'</b> · '+mEsc(netLocTxt(id))).join('<br>')}
+setInterval(()=>{try{x48List()}catch(e){}},700);
+/* Koop-Zähler: gemeinsam fliegen */
+function x48Team(dt){if(!NET.on||G.gm||G.gi||!ship)return;const m=MIS[save.mi];if(!m||m.ev!='team')return;const me=netLoc();let ok=0;for(const id in NET.rem){const r=NET.rem[id];if(NET.ros[id]&&r.l==me&&r.cp&&r.cp.distanceTo(ship.position)<3000)ok=1}if(!ok)return;NET.tt=(NET.tt||0)+dt;if(NET.tt-(NET.tl||0)>=1){NET.tl=Math.floor(NET.tt);mEvt('team',NET.tl)}}
+{const o=x43Late;x43Late=function(dt){o(dt);try{if(NET.pas&&vis)vis.visible=false;x48Marks();x48Team(dt)}catch(e){console.warn('MP',e)}}}
+/* Sternenkarte: Mitspieler als grüne Raute mit Namen (Position im All bzw. letzte bekannte Position im All) */
+const NMQ={};function netMap(x,lab){if(!NET.on)return;for(const id in NET.rem){const r=NET.rem[id],q=NET.ros[id];if(!q)continue;const P=r.l&&r.l.startsWith('sp:')&&r.cp?r.cp:r.sp;if(!P||!mpPr(P,NMQ)||!NMQ.on)continue;
+x.save();x.translate(NMQ.x,NMQ.y);x.rotate(Math.PI/4);x.fillStyle='#7fe8a8';x.strokeStyle='#0a2a1a';x.lineWidth=1.5;x.fillRect(-5,-5,10,10);x.strokeRect(-5,-5,10,10);x.restore();lab(q.n,NMQ.x,NMQ.y,95,'#7fe8a8',1,1,-16)}}
+
+/*-- [Z]: Navigationsziel auf den nächsten Mitspieler setzen (mehrmals drücken = nächster); das Ziel wandert mit --*/
+function x48Tgt(){const L=Object.keys(NET.ros).filter(id=>id!=NET.me&&NET.rem[id]&&(NET.rem[id].sp||NET.rem[id].cp));if(!L.length){toast('Kein Mitspieler mit bekannter Position im All');return}
+const cur=G.tgt&&G.tgt.mp,i=(L.indexOf(cur)+1)%L.length,id=L[i],r=NET.rem[id];NET.tgv=NET.tgv||new V3();G.tgt={n:NET.ros[id].n,mp:id,npc:{alive:1,pos:NET.tgv}};x48TgtUpd();toast('Ziel: '+NET.ros[id].n+' (Karte und Markierung zeigen den Weg)');G.tt=4}
+function x48TgtUpd(){const t=G.tgt;if(!t||!t.mp)return;const r=NET.rem[t.mp];if(!r||!NET.ros[t.mp]){G.tgt=null;return}const P=r.l&&r.l.startsWith('sp:')&&r.cp?r.cp:r.sp;if(P)NET.tgv.copy(P)}
+addEventListener('keydown',e=>{if(e.code!='KeyZ'||e.repeat||!G.on||!NET.on||G.paused||NET.cho)return;const t=e.target||{};if(/INPUT|TEXTAREA|SELECT/.test(t.tagName))return;x48Tgt()});
+ACT.push(['Ziel: nächster Mitspieler (Multiplayer)','KeyZ']);
+setInterval(()=>{try{x48TgtUpd()}catch(e){}},200);
+/*-- Menü RAUMSCHIFF: Lackierung wählen (Vorschau am Menü-Schiff) --*/
+{const oP=page;page=function(p,keep){oP(p,keep);if(p=='ship'&&mpage=='ship')mp.insertAdjacentHTML('beforeend','<h3>LACKIERUNG</h3><p>Aussenfarbe deines Schiffs. Sie gilt im Spiel, und im Multiplayer sehen sie auch die anderen.</p><div class="rw">'+PAINT.map(([n,c],i)=>'<button class="mb'+(save.shc==i?' on':'')+'" style="font-size:14px" data-shc="'+i+'"><i style="display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:7px;vertical-align:-1px;border:1px solid #fff6;background:#'+c.toString(16).padStart(6,'0')+'"></i>'+n+'</button>').join('')+'</div>')}}
+{const o=mp.onclick;mp.onclick=e=>{const b=e.target.closest('button[data-shc]');if(!b)return o(e);uiS(1);save.shc=(+b.dataset.shc||0)%PAINT.length;store();try{if(MB)shPaint(MB.g,save.shc);if(vis)shPaint(vis,save.shc)}catch(_){}
+if(NET.on&&NET.host&&NET.ros[NET.me]){NET.ros[NET.me].ch.sc=save.shc;netRosOut()}page('ship',1)}}
 
 hudTrack(hud);hudTrack(el('vs2'));
 showM();mAuto();
