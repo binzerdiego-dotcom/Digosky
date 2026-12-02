@@ -5,10 +5,11 @@ import {
   ACTIONS, bindingOf, keyName, padName, rebind, resetBindings, captureNext, cancelCapture, capturing,
   inputSettings, setInputSetting, setInputBlocked,
 } from '../core/input.js';
+import { openScreen, closeScreen, setEscBlock } from './screens.js';
+import { confirmTwice, fillRange } from './widgets.js';
 
 const $ = (id) => document.getElementById(id);
 const screen = $('controls'), list = $('bind-list'), msg = $('bind-msg');
-let onClose = null, hiddenBehind = [];
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 function kbText(a) {
@@ -30,6 +31,7 @@ function render() {
   $('opt-padsens').value = c.padSens; $('out-padsens').textContent = (+c.padSens).toFixed(2);
   $('opt-invert').checked = c.invertY;
   $('opt-rumble').checked = c.rumble;
+  fillRange($('opt-sens')); fillRange($('opt-padsens'));
 }
 
 function startCapture(btn) {
@@ -54,44 +56,24 @@ function startCapture(btn) {
   });
 }
 
-export function openControls(close) {
-  onClose = close;
-  // Menü bzw. Pause dahinter ausblenden, damit nur ein Fenster sichtbar ist
-  hiddenBehind = [...document.querySelectorAll('.screen:not([hidden])')].filter((s) => s !== screen);
-  hiddenBehind.forEach((s) => (s.hidden = true));
+export function openControls() {
   setInputBlocked(true);
   msg.textContent = '';
   render();
-  screen.hidden = false;
-  $('btn-controls-done').focus({ preventScroll: true });
+  openScreen(screen, { focus: $('btn-controls-done'), onClose() { cancelCapture(); setInputBlocked(false); } });
 }
-
-export function closeControls() {
-  if (screen.hidden) return;
-  cancelCapture();
-  screen.hidden = true;
-  hiddenBehind.forEach((s) => (s.hidden = false));
-  hiddenBehind = [];
-  setInputBlocked(false);
-  onClose?.();
-}
+export const closeControls = () => closeScreen(screen);
 export const controlsOpen = () => !screen.hidden;
 
 export function initControls() {
   list.addEventListener('click', (e) => { const b = e.target.closest('.key-btn'); if (b) startCapture(b); });
   $('btn-controls-done').onclick = closeControls;
-  $('btn-bind-reset').onclick = () => {
-    if (!confirm('Alle Tasten, Knöpfe und Empfindlichkeiten auf die Standardwerte zurücksetzen?')) return;
+  setEscBlock(capturing);            // während des Umbelegens bricht Esc nur das Umbelegen ab
+  $('btn-bind-reset').onclick = (e) => confirmTwice(e.currentTarget, 'Wirklich alles zurücksetzen?', () => {
     resetBindings(); render(); msg.textContent = 'Standardbelegung wiederhergestellt.';
-  };
+  });
   $('opt-sens').oninput = (e) => { setInputSetting('sens', +e.target.value); $('out-sens').textContent = (+e.target.value).toFixed(2); };
   $('opt-padsens').oninput = (e) => { setInputSetting('padSens', +e.target.value); $('out-padsens').textContent = (+e.target.value).toFixed(2); };
   $('opt-invert').onchange = (e) => setInputSetting('invertY', e.target.checked);
   $('opt-rumble').onchange = (e) => setInputSetting('rumble', e.target.checked);
-  // Esc schliesst das Fenster (während des Umbelegens bricht Esc nur das Umbelegen ab, das macht input.js)
-  document.addEventListener('keydown', (e) => {
-    if (screen.hidden || capturing() || e.code !== 'Escape') return;
-    e.preventDefault(); e.stopPropagation();
-    closeControls();
-  });
 }

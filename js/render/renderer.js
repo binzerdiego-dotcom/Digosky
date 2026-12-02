@@ -143,8 +143,21 @@ function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
-  camera.updateProjectionMatrix();
+  applyView();
   buildComposer();
+}
+
+/* Sichtfeld (Grad, senkrecht) aus den Einstellungen */
+export function setFov(deg) { camera.fov = deg; applyView(); }
+
+/* Bildausschnitt seitlich verschieben (Anteil der Breite): im Hauptmenü steht die Szene rechts neben den Knöpfen */
+let viewShift = 0;
+export function setViewShift(f) { if (f !== viewShift) { viewShift = f; applyView(); } }
+function applyView() {
+  const w = innerWidth, h = innerHeight;
+  if (viewShift) camera.setViewOffset(w, h, -w * viewShift, 0, w, h);
+  else camera.clearViewOffset();
+  camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
 setQuality('hoch');

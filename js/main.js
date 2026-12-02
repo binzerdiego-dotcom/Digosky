@@ -9,7 +9,7 @@ import { origin, updateOrigin, setOrigin, toLocal } from './core/origin.js';
 import * as input from './core/input.js';
 import { initInput, pollInput, hit, label, endFrame, lockPointer, unlockPointer, locked, device, findConflicts, padDebug } from './core/input.js';
 import * as save from './core/save.js';
-import { renderer, scene, camera, canvas, followCamera, render, setQuality, setCloudTime, QUALITY, QUALITY_ORDER } from './render/renderer.js';
+import { renderer, scene, camera, canvas, followCamera, render, setQuality, setCloudTime, setViewShift, QUALITY } from './render/renderer.js';
 import { createTerrain } from './world/terrain.js';
 import { createVegetation, vegetationTime } from './world/vegetation.js';
 import { createGrass, grassTime } from './world/grass.js';
@@ -17,9 +17,11 @@ import { createRuins } from './world/ruins.js';
 import { createOutpost, outpostSite } from './world/outpost.js';
 import { createFoot } from './player/foot.js';
 import { createShip } from './player/ship.js';
-import { initMenu, showMenu, showPause } from './ui/menu.js';
+import { initMenu, showMenu, showPause, menuTick } from './ui/menu.js';
 import * as hud from './ui/hud.js';
-import { initControls, openControls, controlsOpen } from './ui/controls.js';
+import { initControls } from './ui/controls.js';
+import { initSettings, openSettings } from './ui/settings.js';
+import { subOpen } from './ui/screens.js';
 import { padNav } from './ui/padnav.js';
 
 console.info('DigoSky Beta ' + VERSION + ' · three.js r' + THREE.REVISION);
@@ -52,7 +54,6 @@ function applyGfx(name) {
   save.settings().gfx = name; save.saveSettings();
   setQuality(name);
   grass?.setQuality(QUALITY[name].grass);
-  const b = document.getElementById('btn-gfx'); if (b) b.textContent = 'Grafik: ' + QUALITY[name].label;
 }
 setQuality(gfxName());
 useTerrain(hashSeed('DigoSky Menü'));
@@ -65,27 +66,48 @@ foot.show(false); ship.model.visible = false;
 const findSpawn = () => outpostSite(terrainRef.current).spawn;
 
 /* ---------- Zustände ---------- */
-const menuCam = { focus: { x: 0, y: 0, z: 0 }, a: 0 };
-const focusLocal = new THREE.Vector3();
+/* Hauptmenü-Szene: Kamera schwebt langsam vor einem Blickpunkt hin und her (kein voller Kreis, damit
+   der Bildaufbau stimmt). Ohne gespielte Welt zeigt sie den Aussenposten mit geparktem Schiff. */
+const menuCam = { focus: { x: 0, y: 0, z: 0 }, base: 0, r: 26, h: 7, t: 0 };
+const focusLocal = new THREE.Vector3(), camW = { x: 0, y: 0, z: 0 }, grassAt = { x: 0, y: 0, z: 0 };
+
+function menuSceneAtOutpost() {
+  const o = outpostSite(terrainRef.current), sp = o.spawn;
+  ship.placeAt(sp.x, sp.z + 16, Math.PI);
+  // Blickpunkt zwischen Posten und Schiff, Kamera von der Seite des Startpunkts
+  menuCam.focus = { x: (o.x + sp.x) / 2 + 1, y: 0, z: (o.z + sp.z + 16) / 2 };
+  menuCam.base = Math.atan2(sp.z - 10 - menuCam.focus.z, sp.x - 8 - menuCam.focus.x);
+  menuCam.r = 21; menuCam.h = 4.5;
+}
 
 defineState('menu', {
   enter() {
-    foot.show(false); ship.model.visible = game.prev != null && game.prev !== 'menu';
+    foot.show(false); ship.model.visible = true;
     hud.showHud(false); showPause(false); showMenu(true); unlockPointer();
   },
-  exit() { showMenu(false); },
+  exit() { showMenu(false); setViewShift(0); },
   frame(dt) {
-    menuCam.a += dt * 0.035;
+    menuCam.t += dt;
+    // Szene rechts neben die Knopfspalte schieben (je schmaler das Fenster, desto mehr)
+    const side = document.querySelector('.menu-side').getBoundingClientRect().right;
+    if (side > 0) setViewShift(innerWidth > 700 ? Math.min(0.3, side / innerWidth * 0.5) : 0);   // bleibt, solange ein Unterfenster offen ist
     const f = menuCam.focus, t = terrainRef.current;
     updateOrigin(f);
-    const r = 150, cx = f.x + Math.cos(menuCam.a) * r, cz = f.z + Math.sin(menuCam.a) * r;
-    camera.position.set(cx - origin.x, Math.max(t.heightAt(cx, cz), t.heightAt(f.x, f.z)) + 38 - origin.y, cz - origin.z);
-    toLocal({ x: f.x, y: t.heightAt(f.x, f.z) + 12, z: f.z }, focusLocal);
+    const a = menuCam.base + Math.sin(menuCam.t * 0.045) * 0.55;
+    camW.x = f.x + Math.cos(a) * menuCam.r; camW.z = f.z + Math.sin(a) * menuCam.r;
+    const gy = t.heightAt(f.x, f.z);
+    camW.y = Math.max(t.heightAt(camW.x, camW.z) + 2.5, gy + menuCam.h + Math.sin(menuCam.t * 0.07) * 0.8);
+    camera.position.set(camW.x - origin.x, camW.y - origin.y, camW.z - origin.z);
+    toLocal({ x: f.x, y: gy + 2.2, z: f.z }, focusLocal);
     camera.up.set(0, 1, 0);
     camera.lookAt(focusLocal);
     const u = t.update(f);
     veg.update(f, u.moved);
     ruins.update(f);
+    // Gras zwischen Kamera und Blickpunkt: deckt den Vordergrund und die Szene ab
+    grassAt.x = camW.x + (f.x - camW.x) * 0.55; grassAt.z = camW.z + (f.z - camW.z) * 0.55; grassAt.y = gy;
+    grass.update(grassAt);
+    ship.frame(dt, false);
     followCamera(focusLocal);
   },
 });
@@ -178,7 +200,10 @@ function play(id) {
 
 function quitToMenu() {
   save.saveNow('menü');
-  menuCam.focus = { ...(game.state === 'ship' ? ship.focus() : foot.focus()) };
+  const f = game.state === 'ship' ? ship.focus() : foot.focus();
+  menuCam.focus = { x: f.x, y: f.y, z: f.z };
+  menuCam.base = Math.atan2(camera.position.z + origin.z - f.z, camera.position.x + origin.x - f.x);
+  menuCam.r = 18; menuCam.h = 5; menuCam.t = 0;
   save.closeWorld();
   setPaused(false);
   setState('menu');
@@ -200,12 +225,11 @@ document.addEventListener('pointerlockchange', () => {
   if (!locked() && inGame() && !game.paused) pauseGame(true);
 });
 canvas.addEventListener('click', () => { if (inGame() && !game.paused) lockPointer(); });
-initMenu({ play, resume: () => pauseGame(false), quit: quitToMenu });
+initMenu({ play, resume: () => pauseGame(false), quit: quitToMenu, settings: openSettings });
 initControls();
-document.getElementById('btn-controls').onclick = () => openControls(() => document.getElementById('btn-controls').focus({ preventScroll: true }));
-document.getElementById('btn-controls-main').onclick = () => openControls(() => document.getElementById('btn-controls-main').focus({ preventScroll: true }));
-document.getElementById('btn-gfx').onclick = () => applyGfx(QUALITY_ORDER[(QUALITY_ORDER.indexOf(gfxName()) + 1) % QUALITY_ORDER.length]);
+initSettings({ gfx: applyGfx });
 applyGfx(gfxName());
+menuSceneAtOutpost();
 
 /* ---------- Schleife ---------- */
 setState('menu');
@@ -217,7 +241,7 @@ const stats = startLoop({
   frame(dt, alpha) {
     pollInput();
     if (inGame()) {
-      if (hit('pause') && !controlsOpen()) pauseGame(!game.paused);
+      if (hit('pause') && !subOpen()) pauseGame(!game.paused);
       hud.setClickPrompt(!game.paused && !locked() && device.last === 'kb');
     }
     if (hit('debug')) hud.toggleDebug();
@@ -225,7 +249,8 @@ const stats = startLoop({
     const t = performance.now() / 1000;
     grassTime(t); vegetationTime(t); setCloudTime(t);
     stateFrame(dt, alpha);
-    padNav(dt);                 // nach dem Spielzustand: ein „Weiter“ per Knopf löst nicht gleich einen Sprung aus
+    padNav(dt);
+    menuTick();                 // nach dem Spielzustand: ein „Weiter“ per Knopf löst nicht gleich einen Sprung aus
     hud.hudTick(dt);
     render();
     if (hud.debugOn()) hud.setDebug(debugText());

@@ -2,7 +2,7 @@
 
 Diese Regeln gelten für alle Modelle im Spiel: Schiffe, Gebäude, Geräte, Möbel und Fahrzeuge.
 Ziel: **realistisch und hochwertig**, wie aus einem fertigen Spiel – nichts wirkt eckig, kahl,
-spielzeughaft oder unfertig. (Der UI-Stil folgt mit Prompt 03c weiter unten.)
+spielzeughaft oder unfertig. Der UI-Stil steht in Abschnitt 9.
 
 ## 1. Werkzeuge
 
@@ -78,3 +78,31 @@ spielzeughaft oder unfertig. (Der UI-Stil folgt mit Prompt 03c weiter unten.)
   hochwertig? Gibt es schwebende Teile, Lücken oder flackernde Flächen?
 - Vergleich mit dem Aussenposten am Startpunkt (Wohnmodul, Kisten, Terminal) und dem Schiff „Libelle“ –
   sie sind die Referenz für den Modellstil.
+
+## 9. UI (Menüs, Fenster, HUD)
+
+Stil in `css/style.css`, alle Farben und Masse als Variablen in `:root`.
+
+- **Grundidee:** wenige, klare Elemente mit viel Luft; die Welt bleibt sichtbar. Wichtiges ist gross,
+  Nebensächliches klein und gedämpft.
+- **Schrift:** runde, gut lesbare Sans-Serif (Nunito, sonst Segoe UI Variable / Systemschrift).
+  Titel 26–44 px fett, Knöpfe 16–18 px fett, Text 15 px, Nebentext 12–13 px. Gruppentitel in
+  Versalien mit Sperrung in Orange.
+- **Farben:** Text `#f6f4ee`, Nebentext `#b9c8d4`, Akzent Orange `#ff8a3d` (nur für den Hauptknopf,
+  aktive Regler, Schalter und Gruppentitel), Fokus/Auswahl Hellblau `#7fd4ff`, Warnung `#ff7a6a`.
+- **Panels:** dunkles Glas (`.glass`): halbtransparent, unscharfer Hintergrund, 1 px helle Kante,
+  weicher Schatten, Radius 22 px. Innere Gruppen (`.group`) mit Radius 14 px und kaum sichtbarem Rand.
+- **Knöpfe** (`.btn`): Symbol links, Text, optional Unterzeile (`small`) und Etikett (`.tag`).
+  Genau **ein** Hauptknopf (`.primary`, orange) pro Fenster. Fokus = hellblauer Ring und leichtes
+  Verschieben nach rechts. Gefährliche Aktionen fragen ohne Browser-Dialog nach (`confirmTwice`).
+- **Bedienelemente:** Segment-Auswahl (`.seg`) für wenige feste Stufen, Schieberegler mit oranger
+  Füllung, Schalter (`input.switch`) statt Häkchen.
+- **Symbole:** eigene SVG-Symbole in `index.html` (`<symbol id="i-…">`), Linienstil, 24 × 24,
+  Strichstärke 2, runde Enden. Einbinden mit `<svg class="ic"><use href="#i-…"/></svg>`.
+- **Bewegung:** Fenster gleiten in 0,35–0,4 s weich hoch, Menüknöpfe nacheinander von links;
+  Hover/Fokus 0,18 s. Bei „Bewegung reduzieren“ im System ist alles ohne Animation.
+- **Bedienung:** Alles mit Maus, Tastatur (Tab/Enter/Esc) und Gamepad (Steuerkreuz/Stick, A, B).
+  Esc bzw. B schliesst immer das oberste Fenster (`js/ui/screens.js`). Unterfenster ersetzen das
+  Fenster dahinter, es ist immer nur eines sichtbar. Tastenhilfen zeigen das zuletzt benutzte Gerät.
+- **Hauptmenü:** Marke und Knöpfe links über einem weichen dunklen Verlauf, rechts die bewegte Szene
+  (Aussenposten mit Schiff, langsame Kamerafahrt). Fusszeile mit Version und Tastenhilfe.

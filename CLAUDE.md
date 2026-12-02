@@ -19,7 +19,7 @@ Sprache des Spiels, der Code-Kommentare und der Commits ist **Deutsch**.
   - `js/world/` – Gelände, Pflanzen, Planeten
   - `js/models/` – fertige Modelle aus dem Baukasten (Schiff, Aussenposten); Formen in `js/render/shapes.js`, Materialien in `js/render/materials.js`, Regeln in `docs/STIL.md`
   - `js/player/` – Figur zu Fuss, Schiff
-  - `js/ui/` – Menüs und HUD (HTML/CSS, Stil in `css/style.css`)
+  - `js/ui/` – Menüs und HUD (HTML/CSS, Stil in `css/style.css`, Regeln in `docs/STIL.md` Abschnitt 9); Unterfenster über `screens.js`, Gamepad-Bedienung über `padnav.js`
   - geplant: `js/npc/`, `js/net/`, `js/audio/` (erst anlegen, wenn sie gebraucht werden)
 - **Regeln für neuen Code:** lesbar schreiben (sprechende Namen, normale Zeilenlängen, Kommentare auf Deutsch), jede Datei hat oben einen kurzen Kommentar, wozu sie da ist. Systeme reden über den Ereignis-Bus oder klare Exporte miteinander, nicht über globale Variablen.
 - **Zufall:** Alles, was zur Welt gehört, kommt aus dem Seed der Welt (`rng.js`, `noise.js`). Kein `Math.random()` für Welt-Inhalte.
