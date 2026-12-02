@@ -7,7 +7,7 @@ import { startLoop } from './core/loop.js';
 import { hashSeed } from './core/rng.js';
 import { origin, updateOrigin, setOrigin, toLocal } from './core/origin.js';
 import * as input from './core/input.js';
-import { initInput, pollInput, hit, label, endFrame, lockPointer, unlockPointer, locked, device, findConflicts } from './core/input.js';
+import { initInput, pollInput, hit, label, endFrame, lockPointer, unlockPointer, locked, device, findConflicts, padDebug } from './core/input.js';
 import * as save from './core/save.js';
 import { renderer, scene, camera, canvas, followCamera, render, setQuality, setCloudTime, QUALITY, QUALITY_ORDER } from './render/renderer.js';
 import { createTerrain } from './world/terrain.js';
@@ -250,6 +250,7 @@ function debugText() {
     `FPS ${stats.fps.toFixed(0)} · Bild ${stats.frameMs.toFixed(1)} ms · Physik-Schritte ${stats.steps}`,
     `Zeichenaufrufe ${i.calls} · Dreiecke ${(i.triangles / 1000).toFixed(0)}k · Kacheln ${terrainRef.current.chunkCount()} · Gras ${grass.count()}`,
     `Grafik ${QUALITY[gfxName()].label}`,
+    padDebug(),
     `Zustand ${game.state}${game.paused ? ' (Pause)' : ''}`,
     `Welt-Position  x ${f.x.toFixed(2)}  y ${f.y.toFixed(2)}  z ${f.z.toFixed(2)}  (${(Math.hypot(f.x, f.z) / 1000).toFixed(2)} km vom Ursprung)`,
     `Zeichen-Ursprung  ${origin.x} / ${origin.y} / ${origin.z}`,

@@ -100,7 +100,8 @@ function pollPad() {
   const list = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
   pad = list.find((p) => p.mapping === 'standard') || list[0] || null;
   if (!pad) { padNow = []; axes = [0, 0, 0, 0]; return; }
-  device.style = /054c|playstation|dualsense|dualshock|wireless controller/i.test(pad.id) ? 'ps' : 'xbox';
+  // Sony: Hersteller-Nummer 054c oder Name; „Wireless Controller“ allein heisst auch der Xbox-Controller
+  device.style = !/xbox|045e/i.test(pad.id) && /054c|playstation|dualsense|dualshock|wireless controller/i.test(pad.id) ? 'ps' : 'xbox';
   padNow = pad.buttons.map((b) => b.value > 0.35 || b.pressed ? Math.max(b.value, 0.5) : 0);
   axes = [0, 1, 2, 3].map((i) => {
     const v = pad.axes[i] || 0, a = Math.abs(v);
@@ -337,6 +338,16 @@ export function lockPointer() {
   try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (_) { /* Browser lehnt ab */ }
 }
 export function unlockPointer() { if (locked()) document.exitPointerLock(); }
+
+/* Testzeile für die F3-Anzeige: welches Gamepad erkannt ist und was gerade gedrückt wird */
+export function padDebug() {
+  if (!pad) return 'Gamepad: keins erkannt (einmal einen Knopf drücken)';
+  const btn = padNow.map((v, i) => (v > 0 ? padName('B' + i) : null)).filter(Boolean);
+  const ax = axes.map((v) => v.toFixed(2)).join(' ');
+  return `Gamepad: ${pad.id.slice(0, 48)} · ${device.style === 'ps' ? 'PlayStation' : 'Xbox'} · ${pad.mapping || 'ohne Standard-Belegung'}
+` +
+    `  Knöpfe: ${btn.join(', ') || '–'} · Sticks ${ax} · Vibration ${pad.vibrationActuator ? 'ja' : 'nein'}`;
+}
 
 /* Rohzugriff für die Menü-Navigation mit dem Gamepad */
 export const padPressed = (i) => (padNow[i] || 0) > 0.5 && !((padPrev[i] || 0) > 0.5);
