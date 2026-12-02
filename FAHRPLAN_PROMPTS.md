@@ -68,7 +68,7 @@ Wird nach jedem Prompt aktualisiert. `[x]` = fertig, `[~]` = angefangen (die Not
 | 00 Bestandsaufnahme | [x] | – | `docs/BESTANDSAUFNAHME.md` (Systemkarte, 30 Bugs, Tastentabelle, Behalten/Ersetzen, Technik-Empfehlung). Technik entschieden. Flug wurde nur im Code geprüft, nicht live. |
 | 01 Neue Code-Basis | [x] | 4.00 | ES-Module + three.js r187 in `lib/three`, Zustandsmaschine, fester Physik-Takt, Ereignis-Bus, Floating Origin (getestet bei 20 km), Spielstand 2.0 mit mehreren Welten und Seed, Testwelt (Hügel, Felsen, Bäume aus dem Seed), Laufen und Schiff fliegen. Grafik und Figur sind bewusst Platzhalter (kommt in 03a/03b/13). |
 | 02 Steuerung | [ ] | | |
-| 03a Licht und Rendering im Stil der Vorlage | [ ] | | |
+| 03a Licht und Rendering (jetzt realistisch) | [~] | 4.01 | Realistischer Grundlook vorgezogen (Diegos Wunsch): physikalischer Himmel mit Wolken, Umgebungslicht aus dem Himmel, ACES-Tonemapping, weiche Schatten, Umgebungsverdeckung (GTAO), Dunst. Boden mit prozeduralen Texturen (Gras, Erde, Fels triplanar), dichtes Gras mit Wind, Laub- und Nadelbäume mit Nah-/Fern-Stufe, Felsen. Qualitätsstufen Niedrig–Ultra im Pausenmenü. Fehlt noch: Tageszeit/Sonnenlauf, Kanten zwischen Detailstufen des Geländes (feine Naht sichtbar), Wasser, schönere Figur und Schiff (03b/13). |
 | 03b Formen- und Material-Baukasten | [ ] | | |
 | 03c UI-Stil und Hauptmenü | [ ] | | |
 | 04 Galaxie-Generator | [ ] | | |
@@ -129,8 +129,9 @@ Wird nach jedem Prompt aktualisiert. `[x]` = fertig, `[~]` = angefangen (die Not
 | 37b Balance und Leistung | [ ] | | |
 
 **Getroffene Entscheidungen** (Technik aus Prompt 00, Wünsche von Diego unterwegs):
-- Grafikstil: stilisiert und malerisch nach `docs/stil/vorlage_01.png` (statt fotorealistisch).
+- ~~Grafikstil: stilisiert und malerisch nach `docs/stil/vorlage_01.png`.~~ **Ersetzt (Diego, 02.12.2026): Grafik realistisch**, Ausgangspunkt ist der Look der Beta 3.49, komplett verbessert und noch realistischer. Wo das Leitbild oben „stilisiert/malerisch“ sagt, gilt jetzt realistisch.
 - **Technik (Prompt 00, Diego, 02.12.2026):** ES-Module ohne Build (`js/core`, `js/render`, `js/world`, `js/player`, `js/npc`, `js/ui`, `js/net`, `js/audio`) mit aktuellem three.js, fest auf eine Version eingestellt und samt Addons (Nachbearbeitung) im Repository unter `lib/three/` statt vom CDN. Neuanfang als Version 4.00; Versionen künftig als Git-Tags statt Dateikopien. Testen nur über lokalen Server (`.claude/launch.json`, Port 8346) oder GitHub Pages. Details: `docs/BESTANDSAUFNAHME.md`, Abschnitt 5.
+- **Grafik 4.01:** Kein Bloom (der helle Himmel streute als Schleier über die Landschaft). Himmel wird zuerst und ohne Tiefentest gezeichnet. Ferne Bäume sind geschlossene Kronen-Volumen statt Blatt-Karten (Karten verschwinden in der Ferne durch Mipmaps). Blatt-Karten sind von der Umgebungsverdeckung ausgenommen (`userData.noAO`). Durchsichtige Blatt-Pixel tragen die Blattfarbe (keine hellen Säume). Standard-Grafikstufe „Hoch“.
 - **Prompt 01:** Versionsname bleibt „Beta“ (Beta 4.00). Testserver `tools/devserver.py` (Port 8347, ohne Browser-Cache). Spielstand 2.0 unter `localStorage['digosky.v4']`; der alte Schlüssel `digosky` bleibt für Beta 3.49 unangetastet. Wer noch einen alten Spielstand hat, sieht im Menü einen Hinweis mit Link zu Beta 3.49.
 - Vorschlag (noch nicht von Diego bestätigt): Beta 3.49 bleibt als `DigoSky_Beta_3_49.html` online und wird im neuen Hauptmenü als „Classic“ verlinkt.
 

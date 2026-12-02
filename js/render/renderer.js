@@ -1,78 +1,154 @@
-/* Renderer, Szene, Kamera, Grundlicht und einfacher Himmel.
-   Der richtige Look im Stil der Vorlage (Wrap-Licht, farbige Schatten, Bloom, Dunst …) kommt in Prompt 03a. */
+/* Renderer, Szene, Kamera, realistisches Licht, physikalischer Himmel mit Wolken, Umgebungslicht,
+   Dunst, Nachbearbeitung (Umgebungsverdeckung, Kantenglättung) und Qualitätsstufen.
+   Grafikstil: realistisch (Entscheidung Diego, 02.12.2026). */
 import * as THREE from 'three';
+import { Sky } from 'three/addons/objects/Sky.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 export const canvas = document.getElementById('game');
 export const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 0.55;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
 export const scene = new THREE.Scene();
-export const camera = new THREE.PerspectiveCamera(68, 1, 0.1, 9000);
+export const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 12000);
 
-export const SKY = {
-  top: new THREE.Color(0x3f8fe8),
-  horizon: new THREE.Color(0xcfe6f5),
-  ground: new THREE.Color(0x9cc79a),
-};
-scene.background = SKY.horizon.clone();
-scene.fog = new THREE.Fog(SKY.horizon.clone(), 260, 2600);
+/* ---------- Sonne und Himmel ---------- */
+export const SUN_DIR = new THREE.Vector3();
+const SUN = { elevation: 28, azimuth: 205 };       // Grad
+SUN_DIR.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - SUN.elevation), THREE.MathUtils.degToRad(SUN.azimuth));
 
-/* Licht: warme Sonne, kühles Himmelslicht von oben, grünlich-warmes Licht vom Boden */
-export const hemi = new THREE.HemisphereLight(0xbfdcff, 0x6f8a4a, 1.25);
-scene.add(hemi);
-export const sun = new THREE.DirectionalLight(0xfff0d6, 2.6);
-export const SUN_DIR = new THREE.Vector3(0.55, 0.75, 0.35).normalize();
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-const sc = sun.shadow.camera;
-sc.left = -60; sc.right = 60; sc.top = 60; sc.bottom = -60; sc.near = 1; sc.far = 400;
-sun.shadow.bias = -0.0004;
-sun.shadow.normalBias = 0.04;
-scene.add(sun, sun.target);
-
-/* Himmelskuppel mit Farbverlauf und weicher Sonnenscheibe – folgt immer der Kamera */
-const skyMat = new THREE.ShaderMaterial({
-  uniforms: {
-    top: { value: SKY.top }, horizon: { value: SKY.horizon }, ground: { value: SKY.ground },
-    sunDir: { value: SUN_DIR },
-  },
-  vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w; }`,
-  fragmentShader: `uniform vec3 top, horizon, ground, sunDir; varying vec3 vDir;
-    void main(){
-      float h = vDir.y;
-      vec3 c = h > 0.0 ? mix(horizon, top, pow(smoothstep(0.0, 0.65, h), 0.8)) : mix(horizon, ground, smoothstep(0.0, -0.25, h));
-      float s = max(dot(normalize(vDir), sunDir), 0.0);
-      c += vec3(1.0, 0.86, 0.6) * (pow(s, 900.0) * 6.0 + pow(s, 12.0) * 0.22);
-      gl_FragColor = vec4(c, 1.0);
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-    }`,
-  side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
-});
-export const sky = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), skyMat);
-sky.renderOrder = -1;
+export const sky = new Sky();
+sky.scale.setScalar(5000);
 sky.frustumCulled = false;
+sky.material.depthTest = false;
+sky.material.depthWrite = false;
+sky.renderOrder = -1000;
+const su = sky.material.uniforms;
+su.turbidity.value = 2.2;
+su.rayleigh.value = 1.6;
+su.mieCoefficient.value = 0.0025;
+su.mieDirectionalG.value = 0.82;
+su.cloudCoverage.value = 0.42;
+su.cloudDensity.value = 0.55;
+su.cloudScale.value = 0.00018;
+su.cloudElevation.value = 0.55;
+su.sunPosition.value.copy(SUN_DIR);
 scene.add(sky);
 
-/* Pro Bild: Himmel und Schattenkamera an die Kamera hängen (alles in Zeichen-Koordinaten) */
+/* Dunst in der Ferne (Luftperspektive): Farbe des Himmels am Horizont */
+export const FOG_COLOR = new THREE.Color(0xa9bfd6);
+scene.fog = new THREE.FogExp2(FOG_COLOR, 0.00022);
+
+/* Licht: Sonne (warm, Schatten), Umgebungslicht kommt aus dem Himmel (IBL) */
+export const sun = new THREE.DirectionalLight(0xfff1dc, 3.4);
+sun.castShadow = true;
+sun.shadow.bias = -0.0003;
+sun.shadow.normalBias = 0.05;
+sun.shadow.radius = 3;
+scene.add(sun, sun.target);
+export const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x5a6b3a, 0.35);   // leichtes Füllicht vom Boden
+scene.add(hemi);
+
+/* Umgebungslicht aus dem Himmel berechnen (nur neu, wenn sich der Himmel ändert) */
+const pmrem = new THREE.PMREMGenerator(renderer);
+let envRT = null;
+export function updateEnvironment() {
+  const s = new THREE.Scene();
+  const sk = new Sky();
+  sk.scale.setScalar(1000);
+  for (const k in su) if (sk.material.uniforms[k]) sk.material.uniforms[k].value = su[k].value?.clone ? su[k].value.clone() : su[k].value;
+  sk.material.uniforms.showSunDisc.value = 0;
+  s.add(sk);
+  const old = envRT;
+  envRT = pmrem.fromScene(s, 0, 0.1, 2000);
+  scene.environment = envRT.texture;
+  scene.environmentIntensity = 0.6;
+  old?.dispose();
+  sk.geometry.dispose(); sk.material.dispose();
+}
+updateEnvironment();
+
+/* ---------- Qualitätsstufen ---------- */
+export const QUALITY = {
+  niedrig: { label: 'Niedrig', pr: 1, shadow: 1024, shadowArea: 70, post: false, ao: false, grass: 0.35 },
+  mittel: { label: 'Mittel', pr: 1, shadow: 2048, shadowArea: 90, post: true, ao: false, grass: 0.6 },
+  hoch: { label: 'Hoch', pr: 1, shadow: 2048, shadowArea: 110, post: true, ao: true, grass: 0.85 },
+  ultra: { label: 'Ultra', pr: 2, shadow: 4096, shadowArea: 130, post: true, ao: true, grass: 1 },
+};
+export const QUALITY_ORDER = ['niedrig', 'mittel', 'hoch', 'ultra'];
+export let quality = QUALITY.hoch;
+export let qualityName = 'hoch';
+
+let composer = null, gtao = null;
+function buildComposer() {
+  composer?.dispose();
+  composer = null; gtao = null;
+  if (!quality.post) return;
+  const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+  const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
+  composer = new EffectComposer(renderer, rt);
+  composer.addPass(new RenderPass(scene, camera));
+  if (quality.ao) {
+    gtao = new GTAOPass(scene, camera, size.x, size.y);
+    gtao.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.4, thickness: 1.5, scale: 1.1, samples: 12 });
+    gtao.blendIntensity = 0.85;
+    // Blatt-Karten (Alpha-Test) würde GTAO als volle Rechtecke sehen → Objekte mit userData.noAO auslassen
+    const baseHide = gtao._overrideVisibility.bind(gtao);
+    gtao._overrideVisibility = () => {
+      baseHide();
+      scene.traverse((o) => { if (o.userData.noAO && o.visible) { o.visible = false; gtao._visibilityCache.push(o); } });
+    };
+    composer.addPass(gtao);
+  }
+  // Kein Bloom: der helle Himmel würde sonst als Schleier über die ganze Landschaft streuen
+  composer.addPass(new OutputPass());
+}
+
+export function setQuality(name) {
+  if (!QUALITY[name]) name = 'hoch';
+  quality = QUALITY[name]; qualityName = name;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, quality.pr));
+  sun.shadow.mapSize.set(quality.shadow, quality.shadow);
+  sun.shadow.map?.dispose(); sun.shadow.map = null;
+  const c = sun.shadow.camera, a = quality.shadowArea;
+  c.left = -a; c.right = a; c.top = a; c.bottom = -a; c.near = 1; c.far = 900; c.updateProjectionMatrix();
+  resize();
+}
+
+/* Pro Bild: Himmel und Schattenkamera an die Kamera hängen (alles in Zeichen-Koordinaten).
+   Die Schattenkamera rastet auf Texel-Schritte ein, damit Schattenkanten beim Laufen nicht flimmern. */
+const tmp = new THREE.Vector3(), lightRot = new THREE.Matrix4(), lightInv = new THREE.Matrix4();
+lightRot.lookAt(new THREE.Vector3(), SUN_DIR.clone().negate(), new THREE.Vector3(0, 1, 0));
+lightInv.copy(lightRot).invert();
 export function followCamera(focusLocal) {
   sky.position.copy(camera.position);
-  sun.target.position.copy(focusLocal);
-  sun.position.copy(focusLocal).addScaledVector(SUN_DIR, 200);
+  const texel = (quality.shadowArea * 2) / quality.shadow;
+  tmp.copy(focusLocal).applyMatrix4(lightInv);
+  tmp.x = Math.round(tmp.x / texel) * texel; tmp.y = Math.round(tmp.y / texel) * texel;
+  tmp.applyMatrix4(lightRot);
+  sun.target.position.copy(tmp);
+  sun.position.copy(tmp).addScaledVector(SUN_DIR, 400);
 }
+
+export function setCloudTime(t) { su.time.value = t; }
 
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  buildComposer();
 }
 addEventListener('resize', resize);
-resize();
+setQuality('hoch');
 
-export function render() { renderer.render(scene, camera); }
+export function render() {
+  if (composer) composer.render(); else renderer.render(scene, camera);
+}

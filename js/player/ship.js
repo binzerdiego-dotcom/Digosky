@@ -13,7 +13,7 @@ const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), qa = new THREE.Quatern
 
 function buildModel() {
   const g = new THREE.Group();
-  const hull = new THREE.MeshStandardMaterial({ color: 0xf4efe4, roughness: 0.45, metalness: 0.1 });
+  const hull = new THREE.MeshStandardMaterial({ color: 0xc4c8cc, roughness: 0.38, metalness: 0.55 });
   const stripe = new THREE.MeshStandardMaterial({ color: 0xff8a3d, roughness: 0.5 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x40505f, roughness: 0.5, metalness: 0.3 });
   const glass = new THREE.MeshStandardMaterial({ color: 0x4fc7ff, roughness: 0.08, metalness: 0.2, emissive: 0x0a2b40 });

@@ -8,8 +8,10 @@ import { hashSeed } from './core/rng.js';
 import { origin, updateOrigin, setOrigin, toLocal } from './core/origin.js';
 import { initInput, pressed, endFrame, lockPointer, unlockPointer, locked } from './core/input.js';
 import * as save from './core/save.js';
-import { renderer, scene, camera, canvas, followCamera, render } from './render/renderer.js';
+import { renderer, scene, camera, canvas, followCamera, render, setQuality, setCloudTime, QUALITY, QUALITY_ORDER } from './render/renderer.js';
 import { createTerrain } from './world/terrain.js';
+import { createVegetation, vegetationTime } from './world/vegetation.js';
+import { createGrass, grassTime } from './world/grass.js';
 import { createFoot } from './player/foot.js';
 import { createShip } from './player/ship.js';
 import { initMenu, showMenu, showPause } from './ui/menu.js';
@@ -22,13 +24,26 @@ save.loadStore();
 
 /* ---------- Welt ---------- */
 const terrainRef = { current: null };
-let terrainSeed = null;
+let terrainSeed = null, veg = null, grass = null;
 function useTerrain(seed) {
   if (terrainSeed === seed && terrainRef.current) return;
-  terrainRef.current?.clear();
+  terrainRef.current?.clear(); veg?.dispose(); grass?.dispose();
   terrainRef.current = createTerrain(scene, seed);
+  veg = createVegetation(scene, terrainRef.current);
+  grass = createGrass(scene, terrainRef.current);
+  grass.setQuality(QUALITY[gfxName()].grass);
   terrainSeed = seed;
 }
+
+/* Grafik-Qualität (gespeichert in den Einstellungen) */
+function gfxName() { const g = save.settings().gfx; return QUALITY[g] ? g : 'hoch'; }
+function applyGfx(name) {
+  save.settings().gfx = name; save.saveSettings();
+  setQuality(name);
+  grass?.setQuality(QUALITY[name].grass);
+  const b = document.getElementById('btn-gfx'); if (b) b.textContent = 'Grafik: ' + QUALITY[name].label;
+}
+setQuality(gfxName());
 useTerrain(hashSeed('DigoSky Menü'));
 
 const foot = createFoot(scene, terrainRef);
@@ -67,7 +82,8 @@ defineState('menu', {
     toLocal({ x: f.x, y: t.heightAt(f.x, f.z) + 12, z: f.z }, focusLocal);
     camera.up.set(0, 1, 0);
     camera.lookAt(focusLocal);
-    t.update(f);
+    const u = t.update(f);
+    veg.update(f, u.moved);
     followCamera(focusLocal);
   },
 });
@@ -108,7 +124,9 @@ for (const s of ['vehicle', 'station', 'map', 'hyper', 'dialog']) defineState(s,
 /* Gemeinsam für alle Spielzustände: Ursprung mitziehen, Gelände nachladen, Licht folgen lassen */
 function beginFrame(focusW) {
   updateOrigin(focusW);
-  terrainRef.current.update(focusW);
+  const u = terrainRef.current.update(focusW);
+  veg.update(focusW, u.moved);
+  grass.update(focusW);
   toLocal(focusW, focusLocal);
   followCamera(focusLocal);
 }
@@ -138,6 +156,7 @@ function play(id) {
   const f = mode === 'ship' ? ship.focus() : foot.focus();
   setOrigin(f);
   terrainRef.current.prime(f);
+  veg.update(f, true);
   setPaused(false);
   setState(mode);
   hud.showHud(true);
@@ -172,6 +191,8 @@ document.addEventListener('pointerlockchange', () => {
 });
 canvas.addEventListener('click', () => { if (inGame() && !game.paused) lockPointer(); });
 initMenu({ play, resume: () => pauseGame(false), quit: quitToMenu });
+document.getElementById('btn-gfx').onclick = () => applyGfx(QUALITY_ORDER[(QUALITY_ORDER.indexOf(gfxName()) + 1) % QUALITY_ORDER.length]);
+applyGfx(gfxName());
 
 /* ---------- Schleife ---------- */
 setState('menu');
@@ -188,6 +209,8 @@ const stats = startLoop({
     }
     if (pressed('F3')) hud.toggleDebug();
     if (pressed('F4') && hud.debugOn() && inGame() && !game.paused) teleport(10000);
+    const t = performance.now() / 1000;
+    grassTime(t); vegetationTime(t); setCloudTime(t);
     stateFrame(dt, alpha);
     hud.hudTick(dt);
     render();
@@ -207,7 +230,8 @@ function debugText() {
   const i = renderer.info.render, w = save.currentWorld();
   return [
     `FPS ${stats.fps.toFixed(0)} · Bild ${stats.frameMs.toFixed(1)} ms · Physik-Schritte ${stats.steps}`,
-    `Zeichenaufrufe ${i.calls} · Dreiecke ${(i.triangles / 1000).toFixed(0)}k · Kacheln ${terrainRef.current.chunkCount()}`,
+    `Zeichenaufrufe ${i.calls} · Dreiecke ${(i.triangles / 1000).toFixed(0)}k · Kacheln ${terrainRef.current.chunkCount()} · Gras ${grass.count()}`,
+    `Grafik ${QUALITY[gfxName()].label}`,
     `Zustand ${game.state}${game.paused ? ' (Pause)' : ''}`,
     `Welt-Position  x ${f.x.toFixed(2)}  y ${f.y.toFixed(2)}  z ${f.z.toFixed(2)}  (${(Math.hypot(f.x, f.z) / 1000).toFixed(2)} km vom Ursprung)`,
     `Zeichen-Ursprung  ${origin.x} / ${origin.y} / ${origin.z}`,
@@ -216,5 +240,7 @@ function debugText() {
     inGame() ? '[F4] Test: 10 km weiter springen' : '',
   ].join('\n');
 }
+
+if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, setPaused, setState, pauseGame, QUALITY, applyGfx, terrain: terrainRef };
 
 bus.on('saveError', () => hud.toast('Speichern fehlgeschlagen – Browser-Speicher voll?', 4));
