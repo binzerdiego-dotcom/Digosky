@@ -1,11 +1,14 @@
-/* Dichtes Gras rund um die Kamera: Büschel aus einzelnen Halmen, als Instanzen gezeichnet,
-   mit Wind im Vertex-Shader und weichem Ausblenden am Rand. Lage pro 8-m-Zelle aus dem Seed
-   (kein Aufploppen an anderer Stelle beim Zurückkommen). */
+/* Dichtes Gras und Wildblumen rund um die Kamera: Büschel aus einzelnen Halmen und kleine Blumengruppen,
+   als Instanzen gezeichnet, mit Wind im Vertex-Shader und weichem Ausblenden am Rand. Lage pro 8-m-Zelle
+   aus dem Seed (kein Aufploppen an anderer Stelle beim Zurückkommen). Blumen wachsen in Flecken,
+   je Fleck meist eine Art (weisse Margeriten, gelber Hahnenfuss, violette und blaue Glockenblumen). */
 import * as THREE from 'three';
 import { rng, mixSeed } from '../core/rng.js';
 import { anchor } from '../core/origin.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { matteFoliage } from '../render/foliage.js';
 
-const CELL = 8, MAX = 60000, BUILD_PER_FRAME = 6;
+const CELL = 8, MAX = 60000, MAX_FLOWERS = 16000, BUILD_PER_FRAME = 6;
 const time = { value: 0 };
 export function grassTime(t) { time.value = t; }
 
@@ -36,13 +39,34 @@ function clumpGeometry() {
   return g;
 }
 
-export function createGrass(scene, terrain) {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1, metalness: 0, envMapIntensity: 0.6 });
-  const fade = { value: 30 };
+/* Eine Blumengruppe: 3 Stängel mit kleiner Blüte. aHead = 1 an der Blüte (nur dort wirkt die Blütenfarbe) */
+function flowerGeometry() {
+  const r = rng(91), parts = [];
+  for (let k = 0; k < 3; k++) {
+    const a = k / 3 * 6.283 + r() * 0.8, d = 0.05 + r() * 0.1, x = Math.cos(a) * d, z = Math.sin(a) * d, H = r.range(0.26, 0.46);
+    const stem = new THREE.CylinderGeometry(0.006, 0.009, H, 3, 1, true).translate(x, H / 2, z);
+    const head = new THREE.IcosahedronGeometry(0.026, 1).scale(1, 0.7, 1).translate(x, H, z);
+    const petals = new THREE.CircleGeometry(0.034, 7).rotateX(-Math.PI / 2 + 0.35).translate(x, H - 0.006, z);
+    for (const [g, isHead] of [[stem, 0], [head, 1], [petals, 1]]) {
+      const ng = g.index ? g.toNonIndexed() : g;
+      const n = ng.attributes.position.count;
+      ng.deleteAttribute('uv');
+      ng.setAttribute('color', new THREE.Float32BufferAttribute(new Array(n * 3).fill(0).map((_, i) => (isHead ? 1 : [0.07, 0.16, 0.03][i % 3])), 3));
+      ng.setAttribute('aHead', new THREE.Float32BufferAttribute(new Array(n).fill(isHead), 1));
+      parts.push(ng);
+    }
+  }
+  return mergeGeometries(parts);
+}
+const FLOWER_COLORS = [[0.92, 0.9, 0.82], [0.95, 0.76, 0.08], [0.48, 0.3, 0.78], [0.3, 0.42, 0.88], [0.9, 0.45, 0.6]];
+
+/* Gemeinsamer Wind- und Ausblend-Shader für Gras und Blumen */
+function windShader(mat, fade, flowers) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = time; sh.uniforms.uFade = fade;
+    matteFoliage(sh, 0.3);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform float uFade;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform float uFade;' + (flowers ? '\nattribute float aHead;' : ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         { vec3 ip = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
           float dist = distance(ip, cameraPosition);
@@ -52,7 +76,17 @@ export function createGrass(scene, terrain) {
           vec3 wp = ip + position;
           float wind = sin(uTime * 1.6 + wp.x * 0.32 + wp.z * 0.21) * 0.6 + sin(uTime * 3.7 + wp.x * 1.3 - wp.z * 0.9) * 0.25 + 0.35;
           transformed.x += wind * h * 0.55; transformed.z += wind * h * 0.25; }`);
+    if (flowers) sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
+        #ifdef USE_INSTANCING_COLOR
+          vColor.rgb = mix(color.rgb, vColor.rgb, aHead);   // Stängel bleiben grün
+        #endif`);
   };
+}
+
+export function createGrass(scene, terrain) {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1, metalness: 0, envMapIntensity: 0.6 });
+  const fade = { value: 30 };
+  windShader(mat, fade, false);
   const geo = clumpGeometry();
   const mesh = new THREE.InstancedMesh(geo, mat, MAX);
   mesh.count = 0;
@@ -61,6 +95,17 @@ export function createGrass(scene, terrain) {
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.setColorAt(0, new THREE.Color());
   scene.add(mesh);
+
+  const fmat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, envMapIntensity: 0.6 });
+  windShader(fmat, fade, true);
+  const fgeo = flowerGeometry();
+  const fmesh = new THREE.InstancedMesh(fgeo, fmat, MAX_FLOWERS);
+  fmesh.count = 0;
+  fmesh.frustumCulled = false;
+  fmesh.receiveShadow = true;
+  fmesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  fmesh.setColorAt(0, new THREE.Color());
+  scene.add(fmesh);
 
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pv = new THREE.Vector3(), sv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   const cells = new Map();     // "cx,cz" → Float32Array [x,y,z,s,rot,r,g,b]*
@@ -85,6 +130,29 @@ export function createGrass(scene, terrain) {
       const dry = Math.max(0, patch * 0.6 + cv * 0.4 - 0.35);
       out.push(x - x0, y - 0.02, z - z0, sc, rot, 0.11 + dry * 0.2 + cv * 0.03, 0.21 + dry * 0.08 + cv * 0.05, 0.035 + dry * 0.025);
     }
+    // Blumen: in Flecken, je Fleck meist eine Art
+    const fl = [];
+    const fr = rng(mixSeed(terrain.seed, cx, cz, 21));
+    const fCount = Math.round(density * 0.16 * CELL * CELL);
+    for (let k = 0; k < fCount; k++) {
+      const u = fr(), v = fr(), x = x0 + u * CELL, z = z0 + v * CELL;
+      const patch = terrain.nz.n2(x / 22 + 40, z / 22);
+      if (patch < 0.28 + fr() * 0.25) continue;
+      terrain.weightsAt(x, z, sl, H[0], W);
+      if (W[0] < 0.6) continue;
+      const gi = Math.min(n - 1.001, u * (n - 1)), gj = Math.min(n - 1.001, v * (n - 1)), i = gi | 0, j = gj | 0, a = gi - i, b = gj - j;
+      const y = (H[j * n + i] * (1 - a) + H[j * n + i + 1] * a) * (1 - b) + (H[(j + 1) * n + i] * (1 - a) + H[(j + 1) * n + i + 1] * a) * b;
+      const kind = Math.floor((terrain.nz2.n2(x / 40 - 7, z / 40) * 0.5 + 0.5) * 4.999 + (fr() < 0.15 ? 2 : 0)) % 5;
+      const c = FLOWER_COLORS[kind], br = 0.85 + fr() * 0.25;
+      fl.push(x - x0, y - 0.02, z - z0, 0.85 + fr() * 0.4, fr() * 6.283, c[0] * br, c[1] * br, c[2] * br);
+    }
+    const fk = fl.length / 8, fmats = new Float32Array(fk * 16), fcols = new Float32Array(fk * 3);
+    for (let i = 0; i < fk; i++) {
+      const o = i * 8;
+      q.setFromAxisAngle(up, fl[o + 4]); sv.setScalar(fl[o + 3]); pv.set(fl[o], fl[o + 1], fl[o + 2]);
+      m4.compose(pv, q, sv).toArray(fmats, i * 16);
+      fcols[i * 3] = fl[o + 5]; fcols[i * 3 + 1] = fl[o + 6]; fcols[i * 3 + 2] = fl[o + 7];
+    }
     // Matrizen relativ zur Zellecke vorberechnen → später nur noch kopieren
     const k = out.length / 8, mats = new Float32Array(k * 16), cols = new Float32Array(k * 3);
     for (let i = 0; i < k; i++) {
@@ -94,7 +162,7 @@ export function createGrass(scene, terrain) {
       m4.compose(pv, q, sv).toArray(mats, i * 16);
       cols[i * 3] = out[o + 5]; cols[i * 3 + 1] = out[o + 6]; cols[i * 3 + 2] = out[o + 7];
     }
-    return { mats, cols, x0, z0 };
+    return { mats, cols, fmats, fcols, x0, z0 };
   }
 
   let ax = 0, az = 0, lastFx = 1e9, lastFz = 1e9, dirty = true;
@@ -116,8 +184,10 @@ export function createGrass(scene, terrain) {
     dirty = false; lastFx = fx; lastFz = fz;
     ax = fx * CELL; az = fz * CELL;
     anchor(mesh, ax, 0, az);
+    anchor(fmesh, ax, 0, az);
     const M = mesh.instanceMatrix.array, C = mesh.instanceColor.array;
-    let n = 0;
+    const FM = fmesh.instanceMatrix.array, FC = fmesh.instanceColor.array;
+    let n = 0, fn = 0;
     const r2 = (radius + CELL) ** 2;
     for (const [key, c] of cells) {
       const ddx = c.x0 + CELL / 2 - focus.x, ddz = c.z0 + CELL / 2 - focus.z;
@@ -125,18 +195,32 @@ export function createGrass(scene, terrain) {
         if (Math.abs(c.x0 / CELL - fx) > R + 4 || Math.abs(c.z0 / CELL - fz) > R + 4) cells.delete(key);
         continue;
       }
-      const k = Math.min(c.cols.length / 3, MAX - n);
-      if (k <= 0) break;
-      M.set(c.mats.subarray(0, k * 16), n * 16);
-      C.set(c.cols.subarray(0, k * 3), n * 3);
       const ox = c.x0 - ax, oz = c.z0 - az;
-      for (let i = n; i < n + k; i++) { M[i * 16 + 12] += ox; M[i * 16 + 14] += oz; }
-      n += k;
+      const k = Math.min(c.cols.length / 3, MAX - n);
+      if (k > 0) {
+        M.set(c.mats.subarray(0, k * 16), n * 16);
+        C.set(c.cols.subarray(0, k * 3), n * 3);
+        for (let i = n; i < n + k; i++) { M[i * 16 + 12] += ox; M[i * 16 + 14] += oz; }
+        n += k;
+      }
+      const f = Math.min(c.fcols.length / 3, MAX_FLOWERS - fn);
+      if (f > 0) {
+        FM.set(c.fmats.subarray(0, f * 16), fn * 16);
+        FC.set(c.fcols.subarray(0, f * 3), fn * 3);
+        for (let i = fn; i < fn + f; i++) { FM[i * 16 + 12] += ox; FM[i * 16 + 14] += oz; }
+        fn += f;
+      }
     }
     mesh.count = n;
     mesh.instanceMatrix.needsUpdate = true;
     mesh.instanceColor.needsUpdate = true;
+    fmesh.count = fn;
+    fmesh.instanceMatrix.needsUpdate = true;
+    fmesh.instanceColor.needsUpdate = true;
   }
 
-  return { update, setQuality, count: () => mesh.count, dispose() { scene.remove(mesh); mesh.dispose(); geo.dispose(); } };
+  return {
+    update, setQuality, count: () => mesh.count, flowers: () => fmesh.count,
+    dispose() { scene.remove(mesh, fmesh); mesh.dispose(); geo.dispose(); fmesh.dispose(); fgeo.dispose(); },
+  };
 }

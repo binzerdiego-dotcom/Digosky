@@ -13,6 +13,7 @@ import { renderer, scene, camera, canvas, followCamera, render, setQuality, setC
 import { createTerrain } from './world/terrain.js';
 import { createVegetation, vegetationTime } from './world/vegetation.js';
 import { createGrass, grassTime } from './world/grass.js';
+import { createRuins } from './world/ruins.js';
 import { createFoot } from './player/foot.js';
 import { createShip } from './player/ship.js';
 import { initMenu, showMenu, showPause } from './ui/menu.js';
@@ -31,13 +32,14 @@ const K = (id) => '[' + label(id) + ']';
 
 /* ---------- Welt ---------- */
 const terrainRef = { current: null };
-let terrainSeed = null, veg = null, grass = null;
+let terrainSeed = null, veg = null, grass = null, ruins = null;
 function useTerrain(seed) {
   if (terrainSeed === seed && terrainRef.current) return;
-  terrainRef.current?.clear(); veg?.dispose(); grass?.dispose();
+  terrainRef.current?.clear(); veg?.dispose(); grass?.dispose(); ruins?.dispose();
   terrainRef.current = createTerrain(scene, seed);
   veg = createVegetation(scene, terrainRef.current);
   grass = createGrass(scene, terrainRef.current);
+  ruins = createRuins(scene, terrainRef.current);
   grass.setQuality(QUALITY[gfxName()].grass);
   terrainSeed = seed;
 }
@@ -91,6 +93,7 @@ defineState('menu', {
     camera.lookAt(focusLocal);
     const u = t.update(f);
     veg.update(f, u.moved);
+    ruins.update(f);
     followCamera(focusLocal);
   },
 });
@@ -140,6 +143,7 @@ function beginFrame(focusW) {
   updateOrigin(focusW);
   const u = terrainRef.current.update(focusW);
   veg.update(focusW, u.moved);
+  ruins.update(focusW);
   grass.update(focusW);
   toLocal(focusW, focusLocal);
   followCamera(focusLocal);
@@ -248,7 +252,7 @@ function debugText() {
   const i = renderer.info.render, w = save.currentWorld();
   return [
     `FPS ${stats.fps.toFixed(0)} · Bild ${stats.frameMs.toFixed(1)} ms · Physik-Schritte ${stats.steps}`,
-    `Zeichenaufrufe ${i.calls} · Dreiecke ${(i.triangles / 1000).toFixed(0)}k · Kacheln ${terrainRef.current.chunkCount()} · Gras ${grass.count()}`,
+    `Zeichenaufrufe ${i.calls} · Dreiecke ${(i.triangles / 1000).toFixed(0)}k · Kacheln ${terrainRef.current.chunkCount()} · Gras ${grass.count()} · Blumen ${grass.flowers()}`,
     `Grafik ${QUALITY[gfxName()].label}`,
     padDebug(),
     `Zustand ${game.state}${game.paused ? ' (Pause)' : ''}`,
@@ -260,6 +264,6 @@ function debugText() {
   ].join('\n');
 }
 
-if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, setPaused, setState, pauseGame, QUALITY, applyGfx, terrain: terrainRef, input };
+if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, setPaused, setState, pauseGame, QUALITY, applyGfx, terrain: terrainRef, input, ruins: () => ruins };
 
 bus.on('saveError', () => hud.toast('Speichern fehlgeschlagen – Browser-Speicher voll?', 4));

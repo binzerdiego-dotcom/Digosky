@@ -5,6 +5,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, mixSeed } from '../core/rng.js';
 import { anchor } from '../core/origin.js';
+import { mossify } from '../render/moss.js';
+import { matteFoliage } from '../render/foliage.js';
+import { ruinSite, RUIN_RADIUS } from './ruins.js';
 import { makeBarkTexture, makeLeafTexture, makeNeedleTexture, makeGroundTextures } from '../render/textures.js';
 import { SIZE } from './terrain.js';
 
@@ -90,7 +93,9 @@ function broadleaf(seed, lod) {
     if (!lod && tips.length && r() < 0.4) c.lerp(tips[i % tips.length], 0.5);
     leaf.push(card(c, 2.9 * r.range(0.85, 1.25), r() * 6.283, r.range(-1.2, 1.2), crownC, 0.15));
   }
-  return { bark: mergeGeometries(bark), leaf: mergeGeometries(leaf), h: H };
+  // dichter Kronenkern: füllt die Lücken zwischen den Blatt-Karten (Krone wirkt voll statt durchsichtig)
+  const core = crownBlob(crownC, CR * 0.62, CR * 0.52, CR * 0.62, r);
+  return { bark: mergeGeometries(bark), leaf: mergeGeometries(leaf), core, h: H };
 }
 
 function conifer(seed, lod) {
@@ -120,7 +125,10 @@ function conifer(seed, lod) {
     }
   }
   leaf.push(card(new THREE.Vector3(0, H * 0.98, 0), 1.4, r() * 6, 0, axisC, 0, 1.4));
-  return { bark: mergeGeometries(bark), leaf: mergeGeometries(leaf), h: H };
+  // dichter Kern als Kegel: zwischen den Astlagen sieht man so Nadeln statt Himmel
+  const core = new THREE.ConeGeometry(1.75, H * 0.8, 10, 1, true).translate(0, H * 0.2 + H * 0.4, 0);
+  core.deleteAttribute('uv');
+  return { bark: mergeGeometries(bark), leaf: mergeGeometries(leaf), core, h: H };
 }
 
 function boulder(seed, nz) {
@@ -151,9 +159,19 @@ function windify(mat, strength) {
           float k = max(0.0, position.y - 2.0) * ${strength.toFixed(3)};
           transformed.x += sin(uTime * 1.3 + ph + position.y * 0.3) * k + sin(uTime * 4.1 + position.x * 2.0) * k * 0.25;
           transformed.z += cos(uTime * 1.1 + ph * 1.3) * k * 0.7; }`);
+    // In kleinen Mipmap-Stufen wird das Alpha verwaschen → Laub würde in der Ferne ausdünnen („Leiter-Bäume“).
+    // Ausgleich: Alpha je Mip-Stufe anheben (Texturgrösse 256 px).
+    matteFoliage(sh);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      #ifdef USE_MAP
+        { vec2 tx = dFdx(vMapUv * 256.0), ty = dFdy(vMapUv * 256.0);
+          float mip = max(0.0, 0.5 * log2(max(dot(tx, tx), dot(ty, ty))));
+          diffuseColor.a *= 1.0 + mip * 0.3; }
+      #endif`);
   };
 }
 const windTime = { value: 0 };
+
 export function vegetationTime(t) { windTime.value = t; }
 
 /* ---------- Verteilung ---------- */
@@ -164,9 +182,10 @@ export function createVegetation(scene, terrain) {
   const mkLeafMat = (tex, s) => { const m = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.38, side: THREE.DoubleSide, roughness: 1, metalness: 0, envMapIntensity: 0.7 }); windify(m, s); return m; };
   const leafMats = [mkLeafMat(makeLeafTexture(11, { hue: [70, 104, 36] }), 0.035), mkLeafMat(makeLeafTexture(12, { hue: [92, 112, 40] }), 0.035), mkLeafMat(makeNeedleTexture(13), 0.02)];
   // Fern-Laub: geschlossene Kronen, Farbe passend zum Blatt-Mittelwert
-  const farLeafMats = [0x30481c, 0x3b4f1e, 0x22381c].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.95, metalness: 0 }));
+  const farLeafMats = [0x30481c, 0x3b4f1e, 0x22381c].map((c) => { const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.95, metalness: 0 }); m.onBeforeCompile = (sh) => matteFoliage(sh); return m; });
   const farBarkMat = new THREE.MeshStandardMaterial({ color: 0x4a3c30, roughness: 0.95 });
   const rockMat = new THREE.MeshStandardMaterial({ map: G.rock.map, normalMap: G.rock.normal, roughness: 0.85, normalScale: new THREE.Vector2(1.3, 1.3) });
+  mossify(rockMat);
 
   const group = new THREE.Group();
   scene.add(group);
@@ -176,7 +195,7 @@ export function createVegetation(scene, terrain) {
     const near = build(s, 0), far = build(s, 1);
     const mk = (geo, mat, max, shadow) => { const m = new THREE.InstancedMesh(geo, mat, max); m.count = 0; m.castShadow = shadow; m.receiveShadow = true; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(m); return m; };
     kinds.push({
-      near: [mk(near.bark, barkMat, MAX_NEAR, true), mk(near.leaf, leafMat, MAX_NEAR, true)],
+      near: [mk(near.bark, barkMat, MAX_NEAR, true), mk(near.leaf, leafMat, MAX_NEAR, true), mk(near.core, farLeafMat, MAX_NEAR, false)],
       far: [mk(far.bark, farBarkMat, MAX_FAR, false), mk(far.leaf, farLeafMat, MAX_FAR, false)],
       conifer: build === conifer,
     });
@@ -197,6 +216,8 @@ export function createVegetation(scene, terrain) {
     let it = cache.get(key);
     if (it) return it;
     const r = rng(mixSeed(seed, cx, cz, 3)), trees = [], rocks = [];
+    const ruin = ruinSite(terrain, cx, cz);           // in Ruinen wachsen keine Bäume
+    const inRuin = (x, z) => ruin && Math.hypot(x - ruin.x, z - ruin.z) < RUIN_RADIUS;
     const x0 = cx * SIZE, z0 = cz * SIZE;
     for (let i = 0; i < 420; i++) {
       const x = x0 + r() * SIZE, z = z0 + r() * SIZE, roll = r(), sc = r(), rot = r() * 6.283, pick = r();
@@ -205,7 +226,7 @@ export function createVegetation(scene, terrain) {
       if (roll > dens) continue;
       const h = terrain.heightAt(x, z), sl = terrain.slopeAt(x, z);
       terrain.weightsAt(x, z, sl, h, W);
-      if (W[2] > 0.3 || W[1] > 0.6 || sl > 0.45 || h > 210) continue;
+      if (W[2] > 0.3 || W[1] > 0.6 || sl > 0.45 || h > 210 || inRuin(x, z)) continue;
       const con = terrain.nz2.n2(x / 900, z / 900) + (h - 60) / 200 > 0.1;   // höher und in manchen Gegenden Nadelwald
       const kind = con ? 3 + (pick < 0.5 ? 0 : 1) : Math.floor(pick * 3);
       trees.push(x, h - 0.15, z, 0.75 + sc * 0.6, rot, kind);
@@ -214,7 +235,7 @@ export function createVegetation(scene, terrain) {
       const x = x0 + r() * SIZE, z = z0 + r() * SIZE, roll = r(), sc = r(), rot = r() * 6.283, kind = r.int(0, 2);
       const h = terrain.heightAt(x, z), sl = terrain.slopeAt(x, z);
       terrain.weightsAt(x, z, sl, h, W);
-      if (roll > 0.1 + W[2] * 0.9 + W[1] * 0.2) continue;
+      if (roll > 0.1 + W[2] * 0.9 + W[1] * 0.2 || inRuin(x, z)) continue;
       const s = (0.35 + Math.pow(sc, 2.2) * 2.6) * (1 + W[2]);
       rocks.push(x, h - s * 0.3, z, s, rot, kind);
     }
@@ -232,7 +253,7 @@ export function createVegetation(scene, terrain) {
     const fx = Math.floor(focus.x / SIZE), fz = Math.floor(focus.z / SIZE), R = Math.ceil(FAR / SIZE);
     ax.x = fx * SIZE; ax.z = fz * SIZE;
     anchor(group, ax.x, 0, ax.z);
-    for (const k of kinds) { k.near[0].count = k.near[1].count = 0; k.far[0].count = k.far[1].count = 0; }
+    for (const k of kinds) for (const m of [...k.near, ...k.far]) m.count = 0;
     for (const m of rockKinds) m.count = 0;
     for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
       const it = chunkItems(fx + dx, fz + dz);
@@ -245,9 +266,8 @@ export function createVegetation(scene, terrain) {
         q.setFromAxisAngle(up, t[i + 4]); sv.setScalar(t[i + 3]);
         pv.set(t[i] - ax.x, t[i + 1], t[i + 2] - ax.z);
         m4.compose(pv, q, sv);
-        const n = set[0].count++;
-        set[1].count++;
-        set[0].setMatrixAt(n, m4); set[1].setMatrixAt(n, m4);
+        const n = set[0].count;
+        for (const m of set) { m.count++; m.setMatrixAt(n, m4); }
         const v = ((t[i] * 13.1 + t[i + 2] * 7.7) % 1 + 1) % 1;
         col.setRGB(0.85 + v * 0.3, 0.88 + v * 0.22, 0.8 + v * 0.15);
         set[1].setColorAt(n, col);
