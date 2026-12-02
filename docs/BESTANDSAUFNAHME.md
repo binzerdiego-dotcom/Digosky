@@ -257,4 +257,4 @@ Folgen:
 - **Leistung:** Kein Nachteil. Nachbearbeitung kostet GPU-Zeit, darum die Qualitätsstufen aus Prompt 03a (Niedrig ohne SSAO/Tiefenschärfe).
 - **Risiko:** Lokales Öffnen per Doppelklick geht nicht mehr, nur noch über den lokalen Server oder GitHub Pages.
 
-**Entscheidung durch Diego:** siehe „Getroffene Entscheidungen“ in `FAHRPLAN_PROMPTS.md`.
+**Entscheidung durch Diego (02.12.2026): Variante C** – Module ohne Build mit aktuellem three.js. Festgehalten unter „Getroffene Entscheidungen“ in `FAHRPLAN_PROMPTS.md`.

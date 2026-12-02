@@ -65,7 +65,7 @@ Wird nach jedem Prompt aktualisiert. `[x]` = fertig, `[~]` = angefangen (die Not
 
 | Prompt | Stand | Version | Notiz |
 |---|---|---|---|
-| 00 Bestandsaufnahme | [~] | – | `docs/BESTANDSAUFNAHME.md` fertig (Systemkarte, 30 Bugs, Tastentabelle, Behalten/Ersetzen, Technik-Empfehlung). Fehlt: Diegos Technik-Entscheidung. Flug wurde nur im Code geprüft, nicht live. |
+| 00 Bestandsaufnahme | [x] | – | `docs/BESTANDSAUFNAHME.md` (Systemkarte, 30 Bugs, Tastentabelle, Behalten/Ersetzen, Technik-Empfehlung). Technik entschieden. Flug wurde nur im Code geprüft, nicht live. |
 | 01 Neue Code-Basis | [ ] | | |
 | 02 Steuerung | [ ] | | |
 | 03a Licht und Rendering im Stil der Vorlage | [ ] | | |
@@ -130,6 +130,8 @@ Wird nach jedem Prompt aktualisiert. `[x]` = fertig, `[~]` = angefangen (die Not
 
 **Getroffene Entscheidungen** (Technik aus Prompt 00, Wünsche von Diego unterwegs):
 - Grafikstil: stilisiert und malerisch nach `docs/stil/vorlage_01.png` (statt fotorealistisch).
+- **Technik (Prompt 00, Diego, 02.12.2026):** ES-Module ohne Build (`js/core`, `js/render`, `js/world`, `js/player`, `js/npc`, `js/ui`, `js/net`, `js/audio`) mit aktuellem three.js, fest auf eine Version eingestellt und samt Addons (Nachbearbeitung) im Repository unter `lib/three/` statt vom CDN. Neuanfang als Version 4.00; Versionen künftig als Git-Tags statt Dateikopien. Testen nur über lokalen Server (`.claude/launch.json`, Port 8346) oder GitHub Pages. Details: `docs/BESTANDSAUFNAHME.md`, Abschnitt 5.
+- Vorschlag (noch nicht von Diego bestätigt): Beta 3.49 bleibt als `DigoSky_Beta_3_49.html` online und wird im neuen Hauptmenü als „Classic“ verlinkt.
 
 ---
 
