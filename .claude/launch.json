@@ -4,8 +4,8 @@
     {
       "name": "digosky",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "http.server", "8346"],
-      "port": 8346
+      "runtimeArgs": ["tools/devserver.py", "8347"],
+      "port": 8347
     }
   ]
 }

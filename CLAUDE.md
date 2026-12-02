@@ -8,32 +8,36 @@ Hinweise für Claude Code zur Arbeit in diesem Repository.
 
 Sprache des Spiels, der Code-Kommentare und der Commits ist **Deutsch**.
 
-## Aufbau
+## Aufbau (ab Beta 4.00)
 
-- Das ganze Spiel steckt in **einer einzigen HTML-Datei** (HTML, CSS und JavaScript inline, rund 1,7 MB, knapp 10.000 Zeilen). Es gibt keinen Build, kein npm und keine Tests.
-- Einzige externe Abhängigkeit: **three.js r128** vom cdnjs-CDN (`<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js">`). Die API von r128 gilt. Neuere three.js-Funktionen gibt es hier nicht.
-- Texturen, Musik und Soundeffekte werden prozedural im Code erzeugt (Canvas, WebAudio, selbst gebaute WAV-Dateien). Es gibt keine Asset-Dateien.
-- Der Spielstand liegt in `localStorage` unter dem Schlüssel `digosky` (Objekt `save`, gespeichert mit `store()`).
-- Der Code ist sehr kompakt geschrieben: kurze Namen (`sfx`, `hgt`, `hbB`, `mcBuild` …) und lange Zeilen. Bleib bei diesem Stil und formatiere bestehenden Code nicht um.
-- Neue Funktionen einer Version kommen meist als eigener Abschnitt mit einem Kommentar-Kopf dazu, z. B. `/*==== 3.45: RAUMSTATION INNEN VERBESSERT – … ====*/`.
+- Seit 4.00 wird DigoSky nach `FAHRPLAN_PROMPTS.md` **von Grund auf neu gebaut**. Die alte Beta 3.49 (eine einzige HTML-Datei mit three.js r128) liegt unverändert als `DigoSky_Beta_3_49.html` daneben und bleibt spielbar.
+- **ES-Module ohne Build:** kein npm, kein Bundler, keine Tests. `index.html` lädt `js/main.js` als Modul; three.js kommt über eine Import-Map (`three` und `three/addons/`).
+- **three.js 0.187.0 (r187)** liegt im Repository unter `lib/three/` (`three.module.js`, `three.core.js`, ausgewählte Addons unter `lib/three/addons/`, Version in `lib/three/VERSION`). Nichts davon vom CDN laden und die Dateien dort nicht verändern. Ein Versionswechsel ist ein eigener Schritt: neues Paket von npm holen, `lib/three` ersetzen, Abkündigungen prüfen.
+- Ordner:
+  - `js/core/` – Version, Zustandsmaschine (`state.js`), Spielschleife mit festem Physik-Takt (`loop.js`), Ereignis-Bus (`bus.js`), Zufall mit Seed (`rng.js`), Simplex-Rauschen (`noise.js`), Floating Origin (`origin.js`), Eingabe (`input.js`), Spielstand (`save.js`)
+  - `js/render/` – Renderer, Licht, Himmel, später Nachbearbeitung
+  - `js/world/` – Gelände, Pflanzen, Planeten
+  - `js/player/` – Figur zu Fuss, Schiff
+  - `js/ui/` – Menüs und HUD (HTML/CSS, Stil in `css/style.css`)
+  - geplant: `js/npc/`, `js/net/`, `js/audio/` (erst anlegen, wenn sie gebraucht werden)
+- **Regeln für neuen Code:** lesbar schreiben (sprechende Namen, normale Zeilenlängen, Kommentare auf Deutsch), jede Datei hat oben einen kurzen Kommentar, wozu sie da ist. Systeme reden über den Ereignis-Bus oder klare Exporte miteinander, nicht über globale Variablen.
+- **Zufall:** Alles, was zur Welt gehört, kommt aus dem Seed der Welt (`rng.js`, `noise.js`). Kein `Math.random()` für Welt-Inhalte.
+- **Grosse Welt:** Welt-Positionen sind normale JS-Zahlen (64 Bit). Gezeichnet wird relativ zum Floating Origin (`origin.js`): ruhende Objekte mit `anchor()`, bewegte jedes Bild mit `toLocal()`. Nie Welt-Koordinaten direkt in `mesh.position` schreiben. Geglättete Kamera-Werte als Abstand zum Ziel speichern, nicht als lokale Position.
+- **Spielstand 2.0** liegt in `localStorage['digosky.v4']` (`format`, mehrere Welten mit eigenem Seed, Ort und Zustand je Welt). Gespeichert wird automatisch alle 5 s, beim Pausieren und beim Verlassen der Seite. Formatänderungen: `SAVE_FORMAT` hochzählen und in `migrate()` nachziehen. Der alte Schlüssel `digosky` gehört der Beta 3.49 und wird nicht angefasst.
+- Texturen, Musik und Klänge werden weiterhin prozedural im Code erzeugt.
 
-## Dateien und Versionen
+## Versionen
 
-- `index.html` ist **immer die aktuelle Version** und wird über GitHub Pages ausgeliefert (`.nojekyll` liegt bei).
-- `DigoSky_Beta_3_XX.html` sind die Stände der einzelnen Versionen. Die neueste ist inhaltlich gleich wie `index.html`. Ältere Versionsdateien werden nicht mehr geändert.
+- `index.html` (+ `js/`, `css/`, `lib/`) ist **immer die aktuelle Version** und wird über GitHub Pages ausgeliefert (`.nojekyll` liegt bei).
+- Jede Version bekommt einen **Git-Tag** `vX.XX` (z. B. `v4.00`). Es werden keine Versionsdateien mehr kopiert. Die alten `DigoSky_Beta_3_XX.html` bleiben als Archiv und werden nicht geändert.
 
 ## Ablauf bei einer neuen Version
 
-1. Änderungen in `index.html` machen.
-2. Versionsnummer an allen Stellen hochzählen, mindestens:
-   - `<title>DigoSky Beta 3.XX</title>`
-   - die Fusszeile im Menü: `DIGOSTUDIOS · BETA 3.XX`
-   - den Kommentar-Kopf des neuen Abschnitts
-   (Mit `grep -n "3\.XX"` die alte Nummer suchen und prüfen. Nicht jeder Treffer ist eine Versionsnummer, z. B. Zahlenwerte wie `3.45` im Code.)
-3. `index.html` als `DigoSky_Beta_3_XX.html` kopieren (Unterstriche statt Punkt).
-4. Beide Dateien zusammen committen. Format der Commit-Nachricht:
-   `DigoSky Beta 3.XX: kurze Beschreibung auf Deutsch`
-5. Auf `main` pushen. GitHub Pages stellt die Version dann unter https://binzerdiego-dotcom.github.io/Digosky/ online (dauert 1–2 Minuten). Danach prüfen, ob die Seite die neue Versionsnummer im Titel zeigt.
+1. Änderungen machen.
+2. Versionsnummer hochzählen: `js/core/version.js` (`VERSION`, steuert auch Fusszeile und Konsole) und `<title>DigoSky Beta X.XX</title>` in `index.html`.
+3. Committen. Format der Commit-Nachricht: `DigoSky Beta X.XX: kurze Beschreibung auf Deutsch`
+4. Tag setzen: `git tag vX.XX`
+5. Auf `main` pushen, mit Tags: `git push origin main --tags`. GitHub Pages stellt die Version dann unter https://binzerdiego-dotcom.github.io/Digosky/ online (dauert 1–2 Minuten). Danach prüfen, ob die Seite die neue Versionsnummer im Titel zeigt.
 
 ## Regeln von Diego automatisch übernehmen
 
@@ -51,6 +55,7 @@ Wenn Diego im Gespräch eine Regel, Vorliebe oder Arbeitsweise nennt, die erkenn
 
 ## Testen
 
-- Datei direkt im Browser öffnen oder einen einfachen lokalen Server starten (z. B. `python -m http.server`) und `index.html` aufrufen.
-- Mit **F3** blendet das Spiel eine Leistungsmessung ein. Auf flüssige Bildraten achten: Ruckler und Lags wurden in mehreren Versionen gezielt behoben (Culling, Detailstufen, Instanzen statt Einzel-Meshes, keine unnötigen PointLights).
+- **Nur über einen lokalen Server** (ES-Module laufen nicht per Doppelklick): `python tools/devserver.py` und http://localhost:8347/ öffnen. Der Server schaltet den Browser-Cache ab, damit geänderte Module sofort geladen werden. In Claude Code: Vorschau „digosky“ aus `.claude/launch.json`.
+- Mit **F3** blendet das Spiel die Leistungs- und Testanzeige ein (FPS, Zeichenaufrufe, Dreiecke, Kacheln, Welt-Position, Ursprung). Mit offener F3-Anzeige springt **F4** im Spiel 10 km weiter (Test für grosse Entfernungen).
+- Auf flüssige Bildraten achten (Detailstufen, Instanzen statt Einzel-Meshes, Culling, keine unnötigen PointLights).
 - Nach Änderungen die Browser-Konsole auf Fehler prüfen.

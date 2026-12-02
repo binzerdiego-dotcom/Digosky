@@ -66,7 +66,7 @@ Wird nach jedem Prompt aktualisiert. `[x]` = fertig, `[~]` = angefangen (die Not
 | Prompt | Stand | Version | Notiz |
 |---|---|---|---|
 | 00 Bestandsaufnahme | [x] | – | `docs/BESTANDSAUFNAHME.md` (Systemkarte, 30 Bugs, Tastentabelle, Behalten/Ersetzen, Technik-Empfehlung). Technik entschieden. Flug wurde nur im Code geprüft, nicht live. |
-| 01 Neue Code-Basis | [ ] | | |
+| 01 Neue Code-Basis | [x] | 4.00 | ES-Module + three.js r187 in `lib/three`, Zustandsmaschine, fester Physik-Takt, Ereignis-Bus, Floating Origin (getestet bei 20 km), Spielstand 2.0 mit mehreren Welten und Seed, Testwelt (Hügel, Felsen, Bäume aus dem Seed), Laufen und Schiff fliegen. Grafik und Figur sind bewusst Platzhalter (kommt in 03a/03b/13). |
 | 02 Steuerung | [ ] | | |
 | 03a Licht und Rendering im Stil der Vorlage | [ ] | | |
 | 03b Formen- und Material-Baukasten | [ ] | | |
@@ -131,6 +131,7 @@ Wird nach jedem Prompt aktualisiert. `[x]` = fertig, `[~]` = angefangen (die Not
 **Getroffene Entscheidungen** (Technik aus Prompt 00, Wünsche von Diego unterwegs):
 - Grafikstil: stilisiert und malerisch nach `docs/stil/vorlage_01.png` (statt fotorealistisch).
 - **Technik (Prompt 00, Diego, 02.12.2026):** ES-Module ohne Build (`js/core`, `js/render`, `js/world`, `js/player`, `js/npc`, `js/ui`, `js/net`, `js/audio`) mit aktuellem three.js, fest auf eine Version eingestellt und samt Addons (Nachbearbeitung) im Repository unter `lib/three/` statt vom CDN. Neuanfang als Version 4.00; Versionen künftig als Git-Tags statt Dateikopien. Testen nur über lokalen Server (`.claude/launch.json`, Port 8346) oder GitHub Pages. Details: `docs/BESTANDSAUFNAHME.md`, Abschnitt 5.
+- **Prompt 01:** Versionsname bleibt „Beta“ (Beta 4.00). Testserver `tools/devserver.py` (Port 8347, ohne Browser-Cache). Spielstand 2.0 unter `localStorage['digosky.v4']`; der alte Schlüssel `digosky` bleibt für Beta 3.49 unangetastet. Wer noch einen alten Spielstand hat, sieht im Menü einen Hinweis mit Link zu Beta 3.49.
 - Vorschlag (noch nicht von Diego bestätigt): Beta 3.49 bleibt als `DigoSky_Beta_3_49.html` online und wird im neuen Hauptmenü als „Classic“ verlinkt.
 
 ---
