@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DigoSky Beta 4.07</title>
+<title>DigoSky Beta 4.08</title>
 <link rel="preload" href="fonts/Nunito-Variable.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="css/style.css">
 <script type="importmap">
@@ -133,6 +133,17 @@
     <p id="bind-msg" class="note"></p>
     <div class="row"><button id="btn-bind-reset" class="btn"><span class="lbl">Alles zurücksetzen</span></button><button id="btn-controls-done" class="btn primary" data-back><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Fertig</span></button></div>
   </div>
+</div>
+
+<!-- Sternenkarte: Galaxie → System → Planet -->
+<div id="starmap" class="starmap" hidden>
+  <canvas id="starmap-canvas"></canvas>
+  <header class="sm-top">
+    <svg class="sm-logo"><use href="#logo"/></svg>
+    <nav id="sm-crumbs" class="sm-crumbs"></nav>
+  </header>
+  <aside id="sm-info" class="sm-info glass"></aside>
+  <footer id="sm-keys" class="sm-keys"></footer>
 </div>
 
 <noscript>DigoSky braucht JavaScript.</noscript>

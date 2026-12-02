@@ -23,6 +23,8 @@ import { initControls } from './ui/controls.js';
 import { initSettings, openSettings } from './ui/settings.js';
 import { subOpen } from './ui/screens.js';
 import { padNav } from './ui/padnav.js';
+import { createGalaxy } from './world/galaxy.js';
+import { openStarmap, closeStarmap, starmapTick, starmapOpen } from './ui/starmap.js';
 
 console.info('DigoSky Beta ' + VERSION + ' · three.js r' + THREE.REVISION);
 
@@ -122,12 +124,12 @@ defineState('foot', {
     hud.setHint(near ? K('interact') + ' Einsteigen' : '');
     if (near && hit('interact')) { setState('ship'); return; }
     if (hit('inventory')) hud.toast('Das Inventar kommt in einem späteren Update');
-    if (hit('map')) hud.toast('Die Karte kommt in einem späteren Update');
+    if (hit('map')) setState('map');
   },
 });
 
 defineState('ship', {
-  enter() { foot.show(false); ship.model.visible = true; ship.resetCam(); },
+  enter(data) { foot.show(false); ship.model.visible = true; if (!data?.fromMap) ship.resetCam(); },
   exit() { hud.showShip(false); },
   fixed(dt) { ship.fixed(dt, true); },
   frame(dt) {
@@ -141,6 +143,7 @@ defineState('ship', {
       : `${K('thrust')}/${K('brake')} Schub · ${steer} · ${K('rollL')}/${K('rollR')} rollen · ${K('boost')} Boost · ${K('rise')}/${K('sink')} steigen/sinken · ${K('gear')} Fahrwerk`);
     if (hit('gear')) { const g = ship.toggleGear(); hud.toast(g === null ? 'Am Boden bleibt das Fahrwerk draussen' : g ? 'Fahrwerk ausgefahren' : 'Fahrwerk eingefahren', 1.4); }
     if (hit('hyper')) hud.toast('Der Hyperraum kommt in einem späteren Update');
+    if (hit('map')) { setState('map'); return; }
     if (ex && hit('interact')) {
       const p = ship.exitPoint();
       foot.placeAt(p.x, p.z, p.yaw);
@@ -149,8 +152,30 @@ defineState('ship', {
   },
 });
 
+/* Sternenkarte: Galaxie der aktuellen Welt (aus ihrem Seed, erst beim ersten Öffnen erzeugt).
+   Solange sie offen ist, steht die Welt still und das 3D-Bild wird nicht gezeichnet. */
+let galaxy = null, mapReturn = 'foot';
+function worldGalaxy() {
+  const seed = save.currentWorld()?.seed ?? 1;
+  if (!galaxy || galaxy.seed !== seed) galaxy = createGalaxy(seed);
+  return galaxy;
+}
+defineState('map', {
+  enter(data, from) {
+    mapReturn = from === 'ship' ? 'ship' : 'foot';
+    hud.showHud(false); unlockPointer();
+    // Wo man ist: bis es Planeten gibt (Prompt 05), steht die Testwelt für die „Erde“ im Heimatsystem
+    openStarmap(worldGalaxy(), { system: 0, planet: 'Erde' }, () => setState(mapReturn, { fromMap: true }));
+  },
+  exit() { closeStarmap(); hud.showHud(true); lockPointer(); },
+  frame(dt) {
+    starmapTick(dt);
+    if (hit('map') && starmapOpen()) closeStarmap();
+  },
+});
+
 /* Vorbereitet für spätere Prompts – noch ohne Inhalt */
-for (const s of ['vehicle', 'station', 'map', 'hyper', 'dialog']) defineState(s, {});
+for (const s of ['vehicle', 'station', 'hyper', 'dialog']) defineState(s, {});
 
 /* Gemeinsam für alle Spielzustände: Ursprung mitziehen, Gelände nachladen, Licht folgen lassen */
 function beginFrame(focusW) {
@@ -166,7 +191,8 @@ function beginFrame(focusW) {
 /* ---------- Welt öffnen / speichern ---------- */
 function collect() {
   if (game.state === 'menu') return null;
-  return { mode: game.state === 'ship' ? 'ship' : 'foot', foot: foot.serialize(), ship: ship.serialize() };
+  const mode = game.state === 'map' ? mapReturn : game.state;
+  return { mode: mode === 'ship' ? 'ship' : 'foot', foot: foot.serialize(), ship: ship.serialize() };
 }
 save.setCollector(collect);
 save.startAutosave(() => !!save.currentWorld() && inGame());
@@ -222,7 +248,7 @@ function pauseGame(v) {
 }
 document.addEventListener('pointerlockchange', () => {
   // Esc gibt im Browser zuerst den Mauszeiger frei → dann pausieren
-  if (!locked() && inGame() && !game.paused) pauseGame(true);
+  if (!locked() && inGame() && !game.paused && game.state !== 'map') pauseGame(true);
 });
 canvas.addEventListener('click', () => { if (inGame() && !game.paused) lockPointer(); });
 initMenu({ play, resume: () => pauseGame(false), quit: quitToMenu, settings: openSettings });
@@ -252,7 +278,7 @@ const stats = startLoop({
     padNav(dt);
     menuTick();                 // nach dem Spielzustand: ein „Weiter“ per Knopf löst nicht gleich einen Sprung aus
     hud.hudTick(dt);
-    render();
+    if (game.state !== 'map') render();
     if (hud.debugOn()) hud.setDebug(debugText());
     endFrame();
   },
@@ -265,7 +291,7 @@ function teleport(dx) {
   hud.toast('Test: +' + dx / 1000 + ' km');
 }
 function debugText() {
-  const f = game.state === 'ship' ? ship.focus() : game.state === 'foot' ? foot.focus() : menuCam.focus;
+  const f = game.state === 'ship' || (game.state === 'map' && mapReturn === 'ship') ? ship.focus() : game.state === 'menu' ? menuCam.focus : foot.focus();
   const i = renderer.info.render, w = save.currentWorld();
   return [
     `FPS ${stats.fps.toFixed(0)} · Bild ${stats.frameMs.toFixed(1)} ms · Physik-Schritte ${stats.steps}`,
@@ -281,6 +307,6 @@ function debugText() {
   ].join('\n');
 }
 
-if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, setPaused, setState, pauseGame, QUALITY, applyGfx, terrain: terrainRef, input, ruins: () => ruins, outpost: () => outpost };
+if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, setPaused, setState, pauseGame, QUALITY, applyGfx, terrain: terrainRef, input, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy() };
 
 bus.on('saveError', () => hud.toast('Speichern fehlgeschlagen – Browser-Speicher voll?', 4));

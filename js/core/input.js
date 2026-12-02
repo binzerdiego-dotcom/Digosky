@@ -28,7 +28,6 @@ export const ACTIONS = [
   { id: 'punch', label: 'Schlagen', group: 'Zu Fuss', states: FOOT, keys: ['KeyF'], pad: 'B7' },
   { id: 'surrender', label: 'Ergeben', group: 'Zu Fuss', states: FOOT, keys: ['KeyG'], pad: 'B14' },
   { id: 'inventory', label: 'Inventar', group: 'Zu Fuss', states: FOOT, keys: ['Tab'], pad: 'B3' },
-  { id: 'map', label: 'Karte', group: 'Zu Fuss', states: FOOT, keys: ['KeyM'], pad: 'B8' },
   // Schiff
   { id: 'thrust', label: 'Schub', group: 'Schiff', states: SHIP, keys: ['KeyW'], pad: 'B7' },
   { id: 'brake', label: 'Bremsen / rückwärts', group: 'Schiff', states: SHIP, keys: ['KeyS'], pad: 'B6' },
@@ -45,6 +44,7 @@ export const ACTIONS = [
   { id: 'gear', label: 'Fahrwerk', group: 'Schiff', states: SHIP, keys: ['KeyL'], pad: 'B13' },
   // Beide
   { id: 'interact', label: 'Interagieren / Ein- und Aussteigen', group: 'Allgemein', states: ['foot', 'ship'], keys: ['KeyE'], pad: 'B2' },
+  { id: 'map', label: 'Sternenkarte', group: 'Allgemein', states: ['foot', 'ship', 'map'], keys: ['KeyM'], pad: 'B8' },
   { id: 'zoomIn', label: 'Kamera näher', group: 'Allgemein', states: ['foot', 'ship'], keys: ['WheelUp'], pad: 'B12' },
   { id: 'zoomOut', label: 'Kamera weiter weg', group: 'Allgemein', states: ['foot', 'ship'], keys: ['WheelDown'], pad: null },
   { id: 'pause', label: 'Pause', group: 'Allgemein', states: PLAY, keys: ['Escape', 'KeyP'], pad: 'B9', whilePaused: true, fixedKey: 'Escape' },

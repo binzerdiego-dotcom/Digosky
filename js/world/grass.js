@@ -8,6 +8,7 @@ import { rng, mixSeed } from '../core/rng.js';
 import { anchor } from '../core/origin.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { matteFoliage } from '../render/foliage.js';
+import { createSectored } from '../render/sectors.js';
 
 const CELL = 8, MAX = 60000, MAX_FLOWERS = 16000, BUILD_PER_FRAME = 6;
 const time = { value: 0 };
@@ -89,24 +90,14 @@ export function createGrass(scene, terrain) {
   const fade = { value: 30 };
   windShader(mat, fade, false);
   const geo = clumpGeometry();
-  const mesh = new THREE.InstancedMesh(geo, mat, MAX);
-  mesh.count = 0;
-  mesh.frustumCulled = false;
-  mesh.receiveShadow = true;
-  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  mesh.setColorAt(0, new THREE.Color());
-  scene.add(mesh);
-
   const fmat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, envMapIntensity: 0.6 });
   windShader(fmat, fade, true);
   const fgeo = flowerGeometry();
-  const fmesh = new THREE.InstancedMesh(fgeo, fmat, MAX_FLOWERS);
-  fmesh.count = 0;
-  fmesh.frustumCulled = false;
-  fmesh.receiveShadow = true;
-  fmesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  fmesh.setColorAt(0, new THREE.Color());
-  scene.add(fmesh);
+  /* 6 Tortenstücke + Kern um den Fokus: Gras hinter der Kamera wird nicht gezeichnet */
+  const group = new THREE.Group();
+  scene.add(group);
+  const blades = createSectored(group, [{ geo, mat, color: true }], { sectors: 6, perSector: Math.ceil(MAX / 4), core: 10, coreMax: 9000 });
+  const blooms = createSectored(group, [{ geo: fgeo, mat: fmat, color: true }], { sectors: 6, perSector: Math.ceil(MAX_FLOWERS / 4), core: 10, coreMax: 2500 });
 
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pv = new THREE.Vector3(), sv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   const cells = new Map();     // "cx,cz" → Float32Array [x,y,z,s,rot,r,g,b]*
@@ -184,44 +175,38 @@ export function createGrass(scene, terrain) {
     if (!dirty && fx === lastFx && fz === lastFz) return;
     dirty = false; lastFx = fx; lastFz = fz;
     ax = fx * CELL; az = fz * CELL;
-    anchor(mesh, ax, 0, az);
-    anchor(fmesh, ax, 0, az);
-    const M = mesh.instanceMatrix.array, C = mesh.instanceColor.array;
-    const FM = fmesh.instanceMatrix.array, FC = fmesh.instanceColor.array;
-    let n = 0, fn = 0;
+    anchor(group, ax, 0, az);
+    blades.begin(focus.x - ax, focus.z - az); blooms.begin(focus.x - ax, focus.z - az);
     const r2 = (radius + CELL) ** 2;
     for (const [key, c] of cells) {
-      const ddx = c.x0 + CELL / 2 - focus.x, ddz = c.z0 + CELL / 2 - focus.z;
-      if (ddx * ddx + ddz * ddz > r2) {
+      const ddx = c.x0 + CELL / 2 - focus.x, ddz = c.z0 + CELL / 2 - focus.z, d2 = ddx * ddx + ddz * ddz;
+      if (d2 > r2) {
         if (Math.abs(c.x0 / CELL - fx) > R + 4 || Math.abs(c.z0 / CELL - fz) > R + 4) cells.delete(key);
         continue;
       }
-      const ox = c.x0 - ax, oz = c.z0 - az;
-      const k = Math.min(c.cols.length / 3, MAX - n);
-      if (k > 0) {
-        M.set(c.mats.subarray(0, k * 16), n * 16);
-        C.set(c.cols.subarray(0, k * 3), n * 3);
-        for (let i = n; i < n + k; i++) { M[i * 16 + 12] += ox; M[i * 16 + 14] += oz; }
-        n += k;
-      }
-      const f = Math.min(c.fcols.length / 3, MAX_FLOWERS - fn);
-      if (f > 0) {
-        FM.set(c.fmats.subarray(0, f * 16), fn * 16);
-        FC.set(c.fcols.subarray(0, f * 3), fn * 3);
-        for (let i = fn; i < fn + f; i++) { FM[i * 16 + 12] += ox; FM[i * 16 + 14] += oz; }
-        fn += f;
-      }
+      // im Ausblend-Rand lichter (dort schrumpfen die Büschel ohnehin, also fällt es nicht auf);
+      // die Büschel liegen zufällig gemischt, darum ist der vordere Teil einer Zelle eine gleichmässige Auswahl
+      const frac = Math.min(1, Math.max(0.5, 1 - (Math.sqrt(d2) / radius - 0.7) * 1.6));
+      const ox = c.x0 - ax, oz = c.z0 - az, lx = ox + CELL / 2, lz = oz + CELL / 2;
+      copyCell(blades.pick(lx, lz), c.mats, c.cols, Math.round(c.cols.length / 3 * frac), ox, oz);
+      copyCell(blooms.pick(lx, lz), c.fmats, c.fcols, c.fcols.length / 3, ox, oz);
     }
-    mesh.count = n;
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.instanceColor.needsUpdate = true;
-    fmesh.count = fn;
-    fmesh.instanceMatrix.needsUpdate = true;
-    fmesh.instanceColor.needsUpdate = true;
+    blades.finish(); blooms.finish();
+  }
+
+  /* Vorberechnete Matrizen einer Zelle in einen Sektor kopieren und an die Zellecke verschieben */
+  function copyCell(s, mats, cols, want, ox, oz) {
+    const k = Math.min(want, s.cap - s.count);
+    if (k <= 0) return;
+    const m = s.meshes[0], M = m.instanceMatrix.array, C = m.instanceColor.array, n = s.count;
+    M.set(mats.subarray(0, k * 16), n * 16);
+    C.set(cols.subarray(0, k * 3), n * 3);
+    for (let i = n; i < n + k; i++) { M[i * 16 + 12] += ox; M[i * 16 + 14] += oz; }
+    s.count += k;
   }
 
   return {
-    update, setQuality, count: () => mesh.count, flowers: () => fmesh.count,
-    dispose() { scene.remove(mesh, fmesh); mesh.dispose(); geo.dispose(); fmesh.dispose(); fgeo.dispose(); },
+    update, setQuality, count: () => blades.total(), flowers: () => blooms.total(),
+    dispose() { blades.dispose(); blooms.dispose(); scene.remove(group); geo.dispose(); fgeo.dispose(); },
   };
 }

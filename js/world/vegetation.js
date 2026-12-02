@@ -11,10 +11,12 @@ import { ruinSite, RUIN_RADIUS } from './ruins.js';
 import { inOutpost } from './outpost.js';
 import { makeBarkTexture, makeLeafTexture, makeNeedleTexture, makeGroundTextures } from '../render/textures.js';
 import { SIZE } from './terrain.js';
+import { createSectored } from '../render/sectors.js';
 
-const NEAR = 380;          // bis hier volle Bäume
+const CLOSE = 160;         // bis hier volle Bäume mit Schatten (Schattenbereich ist kleiner)
+const NEAR = 380;          // bis hier volle Bäume ohne Schatten
 const FAR = 1500;          // bis hier vereinfachte Bäume
-const MAX_NEAR = 2500, MAX_FAR = 9000, MAX_ROCKS = 6000;
+const MAX_CLOSE = 900, MAX_MID = 1100, MAX_FAR = 3600, MAX_ROCKS = 2000;   // je Art und Sektor
 
 /* ---------- Bausteine ---------- */
 /* Verjüngtes, leicht gebogenes Rohr entlang Punkten (Stamm, Ast) */
@@ -50,8 +52,8 @@ function card(center, size, rotY, tilt, crownC, droop = 0, aspect = 1) {
 }
 
 /* Geschlossenes Kronen-Volumen für die Fern-Stufe (Blatt-Karten verschwinden in der Ferne durch Mipmaps) */
-function crownBlob(center, rx, ry, rz, r) {
-  const g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position, v = new THREE.Vector3();
+function crownBlob(center, rx, ry, rz, r, detail = 2) {
+  const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, v = new THREE.Vector3();
   const o1 = r() * 10, o2 = r() * 10;
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
@@ -63,11 +65,21 @@ function crownBlob(center, rx, ry, rz, r) {
   return g;
 }
 
+/* Stamm für die Fern-Stufe: schlanker, offener Kegel mit 5 Seiten (10 Dreiecke statt 120) */
+function farTrunk(r0, h, lean) {
+  const g = new THREE.CylinderGeometry(r0 * 0.35, r0, h, 5, 1, true).translate(0, h / 2 - 0.3, 0);
+  if (lean) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const t = Math.max(0, p.getY(i)) / h; p.setXYZ(i, p.getX(i) + lean.x * t, p.getY(i), p.getZ(i) + lean.z * t); } }
+  g.deleteAttribute('uv');
+  g.computeVertexNormals();
+  return g;
+}
+
 function broadleaf(seed, lod) {
   const r = rng(seed), H = r.range(7, 11), bark = [], leaf = [];
   const lean = new THREE.Vector3(r.range(-0.4, 0.4), 0, r.range(-0.4, 0.4));
   const pts = [new THREE.Vector3(0, -0.3, 0), new THREE.Vector3(lean.x * 0.3, H * 0.3, lean.z * 0.3), new THREE.Vector3(lean.x * 0.6, H * 0.55, lean.z * 0.6), new THREE.Vector3(lean.x, H * 0.8, lean.z)];
-  bark.push(tube(pts, r.range(0.28, 0.38), 0.08, lod ? 5 : 9));
+  const r0 = r.range(0.28, 0.38);
+  bark.push(lod ? farTrunk(r0, H * 0.75, lean) : tube(pts, r0, 0.08, 9));
   const crownC = new THREE.Vector3(lean.x, H * 0.72, lean.z), CR = r.range(3, 4.2);
   const nb = lod ? 0 : r.int(5, 7);
   const tips = [];
@@ -82,7 +94,7 @@ function broadleaf(seed, lod) {
   if (lod) {
     for (let i = 0; i < 3; i++) {
       const c = crownC.clone().add(new THREE.Vector3(r.range(-1, 1) * CR * 0.35, r.range(-0.3, 0.5) * CR * 0.5, r.range(-1, 1) * CR * 0.35));
-      leaf.push(crownBlob(c, CR * r.range(0.7, 0.85), CR * r.range(0.6, 0.75), CR * r.range(0.7, 0.85), r));
+      leaf.push(crownBlob(c, CR * r.range(0.7, 0.85), CR * r.range(0.6, 0.75), CR * r.range(0.7, 0.85), r, 1));
     }
     return { bark: mergeGeometries(bark.map((g) => { g.deleteAttribute('uv'); return g; })), leaf: mergeGeometries(leaf), h: H };
   }
@@ -101,7 +113,8 @@ function broadleaf(seed, lod) {
 
 function conifer(seed, lod) {
   const r = rng(seed), H = r.range(11, 17), bark = [], leaf = [];
-  bark.push(tube([new THREE.Vector3(0, -0.3, 0), new THREE.Vector3(0, H * 0.5, 0), new THREE.Vector3(0, H, 0)], r.range(0.25, 0.33), 0.04, lod ? 5 : 8));
+  const r0 = r.range(0.25, 0.33);
+  bark.push(lod ? farTrunk(r0, H * 0.5, null) : tube([new THREE.Vector3(0, -0.3, 0), new THREE.Vector3(0, H * 0.5, 0), new THREE.Vector3(0, H, 0)], r0, 0.04, 8));
   const axisC = new THREE.Vector3(0, H * 0.55, 0);
   if (lod) {
     for (let w = 0; w < 4; w++) {
@@ -190,24 +203,28 @@ export function createVegetation(scene, terrain) {
 
   const group = new THREE.Group();
   scene.add(group);
-  /* Arten: je Art ein InstancedMesh für Rinde und eines für Laub, nah und fern */
+  /* Arten: je Art drei Stufen – nah mit Schatten (ein Stück), mittel und fern (je 4 Sektoren nach
+     Richtung, damit alles hinter der Kamera weggeschnitten wird). Teile: Rinde, Laub, Kronenkern. */
   const kinds = [];
   const addKind = (build, leafMat, s, farLeafMat) => {
     const near = build(s, 0), far = build(s, 1);
-    const mk = (geo, mat, max, shadow) => { const m = new THREE.InstancedMesh(geo, mat, max); m.count = 0; m.castShadow = shadow; m.receiveShadow = true; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(m); return m; };
+    const nearParts = [
+      { geo: near.bark, mat: barkMat }, { geo: near.leaf, mat: leafMat, color: true, noAO: true }, { geo: near.core, mat: farLeafMat, shadow: false },
+    ];
     kinds.push({
-      near: [mk(near.bark, barkMat, MAX_NEAR, true), mk(near.leaf, leafMat, MAX_NEAR, true), mk(near.core, farLeafMat, MAX_NEAR, false)],
-      far: [mk(far.bark, farBarkMat, MAX_FAR, false), mk(far.leaf, farLeafMat, MAX_FAR, false)],
-      conifer: build === conifer,
+      close: createSectored(group, nearParts, { sectors: 1, perSector: MAX_CLOSE, castShadow: true }),
+      mid: createSectored(group, nearParts, { sectors: 4, perSector: MAX_MID }),
+      far: createSectored(group, [{ geo: far.bark, mat: farBarkMat }, { geo: far.leaf, mat: farLeafMat, color: true }], { sectors: 4, perSector: MAX_FAR, receiveShadow: false }),
     });
-    kinds[kinds.length - 1].near[1].userData.noAO = true;   // Blatt-Karten nicht in die Umgebungsverdeckung
   };
   addKind(broadleaf, leafMats[0], mixSeed(seed, 101), farLeafMats[0]);
   addKind(broadleaf, leafMats[1], mixSeed(seed, 102), farLeafMats[1]);
   addKind(broadleaf, leafMats[0], mixSeed(seed, 103), farLeafMats[0]);
   addKind(conifer, leafMats[2], mixSeed(seed, 104), farLeafMats[2]);
   addKind(conifer, leafMats[2], mixSeed(seed, 105), farLeafMats[2]);
-  const rockKinds = [0, 1, 2].map((i) => { const m = new THREE.InstancedMesh(boulder(mixSeed(seed, 200 + i), terrain.nz), rockMat, MAX_ROCKS); m.count = 0; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; group.add(m); return m; });
+  const rockGeos = [0, 1, 2].map((i) => boulder(mixSeed(seed, 200 + i), terrain.nz));
+  const rockKinds = rockGeos.map((geo) => createSectored(group, [{ geo, mat: rockMat }], { sectors: 4, perSector: MAX_ROCKS, castShadow: true }));
+  const allSets = () => [...kinds.flatMap((k) => [k.close, k.mid, k.far]), ...rockKinds];
 
   /* Pro Kachel: Liste von Bäumen/Felsen (einmal berechnet, dann zwischengespeichert) */
   const cache = new Map();
@@ -254,45 +271,50 @@ export function createVegetation(scene, terrain) {
     const fx = Math.floor(focus.x / SIZE), fz = Math.floor(focus.z / SIZE), R = Math.ceil(FAR / SIZE);
     ax.x = fx * SIZE; ax.z = fz * SIZE;
     anchor(group, ax.x, 0, ax.z);
-    for (const k of kinds) for (const m of [...k.near, ...k.far]) m.count = 0;
-    for (const m of rockKinds) m.count = 0;
+    const lfx = focus.x - ax.x, lfz = focus.z - ax.z;
+    for (const set of allSets()) set.begin(lfx, lfz);
     for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
       const it = chunkItems(fx + dx, fz + dz);
       const t = it.trees;
       for (let i = 0; i < t.length; i += 6) {
         const d = Math.hypot(t[i] - focus.x, t[i + 2] - focus.z);
         if (d > FAR) continue;
-        const k = kinds[t[i + 5]], set = d < NEAR ? k.near : k.far, cap = d < NEAR ? MAX_NEAR : MAX_FAR;
-        if (set[0].count >= cap) continue;
+        const k = kinds[t[i + 5]], set = d < CLOSE ? k.close : d < NEAR ? k.mid : k.far;
         q.setFromAxisAngle(up, t[i + 4]); sv.setScalar(t[i + 3]);
         pv.set(t[i] - ax.x, t[i + 1], t[i + 2] - ax.z);
         m4.compose(pv, q, sv);
-        const n = set[0].count;
-        for (const m of set) { m.count++; m.setMatrixAt(n, m4); }
         const v = ((t[i] * 13.1 + t[i + 2] * 7.7) % 1 + 1) % 1;
         col.setRGB(0.85 + v * 0.3, 0.88 + v * 0.22, 0.8 + v * 0.15);
-        set[1].setColorAt(n, col);
+        set.add(pv.x, pv.z, m4, col);
       }
       const ro = it.rocks;
       for (let i = 0; i < ro.length; i += 6) {
         const d = Math.hypot(ro[i] - focus.x, ro[i + 2] - focus.z);
         if (d > FAR * 0.6) continue;
-        const m = rockKinds[ro[i + 5]];
-        if (m.count >= MAX_ROCKS) continue;
         q.setFromAxisAngle(up, ro[i + 4]); sv.setScalar(ro[i + 3]);
         pv.set(ro[i] - ax.x, ro[i + 1], ro[i + 2] - ax.z);
-        m.setMatrixAt(m.count++, m4.compose(pv, q, sv));
+        rockKinds[ro[i + 5]].add(pv.x, pv.z, m4.compose(pv, q, sv));
       }
     }
-    for (const k of kinds) for (const m of [...k.near, ...k.far]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
-    for (const m of rockKinds) m.instanceMatrix.needsUpdate = true;
+    for (const set of allSets()) set.finish();
     // Speicher: ferne Kacheln aus dem Zwischenspeicher werfen
     for (const key of cache.keys()) { const [cx, cz] = key.split(',').map(Number); if (Math.abs(cx - fx) > R + 3 || Math.abs(cz - fz) > R + 3) cache.delete(key); }
     ready = true;
   }
 
+  /* Vorrechnen: pro Bild eine noch fehlende Kachel im Ring um die Sichtweite berechnen, damit beim
+     Kachelwechsel nichts mehr gerechnet werden muss (sonst kurzer Ruckler). */
+  function prefetch(focus) {
+    const fx = Math.floor(focus.x / SIZE), fz = Math.floor(focus.z / SIZE), R = Math.ceil(FAR / SIZE) + 1;
+    for (let d = R - 1; d <= R; d++) for (let dz = -d; dz <= d; dz++) for (let dx = -d; dx <= d; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dz)) !== d) continue;
+      if (!cache.has((fx + dx) + ',' + (fz + dz))) { chunkItems(fx + dx, fz + dz); return; }
+    }
+  }
+
   return {
-    update(focus, moved) { if (moved || !ready) rebuild(focus); },
-    dispose() { scene.remove(group); group.traverse((o) => { if (o.isInstancedMesh) o.dispose(); }); },
+    update(focus, moved) { if (moved || !ready) rebuild(focus); else prefetch(focus); },
+    count: () => kinds.reduce((n, k) => n + k.close.total() + k.mid.total() + k.far.total(), 0),
+    dispose() { scene.remove(group); group.traverse((o) => { if (o.isInstancedMesh) o.dispose(); }); rockGeos.forEach((g) => g.dispose()); },
   };
 }

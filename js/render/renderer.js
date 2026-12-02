@@ -17,7 +17,8 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
 export const scene = new THREE.Scene();
-export const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 12000);
+// Nahebene 0,2 m statt 0,1 m: doppelte Tiefengenauigkeit in der Ferne (weniger Flimmern, wo sich Flächen schneiden)
+export const camera = new THREE.PerspectiveCamera(62, 1, 0.2, 12000);
 
 /* ---------- Sonne und Himmel ---------- */
 export const SUN_DIR = new THREE.Vector3();
@@ -78,14 +79,16 @@ updateEnvironment();
 /* ---------- Qualitätsstufen ---------- */
 export const QUALITY = {
   niedrig: { label: 'Niedrig', pr: 1, shadow: 1024, shadowArea: 70, post: false, ao: false, grass: 0.35 },
-  mittel: { label: 'Mittel', pr: 1, shadow: 2048, shadowArea: 90, post: true, ao: false, grass: 0.6 },
-  hoch: { label: 'Hoch', pr: 1, shadow: 2048, shadowArea: 110, post: true, ao: true, grass: 0.85 },
+  mittel: { label: 'Mittel', pr: 1, shadow: 2048, shadowArea: 90, post: false, ao: false, grass: 0.6 },
+  hoch: { label: 'Hoch', pr: 1, shadow: 2048, shadowArea: 110, post: false, ao: false, grass: 0.85 },
   ultra: { label: 'Ultra', pr: 2, shadow: 4096, shadowArea: 130, post: true, ao: true, grass: 1 },
 };
 export const QUALITY_ORDER = ['niedrig', 'mittel', 'hoch', 'ultra'];
 export let quality = QUALITY.hoch;
 export let qualityName = 'hoch';
 
+/* Nachbearbeitung nur, wenn es einen Effekt gibt (Umgebungsverdeckung auf Ultra). Ohne Effekt zeichnet der
+   Renderer direkt mit Kantenglättung – ein leerer Composer kostet auf Laptop-Grafik sonst viele Millisekunden. */
 let composer = null, gtao = null;
 function buildComposer() {
   composer?.dispose();

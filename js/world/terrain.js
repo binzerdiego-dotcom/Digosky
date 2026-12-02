@@ -10,7 +10,8 @@ import { makeGroundTextures } from '../render/textures.js';
 
 export const SIZE = 256;   // Kantenlänge einer Kachel in Metern
 const RING = 6;            // Kacheln in jede Richtung (13×13 ≈ 1,6 km Sichtweite)
-const BUDGET = 2;          // neue Kacheln pro Bild
+const BUDGET = 3;          // höchstens so viele neue Kacheln pro Bild …
+const BUDGET_MS = 4;       // … und nur, solange das Bild noch Zeit hat (mindestens eine)
 const LOD = (d) => (d <= 1 ? 64 : d <= 3 ? 32 : 16);
 const SKIRT = 10;
 
@@ -158,8 +159,9 @@ export function createTerrain(scene, seed) {
     }
     want.sort((a, b) => a[3] - b[3]);
     let made = 0;
+    const t0 = performance.now();
     for (const [cx, cz, d] of want) {
-      if (made >= budget) break;
+      if (made >= budget || (made > 0 && budget < 100 && performance.now() - t0 > BUDGET_MS)) break;
       const key = cx + ',' + cz, segs = LOD(d), c = chunks.get(key);
       if (c && c.segs === segs) continue;
       if (c && Math.abs(c.segs - segs) < 1) continue;
