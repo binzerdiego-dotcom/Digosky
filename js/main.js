@@ -9,13 +9,14 @@ import { origin, updateOrigin, setOrigin, toLocal } from './core/origin.js';
 import * as input from './core/input.js';
 import { initInput, pollInput, hit, label, endFrame, lockPointer, unlockPointer, locked, device, findConflicts, padDebug } from './core/input.js';
 import * as save from './core/save.js';
-import { renderer, scene, camera, canvas, followCamera, render, setQuality, setCloudTime, setViewShift, setAltitude, QUALITY } from './render/renderer.js';
+import { renderer, scene, camera, canvas, followCamera, render, setQuality, setCloudTime, setViewShift, setAltitude, setLocalUp, QUALITY } from './render/renderer.js';
 import { createTerrain, RADIUS } from './world/terrain.js';
 import { createVegetation, vegetationTime } from './world/vegetation.js';
 import { createGrass, grassTime } from './world/grass.js';
 import { createRuins } from './world/ruins.js';
 import { createOutpost, outpostSite } from './world/outpost.js';
-import { createFoot } from './player/foot.js';
+import { createFoot, frameAt } from './player/foot.js';
+import { PLANET_AXIS } from './world/planetshape.js';
 import { createShip } from './player/ship.js';
 import { initMenu, showMenu, showPause, menuTick } from './ui/menu.js';
 import * as hud from './ui/hud.js';
@@ -71,11 +72,11 @@ const findSpawn = () => outpostSite(terrainRef.current).spawn;
 /* Hauptmenü-Szene: Kamera schwebt langsam vor einem Blickpunkt hin und her (kein voller Kreis, damit
    der Bildaufbau stimmt). Ohne gespielte Welt zeigt sie den Aussenposten mit geparktem Schiff. */
 const menuCam = { focus: { x: 0, y: 0, z: 0 }, base: 0, r: 26, h: 7, t: 0 };
-const focusLocal = new THREE.Vector3(), camW = { x: 0, y: 0, z: 0 }, grassAt = { x: 0, y: 0, z: 0 };
+const focusLocal = new THREE.Vector3(), camW = { x: 0, y: 0, z: 0 }, grassAt = { x: 0, y: 0, z: 0 }, upV = new THREE.Vector3();
 
 function menuSceneAtOutpost() {
   const o = outpostSite(terrainRef.current), sp = o.spawn;
-  ship.placeAt(sp.x, sp.z + 16, Math.PI);
+  ship.placeAt({ x: sp.x, y: 0, z: sp.z + 16 }, Math.PI);
   // Blickpunkt zwischen Posten und Schiff, Kamera von der Seite des Startpunkts
   menuCam.focus = { x: (o.x + sp.x) / 2 + 1, y: 0, z: (o.z + sp.z + 16) / 2 };
   menuCam.base = Math.atan2(sp.z - 10 - menuCam.focus.z, sp.x - 8 - menuCam.focus.x);
@@ -103,6 +104,7 @@ defineState('menu', {
     toLocal({ x: f.x, y: gy + 2.2, z: f.z }, focusLocal);
     camera.up.set(0, 1, 0);
     camera.lookAt(focusLocal);
+    setLocalUp(upV.set(0, 1, 0));
     t.update(f);
     veg.update(f);
     ruins.update(f);
@@ -145,8 +147,8 @@ defineState('ship', {
     if (hit('hyper')) hud.toast('Der Hyperraum kommt in einem späteren Update');
     if (hit('map')) { setState('map'); return; }
     if (ex && hit('interact')) {
-      const p = ship.exitPoint();
-      foot.placeAt(p.x, p.z, p.yaw);
+      const e = ship.exitPoint();
+      foot.placeAt(e.p, e.yaw);
       setState('foot');
     }
   },
@@ -164,7 +166,7 @@ defineState('map', {
   enter(data, from) {
     mapReturn = from === 'ship' ? 'ship' : 'foot';
     hud.showHud(false); unlockPointer();
-    // Wo man ist: bis es Planeten gibt (Prompt 05), steht die Testwelt für die „Erde“ im Heimatsystem
+    // Wo man ist: die Welt ist die „Erde“ im Heimatsystem (weitere Planeten zum Landen in 05c/08)
     openStarmap(worldGalaxy(), { system: 0, planet: 'Erde' }, () => setState(mapReturn, { fromMap: true }));
   },
   exit() { closeStarmap(); hud.showHud(true); lockPointer(); },
@@ -183,8 +185,10 @@ function beginFrame(focusW) {
   updateOrigin(focusW);
   const t = terrainRef.current;
   t.update(focusW);
+  // Himmel, Sonne und Licht folgen dem Ort auf der Kugel
+  setLocalUp(t.upAt(focusW, upV));
   // Höhe über Grund: Sichtweite anpassen; weit oben keine Pflanzen (zu klein, kosten nur Zeit)
-  const alt = focusW.y - t.heightAt(focusW.x, focusW.z), ra = RADIUS + Math.max(0, alt);
+  const alt = t.altitude(focusW), ra = RADIUS + Math.max(0, alt);
   setAltitude(alt, Math.sqrt(Math.max(0, ra * ra - RADIUS * RADIUS)));
   const high = alt > 2500, grassOff = alt > 50;      // Gras reicht nur ~40 m weit: von weiter oben nicht sichtbar
   let force = false;
@@ -218,8 +222,8 @@ function play(id) {
     foot.restore(d.foot);
   } else {
     const sp = findSpawn();
-    foot.placeAt(sp.x, sp.z, 0);
-    ship.placeAt(sp.x, sp.z + 16, Math.PI);   // Schiff steht vor der Figur, Nase zur Seite
+    foot.placeAt({ x: sp.x, y: 0, z: sp.z }, 0);
+    ship.placeAt({ x: sp.x, y: 0, z: sp.z + 16 }, Math.PI);   // Schiff steht vor der Figur, Nase zur Seite
   }
   const mode = d && d.mode === 'ship' ? 'ship' : 'foot';
   const f = mode === 'ship' ? ship.focus() : foot.focus();
@@ -238,9 +242,13 @@ function play(id) {
 function quitToMenu() {
   save.saveNow('menü');
   const f = game.state === 'ship' ? ship.focus() : foot.focus();
-  menuCam.focus = { x: f.x, y: f.y, z: f.z };
-  menuCam.base = Math.atan2(camera.position.z + origin.z - f.z, camera.position.x + origin.x - f.x);
-  menuCam.r = 18; menuCam.h = 5; menuCam.t = 0;
+  if (Math.hypot(f.x, f.z) < 15000 && Math.abs(f.y) < 3000) {
+    // nahe am Start („oben“ ≈ +Y): das Menü zeigt die Stelle, wo man aufgehört hat
+    menuCam.focus = { x: f.x, y: f.y, z: f.z };
+    menuCam.base = Math.atan2(camera.position.z + origin.z - f.z, camera.position.x + origin.x - f.x);
+    menuCam.r = 18; menuCam.h = 5;
+  } else menuSceneAtOutpost();      // weiter weg: zurück zum Aussenposten
+  menuCam.t = 0;
   save.closeWorld();
   setPaused(false);
   setState('menu');
@@ -297,17 +305,43 @@ const stats = startLoop({
 });
 
 /* ---------- Test- und Leistungsanzeige (F3) ---------- */
-function teleport(dx) {
-  if (game.state === 'ship') { const s = ship.s; s.wp.x += dx; const h = terrainRef.current.heightAt(s.wp.x, s.wp.z) + 40; if (s.wp.y < h) s.wp.y = h; }
-  else { const p = foot.p.wp; foot.placeAt(p.x + dx, p.z, foot.p.yaw); }
-  hud.toast('Test: +' + dx / 1000 + ' km');
+/* Test: dist Meter in Blickrichtung über die Kugel springen (F4: 10 km) */
+function teleport(dist) {
+  const isShip = game.state === 'ship', p = isShip ? ship.s.wp : foot.p.wp, t = terrainRef.current;
+  const d = [0, 0, 0];
+  t.dirOf(p, d);
+  // Richtung: Blick der Kamera, in die Bodenebene gelegt
+  const up = upV.set(d[0], d[1], d[2]), fw = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+  fw.addScaledVector(up, -fw.dot(up)).normalize();
+  const a = dist / RADIUS, q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3().crossVectors(up, fw).normalize(), a);
+  const nd = up.clone().applyQuaternion(q), target = { x: nd.x * RADIUS, y: nd.y * RADIUS - RADIUS, z: nd.z * RADIUS };
+  if (isShip) {
+    const s = ship.s, alt = Math.max(40, t.altitude(s.wp));
+    t.surfacePoint(nd.x, nd.y, nd.z, s.wp, alt);
+    s.q.premultiply(q); s.vel.applyQuaternion(q); s.camInit = false;
+  } else foot.placeAt(target, foot.p.yaw);
+  hud.toast('Test: +' + dist / 1000 + ' km');
 }
 /* Test für Prompt 05a: Schiff 3100 km über den Boden setzen, Nase nach unten – dann ohne Ladebild landen */
 function toOrbit() {
-  const s = ship.s;
-  s.wp.y += 3100000; s.vel.set(0, 0, 0); s.grounded = false; s.gearDown = false;
-  s.q.setFromEuler(new THREE.Euler(-1.2, 0, 0)); s.camInit = false;
+  const s = ship.s, up = terrainRef.current.upAt(s.wp, upV);
+  s.wp.x += up.x * 3100000; s.wp.y += up.y * 3100000; s.wp.z += up.z * 3100000;
+  s.vel.set(0, 0, 0); s.grounded = false; s.gearDown = false;
+  frameAt(up, s.q).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.2, 0, 0))); s.camInit = false;
   hud.toast('Test: Orbit, 3100 km hoch');
+}
+/* Ort auf dem Planeten für die Testanzeige: Breite/Länge (Grad), Höhe über dem Meer */
+function placeText(f) {
+  const t = terrainRef.current, d = [0, 0, 0];
+  t.dirOf(f, d);
+  const A = PLANET_AXIS, lat = Math.asin(d[0] * A[0] + d[1] * A[1] + d[2] * A[2]) * 180 / Math.PI;
+  // Länge um die Planetenachse, 0° am Startpunkt
+  const ax = new THREE.Vector3(...A), dv = new THREE.Vector3(...d);
+  const ref = new THREE.Vector3(0, 1, 0).addScaledVector(ax, -ax.y).normalize(), east = new THREE.Vector3().crossVectors(ax, ref);
+  dv.addScaledVector(ax, -dv.dot(ax));
+  const lon = Math.atan2(dv.dot(east), dv.dot(ref)) * 180 / Math.PI;
+  const h = t.heightDir(d[0], d[1], d[2]), fromStart = Math.acos(Math.min(1, d[1])) * RADIUS / 1000;
+  return `Breite ${lat.toFixed(2)}° · Länge ${lon.toFixed(2)}° · Boden ${h.toFixed(0)} m ü. M. · über Grund ${t.altitude(f).toFixed(1)} m · ${fromStart.toFixed(1)} km vom Start`;
 }
 function debugText() {
   const f = game.state === 'ship' || (game.state === 'map' && mapReturn === 'ship') ? ship.focus() : game.state === 'menu' ? menuCam.focus : foot.focus();
@@ -318,7 +352,8 @@ function debugText() {
     `Grafik ${QUALITY[gfxName()].label}`,
     padDebug(),
     `Zustand ${game.state}${game.paused ? ' (Pause)' : ''}`,
-    `Welt-Position  x ${f.x.toFixed(2)}  y ${f.y.toFixed(2)}  z ${f.z.toFixed(2)}  (${(Math.hypot(f.x, f.z) / 1000).toFixed(2)} km vom Ursprung)`,
+    `Welt-Position  x ${f.x.toFixed(2)}  y ${f.y.toFixed(2)}  z ${f.z.toFixed(2)}`,
+    placeText(f),
     `Zeichen-Ursprung  ${origin.x} / ${origin.y} / ${origin.z}`,
     `Kamera lokal  ${camera.position.x.toFixed(1)} / ${camera.position.y.toFixed(1)} / ${camera.position.z.toFixed(1)}`,
     w ? `Welt „${w.name}“ · Seed ${w.seed}` : 'Keine Welt geladen',
@@ -326,6 +361,6 @@ function debugText() {
   ].join('\n');
 }
 
-if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, setPaused, setState, pauseGame, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy() };
+if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, teleport, stats, setPaused, setState, pauseGame, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy() };
 
 bus.on('saveError', () => hud.toast('Speichern fehlgeschlagen – Browser-Speicher voll?', 4));

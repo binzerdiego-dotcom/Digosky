@@ -44,12 +44,16 @@ export function makeNoise(seed) {
     const x2 = x0 - i2 + 2 * G3, y2 = y0 - j2 + 2 * G3, z2 = z0 - k2 + 2 * G3;
     const x3 = x0 - 1 + 3 * G3, y3 = y0 - 1 + 3 * G3, z3 = z0 - 1 + 3 * G3;
     const ii = i & 255, jj = j & 255, kk = k & 255;
+    // vier Ecken, ausgeschrieben (eine Hilfsfunktion je Aufruf wäre deutlich langsamer und erzeugt Speicher-Müll)
     let n = 0, tt, g;
-    const c = (x, y, z, gi) => { tt = 0.6 - x * x - y * y - z * z; if (tt < 0) return 0; g = gi * 3; tt *= tt; return tt * tt * (GR3[g] * x + GR3[g + 1] * y + GR3[g + 2] * z); };
-    n += c(x0, y0, z0, pm12[ii + perm[jj + perm[kk]]]);
-    n += c(x1, y1, z1, pm12[ii + i1 + perm[jj + j1 + perm[kk + k1]]]);
-    n += c(x2, y2, z2, pm12[ii + i2 + perm[jj + j2 + perm[kk + k2]]]);
-    n += c(x3, y3, z3, pm12[ii + 1 + perm[jj + 1 + perm[kk + 1]]]);
+    tt = 0.6 - x0 * x0 - y0 * y0 - z0 * z0;
+    if (tt > 0) { g = pm12[ii + perm[jj + perm[kk]]] * 3; tt *= tt; n += tt * tt * (GR3[g] * x0 + GR3[g + 1] * y0 + GR3[g + 2] * z0); }
+    tt = 0.6 - x1 * x1 - y1 * y1 - z1 * z1;
+    if (tt > 0) { g = pm12[ii + i1 + perm[jj + j1 + perm[kk + k1]]] * 3; tt *= tt; n += tt * tt * (GR3[g] * x1 + GR3[g + 1] * y1 + GR3[g + 2] * z1); }
+    tt = 0.6 - x2 * x2 - y2 * y2 - z2 * z2;
+    if (tt > 0) { g = pm12[ii + i2 + perm[jj + j2 + perm[kk + k2]]] * 3; tt *= tt; n += tt * tt * (GR3[g] * x2 + GR3[g + 1] * y2 + GR3[g + 2] * z2); }
+    tt = 0.6 - x3 * x3 - y3 * y3 - z3 * z3;
+    if (tt > 0) { g = pm12[ii + 1 + perm[jj + 1 + perm[kk + 1]]] * 3; tt *= tt; n += tt * tt * (GR3[g] * x3 + GR3[g + 1] * y3 + GR3[g + 2] * z3); }
     return 32 * n;
   }
 

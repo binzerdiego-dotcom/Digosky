@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { bus } from '../core/bus.js';
 import { origin } from '../core/origin.js';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { tangentBasis } from '../world/sphere.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -25,10 +26,14 @@ export const camera = new THREE.PerspectiveCamera(62, 1, 0.2, 12000);
 // einer um 512 m falschen Kamera und zeigt kurz gröbere Kacheln – sichtbares Flackern)
 bus.on('originShift', (s) => { camera.position.x -= s.dx; camera.position.y -= s.dy; camera.position.z -= s.dz; });
 
-/* ---------- Sonne und Himmel ---------- */
-export const SUN_DIR = new THREE.Vector3();
-const SUN = { elevation: 28, azimuth: 205 };       // Grad
-SUN_DIR.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - SUN.elevation), THREE.MathUtils.degToRad(SUN.azimuth));
+/* ---------- Sonne und Himmel ----------
+   Auf der Kugel ist „oben“ überall anders. Himmel, Sonne, Füllicht und Umgebungslicht rechnen in einem
+   Ortsrahmen (X = e1, Y = oben, Z = e2 aus sphere.js), der beim Reisen in kleinen Schritten nachgeführt wird
+   (setLocalUp). Bis Tag und Nacht kommen (Prompt 06a), steht die Sonne überall gleich hoch über dem Horizont. */
+const SUN = { elevation: 28, azimuth: 205 };       // Grad, im Ortsrahmen
+const SUN_LOCAL = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - SUN.elevation), THREE.MathUtils.degToRad(SUN.azimuth));
+export const SUN_DIR = SUN_LOCAL.clone();          // Richtung zur Sonne in Welt-Achsen
+const skyRot = { value: new THREE.Matrix3() };     // Welt → Ortsrahmen (für den Himmels-Shader)
 
 export const sky = new Sky();
 sky.scale.setScalar(5000);
@@ -45,7 +50,7 @@ su.cloudCoverage.value = 0.42;
 su.cloudDensity.value = 0.55;
 su.cloudScale.value = 0.00018;
 su.cloudElevation.value = 0.55;
-su.sunPosition.value.copy(SUN_DIR);
+su.sunPosition.value.copy(SUN_LOCAL);
 scene.add(sky);
 
 /* Weltall: der Himmel wird mit der Flughöhe dunkel (Luft wird dünner). Eingriff in den fertigen Himmels-
@@ -53,9 +58,10 @@ scene.add(sky);
    Das richtige Atmosphären-Leuchten von aussen kommt mit dem Planeten-Prompt 05b. */
 const spaceMix = { value: 0 };
 sky.material.onBeforeCompile = (sh) => {
-  sh.uniforms.uSpace = spaceMix;
+  sh.uniforms.uSpace = spaceMix; sh.uniforms.uSkyRot = skyRot;
   sh.fragmentShader = sh.fragmentShader
-    .replace('void main() {', 'uniform float uSpace; void main() {')
+    .replace('void main() {', 'uniform float uSpace; uniform mat3 uSkyRot; void main() {')
+    .replace('vec3 direction = normalize( vWorldPosition - cameraPosition );', 'vec3 direction = uSkyRot * normalize( vWorldPosition - cameraPosition );')
     .replace('gl_FragColor = vec4( texColor, 1.0 );', 'gl_FragColor = vec4( mix( texColor, vec3( 0.004, 0.006, 0.014 ), uSpace ), 1.0 );');
 };
 
@@ -144,8 +150,25 @@ export function setQuality(name) {
 /* Pro Bild: Himmel und Schattenkamera an die Kamera hängen (alles in Zeichen-Koordinaten).
    Die Schattenkamera rastet auf Texel-Schritte ein, damit Schattenkanten beim Laufen nicht flimmern. */
 const tmp = new THREE.Vector3(), lightRot = new THREE.Matrix4(), lightInv = new THREE.Matrix4();
-lightRot.lookAt(new THREE.Vector3(), SUN_DIR.clone().negate(), new THREE.Vector3(0, 1, 0));
-lightInv.copy(lightRot).invert();
+const localUp = new THREE.Vector3(0, 1, 0), frameM = new THREE.Matrix4(), frameQ = new THREE.Quaternion(), e1 = [0, 0, 0], e2 = [0, 0, 0];
+let frameSet = false;
+/* Ortsrahmen nachführen: erst wenn sich „oben“ um mehr als ~0,25° gedreht hat (etwa alle 11 km), damit die
+   Schatten nicht beim Laufen ständig ein wenig wandern */
+export function setLocalUp(up) {
+  if (frameSet && up.dot(localUp) > 0.99999) return;
+  frameSet = true;
+  localUp.copy(up).normalize();
+  tangentBasis(localUp.x, localUp.y, localUp.z, e1, e2);
+  frameM.makeBasis(tmp.set(e1[0], e1[1], e1[2]), localUp, new THREE.Vector3(e2[0], e2[1], e2[2]));
+  frameQ.setFromRotationMatrix(frameM);
+  SUN_DIR.copy(SUN_LOCAL).applyQuaternion(frameQ);
+  skyRot.value.setFromMatrix4(frameM).transpose();
+  hemi.position.copy(localUp);
+  scene.environmentRotation.setFromQuaternion(frameQ);
+  lightRot.lookAt(new THREE.Vector3(), tmp.copy(SUN_DIR).negate(), localUp);
+  lightInv.copy(lightRot).invert();
+}
+setLocalUp(localUp);
 export function followCamera(focusLocal) {
   sky.position.copy(camera.position);
   // Einrasten in WELT-Koordinaten: sonst verschiebt jeder Sprung des Ursprungs das Schatten-Raster um einen

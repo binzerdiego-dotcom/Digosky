@@ -3,7 +3,8 @@
    segs × segs Feldern.
    Mit dabei:
    - Normalen aus einem Rand-Ring von Höhen (keine Licht-Kanten zwischen Kacheln)
-   - Bodenanteile (Gras/Erde/Fels) und Farbschwankung je Ecke
+   - Bodenanteile (Gras/Erde/Fels, dazu Sand/Schnee/Höhe für die Küstenlinie/Wassertiefe) und Farbschwankung je Ecke
+   - Über dem Meer liegt die Ecke auf der Wasseroberfläche (Höhe 0), die Tiefe geht als Farbe mit
    - Morph-Ziel je Ecke: wo die Ecke in der gröberen Elternkachel läge. Der Shader blendet in der Ferne
      dorthin über, so passt die Kachel genau an gröbere Nachbarn und nichts ploppt beim Wechsel der Stufe.
    - Schürzen am Rand (nach innen gezogen) als zweite Sicherung gegen Ritzen. */
@@ -11,11 +12,11 @@ import { cubeToSphere } from './planetshape.js';
 
 export function buildTile(shape, { face, u0, v0, s, segs, range, skirt, detail }) {
   const R = shape.radius, n = segs + 1, g = n + 2;            // g: Gitter mit Rand-Ring
-  const P = new Float64Array(g * g * 3), Dir = new Float64Array(g * g * 3), Hh = new Float64Array(g * g);
+  const P = new Float64Array(g * g * 3), Dir = new Float64Array(g * g * 3), Hh = new Float64Array(g * g);   // Hh: echte Höhe (auch unter Wasser)
   const d = [0, 0, 0];
   for (let j = -1; j <= n; j++) for (let i = -1; i <= n; i++) {
     cubeToSphere(face, u0 + s * i / segs, v0 + s * j / segs, d);
-    const h = shape.height(d[0], d[1], d[2], detail), k = (j + 1) * g + i + 1, r = R + h;
+    const h = shape.height(d[0], d[1], d[2], detail), k = (j + 1) * g + i + 1, r = R + Math.max(0, h);
     Dir[k * 3] = d[0]; Dir[k * 3 + 1] = d[1]; Dir[k * 3 + 2] = d[2]; Hh[k] = h;
     P[k * 3] = d[0] * r; P[k * 3 + 1] = d[1] * r; P[k * 3 + 2] = d[2] * r;
   }
@@ -34,9 +35,9 @@ export function buildTile(shape, { face, u0, v0, s, segs, range, skirt, detail }
   const ck = K(segs >> 1, segs >> 1) * 3, cx = P[ck], cy = P[ck + 1], cz = P[ck + 2];
 
   const vN = n * n + 4 * n;
-  const pos = new Float32Array(vN * 3), nor = new Float32Array(vN * 3), col = new Float32Array(vN * 3), aw = new Float32Array(vN * 3);
+  const pos = new Float32Array(vN * 3), nor = new Float32Array(vN * 3), col = new Float32Array(vN * 3), aw = new Float32Array(vN * 3), aw2 = new Float32Array(vN * 4);
   const mph = new Float32Array(vN * 3), mphN = new Float32Array(vN * 3), rng = new Float32Array(vN * 2);
-  const W = [0, 0, 0], T = [0, 0, 0];
+  const W = [0, 0, 0, 0, 0], T = [0, 0, 0];
   const spacing = R * Math.PI / 4 * s / segs;     // ungefährer Eckenabstand (m)
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const v = j * n + i, o = v * 3, k = K(i, j) * 3;
@@ -44,8 +45,11 @@ export function buildTile(shape, { face, u0, v0, s, segs, range, skirt, detail }
     nor[o] = N[k]; nor[o + 1] = N[k + 1]; nor[o + 2] = N[k + 2];
     const dx = Dir[k], dy = Dir[k + 1], dz = Dir[k + 2];
     const slope = 1 - (N[k] * dx + N[k + 1] * dy + N[k + 2] * dz);
-    shape.weights(dx, dy, dz, slope, Hh[K(i, j)], W, spacing);
+    const hh = Hh[K(i, j)];
+    shape.weights(dx, dy, dz, slope, hh, W, spacing);
     aw[o] = W[0]; aw[o + 1] = W[1]; aw[o + 2] = W[2];
+    const o4 = v * 4;
+    aw2[o4] = W[3]; aw2[o4 + 1] = W[4]; aw2[o4 + 2] = hh < 0 && shape.water(dx, dy, dz, hh) < 0.5 ? 60 : Math.max(-2000, Math.min(2000, hh));   // Höhe: die Küste folgt der Null-Linie (Eis zählt als Land) aw2[o4 + 3] = Math.min(1, Math.max(0, -hh) / 600);
     shape.tint(dx, dy, dz, T, spacing);
     col[o] = T[0]; col[o + 1] = T[1]; col[o + 2] = T[2];
     // Morph-Ziel: Lage in der Elternkachel (gerade Ecken liegen schon dort)
@@ -71,6 +75,7 @@ export function buildTile(shape, { face, u0, v0, s, segs, range, skirt, detail }
     const a = e * 3, b = sk * 3, i = e % n, j = (e / n) | 0, k = K(i, j) * 3;
     pos[b] = pos[a] - Dir[k] * skirt; pos[b + 1] = pos[a + 1] - Dir[k + 1] * skirt; pos[b + 2] = pos[a + 2] - Dir[k + 2] * skirt;
     for (let q = 0; q < 3; q++) { nor[b + q] = nor[a + q]; col[b + q] = col[a + q]; aw[b + q] = aw[a + q]; mph[b + q] = mph[a + q]; mphN[b + q] = mphN[a + q]; }
+    for (let q = 0; q < 4; q++) aw2[sk * 4 + q] = aw2[e * 4 + q];
     rng[sk * 2] = range[0]; rng[sk * 2 + 1] = range[1];
     skIdx.set(e, sk++);
   }
@@ -82,5 +87,5 @@ export function buildTile(shape, { face, u0, v0, s, segs, range, skirt, detail }
   const strip = (list, flip) => { for (let q = 0; q < list.length - 1; q++) { const a = list[q], b = list[q + 1], A = skIdx.get(a), B = skIdx.get(b); if (flip) idx.push(a, b, A, b, B, A); else idx.push(a, A, b, b, A, B); } };
   const row = (j) => Array.from({ length: n }, (_, i) => j * n + i), colm = (i) => Array.from({ length: n }, (_, j) => j * n + i);
   strip(row(0), false); strip(row(n - 1), true); strip(colm(0), true); strip(colm(n - 1), false);
-  return { center: [cx, cy, cz], pos, nor, col, aw, mph, mphN, rng, index: new Uint16Array(idx) };
+  return { center: [cx, cy, cz], pos, nor, col, aw, aw2, mph, mphN, rng, index: new Uint16Array(idx) };
 }

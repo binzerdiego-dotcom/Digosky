@@ -8,5 +8,5 @@ self.onmessage = (e) => {
   const job = e.data;
   if (!shape || shape.seed !== job.seed || shape.radius !== job.radius) shape = createShape(job.seed, job.radius);
   const t = buildTile(shape, job);
-  self.postMessage({ id: job.id, gen: job.gen, ...t }, [t.pos.buffer, t.nor.buffer, t.col.buffer, t.aw.buffer, t.mph.buffer, t.mphN.buffer, t.rng.buffer, t.index.buffer]);
+  self.postMessage({ id: job.id, gen: job.gen, ...t }, [t.pos.buffer, t.nor.buffer, t.col.buffer, t.aw.buffer, t.aw2.buffer, t.mph.buffer, t.mphN.buffer, t.rng.buffer, t.index.buffer]);
 };

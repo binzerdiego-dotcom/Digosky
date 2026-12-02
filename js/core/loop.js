@@ -10,6 +10,9 @@ export function startLoop({ fixed, frame }) {
   let fpsT = 0, fpsN = 0;
   function tick(now) {
     requestAnimationFrame(tick);
+    step(now);
+  }
+  function step(now) {
     let dt = (now - last) / 1000;
     last = now;
     if (dt > 0.25) dt = 0.25;
@@ -25,5 +28,7 @@ export function startLoop({ fixed, frame }) {
     if (fpsT >= 0.5) { stats.fps = fpsN / fpsT; fpsT = 0; fpsN = 0; }
   }
   requestAnimationFrame(tick);
+  // Für Tests (?dev): einzelne Bilder von Hand auslösen, auch wenn das Fenster im Hintergrund ist
+  stats.tick = (ms = 1000 / 60) => step(last + ms);
   return stats;
 }

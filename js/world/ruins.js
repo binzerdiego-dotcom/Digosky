@@ -1,17 +1,20 @@
 /* Ruinen alter Bauten: Säulenhallen, Turmstümpfe und Mauerecken aus einzelnen, leicht verschobenen
-   Steinblöcken, bemoost und dem Gelände folgend. Ob und wo eine Kachel eine Ruine hat, kommt aus dem
-   Seed der Welt (selten, nur auf flachem Boden). Jede Ruine ist ein zusammengefügtes Mesh. */
+   Steinblöcken, bemoost und dem Gelände folgend. Ob und wo eine Zelle des Kugel-Rasters (~256 m) eine
+   Ruine hat, kommt aus dem Seed der Welt (selten, nur auf flachem Boden). Jede Ruine ist ein
+   zusammengefügtes Mesh, gebaut im Tangentenrahmen ihres Platzes und senkrecht zur Planetenmitte gestellt. */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, mixSeed } from '../core/rng.js';
 import { anchor, release } from '../core/origin.js';
-import { SIZE } from './terrain.js';
+import { cellsPerFace, cellDir, cellsAround, tangentBasis } from './sphere.js';
 import { makeGroundTextures } from '../render/textures.js';
 import { mossify } from '../render/moss.js';
 
 const CHANCE = 0.07;          // Anteil der Kacheln mit Ruine
 const RANGE = 1400;           // bis zu dieser Entfernung werden Ruinen gezeigt (m)
+export const CELL = 256;      // Zellgrösse des Rasters für Ruinen und Bäume (m)
+export const cellN = (terrain) => cellsPerFace(terrain.radius, CELL);
 
 /* Ein Stein: abgerundeter Block, leicht gedreht */
 function block(parts, r, x, y, z, w, h, d, rotY = 0) {
@@ -98,18 +101,37 @@ function corner(parts, r, gy) {
   for (let k = 0; k < 10; k++) { const x = r.range(-1, 6), z = r.range(-3, -0.8); block(parts, r, x, gy(x, z) - 0.15, z, r.range(0.5, 0.95), r.range(0.3, 0.48), r.range(0.45, 0.7), r() * 3); }
 }
 
-/* Ruinen-Platz einer Kachel (oder null). Rein aus Seed und Gelände → überall gleich, auch für die Vegetation. */
-export function ruinSite(terrain, cx, cz) {
-  const r = rng(mixSeed(terrain.seed, cx, cz, 77));
-  if (r() >= CHANCE) return null;
-  for (let t = 0; t < 8; t++) {
-    const x = cx * SIZE + r.range(40, SIZE - 40), z = cz * SIZE + r.range(40, SIZE - 40);
-    const h = terrain.heightAt(x, z);
-    let rough = 0;
-    for (let k = 0; k < 6; k++) { const a = k / 6 * 6.283; rough = Math.max(rough, Math.abs(terrain.heightAt(x + Math.cos(a) * 9, z + Math.sin(a) * 9) - h)); }
-    if (rough < 2.2 && h < 200) return { x, z, y: h, kind: r.int(0, 2), seed: r.int(0, 1e9), rot: r() * 6.283, mesh: null };
+/* Ruinen-Platz einer Zelle (oder null). Rein aus Seed und Gelände → überall gleich, auch für die Vegetation.
+   Ergebnis: p (Welt-Position auf dem Boden), dir (Richtung von der Mitte), e1/e2 (Bodenebene), Art, Drehung. */
+const siteCache = new WeakMap();
+export function ruinSite(terrain, face, i, j) {
+  let cache = siteCache.get(terrain);
+  if (!cache) siteCache.set(terrain, cache = new Map());
+  const key = face * 1e12 + i * 1e6 + j;
+  if (cache.has(key)) return cache.get(key);
+  if (cache.size > 4000) cache.clear();
+  const r = rng(mixSeed(terrain.seed, face, i, j, 77)), N = cellN(terrain), d = [0, 0, 0], q = [0, 0, 0];
+  let site = null;
+  if (r() < CHANCE) {
+    const e1 = [0, 0, 0], e2 = [0, 0, 0], R = terrain.radius;
+    for (let t = 0; t < 8 && !site; t++) {
+      cellDir(face, i, j, N, r.range(0.15, 0.85), r.range(0.15, 0.85), d);
+      const h = terrain.heightDir(d[0], d[1], d[2]);
+      const tree = terrain.shape.snowLine(d[0], d[1], d[2]) - 900;
+      if (h < 4 || h > tree) continue;
+      tangentBasis(d[0], d[1], d[2], e1, e2);
+      let rough = 0;
+      for (let k = 0; k < 6; k++) {
+        const a = k / 6 * 6.283, ox = Math.cos(a) * 9 / R, oz = Math.sin(a) * 9 / R;
+        q[0] = d[0] + e1[0] * ox + e2[0] * oz; q[1] = d[1] + e1[1] * ox + e2[1] * oz; q[2] = d[2] + e1[2] * ox + e2[2] * oz;
+        const l = Math.hypot(q[0], q[1], q[2]);
+        rough = Math.max(rough, Math.abs(terrain.groundDir(q[0] / l, q[1] / l, q[2] / l) - h));
+      }
+      if (rough < 2.2) site = { p: terrain.surfacePoint(d[0], d[1], d[2], {}), dir: [...d], e1, e2, kind: r.int(0, 2), seed: r.int(0, 1e9), rot: r() * 6.283, mesh: null };
+    }
   }
-  return null;
+  cache.set(key, site);
+  return site;
 }
 export const RUIN_RADIUS = 13;      // in diesem Umkreis wachsen keine Bäume
 
@@ -117,61 +139,60 @@ export function createRuins(scene, terrain) {
   const tex = makeGroundTextures().rock;
   const mat = new THREE.MeshStandardMaterial({ map: tex.map, normalMap: tex.normal, color: 0xf2ebdc, roughness: 0.9, normalScale: new THREE.Vector2(1.1, 1.1) });
   mossify(mat, 1.15);
-  const sites = new Map();          // Kachel "cx,cz" → { mesh, x, z } oder null (keine Ruine)
-  let lastKey = '';
-
-  function site(cx, cz) {
-    const key = cx + ',' + cz;
-    if (sites.has(key)) return sites.get(key);
-    const s = ruinSite(terrain, cx, cz);
-    sites.set(key, s);
-    return s;
-  }
+  const sites = new Map();          // Zelle → Platz oder null (keine Ruine)
+  const R = terrain.radius, N = cellN(terrain), d = [0, 0, 0], q = [0, 0, 0], basis = new THREE.Matrix4();
+  const last = { x: 1e12, y: 0, z: 0 };
 
   function build(s) {
     const r = rng(s.seed), parts = [];
-    const cr = Math.cos(s.rot), sr = Math.sin(s.rot);
-    // Höhe des Geländes an einer lokalen (gedrehten) Stelle, relativ zum Ruinen-Ursprung
-    const gy = (lx, lz) => terrain.heightAt(s.x + lx * cr - lz * sr, s.z + lx * sr + lz * cr) - s.y;
-    [hall, tower, corner][s.kind](parts, r, (lx, lz) => gy(lx, lz));
+    const cr = Math.cos(s.rot), sr = Math.sin(s.rot), [dx, dy, dz] = s.dir, P = {};
+    // Höhe des Geländes an einer lokalen (gedrehten) Stelle, relativ zum Ruinen-Ursprung, entlang „oben“
+    const gy = (lx, lz) => {
+      const a = (lx * cr - lz * sr) / R, b = (lx * sr + lz * cr) / R;
+      q[0] = dx + s.e1[0] * a + s.e2[0] * b; q[1] = dy + s.e1[1] * a + s.e2[1] * b; q[2] = dz + s.e1[2] * a + s.e2[2] * b;
+      const l = Math.hypot(q[0], q[1], q[2]);
+      terrain.surfacePoint(q[0] / l, q[1] / l, q[2] / l, P);
+      return (P.x - s.p.x) * dx + (P.y - s.p.y) * dy + (P.z - s.p.z) * dz;
+    };
+    [hall, tower, corner][s.kind](parts, r, gy);
     const g = mergeGeometries(parts.map((p) => { p.deleteAttribute('uv'); return p; }));
     parts.forEach((p) => p.dispose());
     g.rotateY(-s.rot);
     boxUV(g);
     const m = new THREE.Mesh(g, mat);
     m.castShadow = true; m.receiveShadow = true;
+    // lokale Achsen: X = e1, Y = oben, Z = e2
+    basis.makeBasis(new THREE.Vector3(...s.e1), new THREE.Vector3(dx, dy, dz), new THREE.Vector3(...s.e2));
+    m.quaternion.setFromRotationMatrix(basis);
     scene.add(m);
-    anchor(m, s.x, s.y, s.z);
+    anchor(m, s.p.x, s.p.y, s.p.z);
     s.mesh = m;
   }
+  function drop(s) { if (s?.mesh) { scene.remove(s.mesh); release(s.mesh); s.mesh.geometry.dispose(); s.mesh = null; } }
 
   function update(focus) {
-    const fx = Math.floor(focus.x / SIZE), fz = Math.floor(focus.z / SIZE), key = fx + ',' + fz;
-    if (key === lastKey) return;
-    lastKey = key;
-    const R = Math.ceil(RANGE / SIZE);
-    for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
-      const s = site(fx + dx, fz + dz);
-      if (s && !s.mesh && Math.hypot(s.x - focus.x, s.z - focus.z) < RANGE) build(s);
+    if (Math.hypot(focus.x - last.x, focus.y - last.y, focus.z - last.z) < 64) return;
+    last.x = focus.x; last.y = focus.y; last.z = focus.z;
+    terrain.dirOf(focus, d);
+    const keep = new Set();
+    for (const c of cellsAround(d[0], d[1], d[2], R, N, RANGE)) {
+      keep.add(c.key);
+      let s = sites.get(c.key);
+      if (s === undefined) { s = ruinSite(terrain, c.face, c.i, c.j); sites.set(c.key, s); }
+      if (s && !s.mesh && Math.hypot(s.p.x - focus.x, s.p.y - focus.y, s.p.z - focus.z) < RANGE) build(s);
     }
-    for (const [k, s] of sites) {
-      const [cx, cz] = k.split(',').map(Number);
-      if (Math.abs(cx - fx) > R + 1 || Math.abs(cz - fz) > R + 1) {
-        if (s?.mesh) { scene.remove(s.mesh); release(s.mesh); s.mesh.geometry.dispose(); }
-        sites.delete(k);
-      }
-    }
+    for (const [k, s] of sites) if (!keep.has(k)) { drop(s); sites.delete(k); }
   }
 
   /* Nächste Ruine (für Tests und später für Orte auf der Karte) */
   function nearest(focus) {
     let best = null;
-    for (const s of sites.values()) if (s) { const d = Math.hypot(s.x - focus.x, s.z - focus.z); if (!best || d < best.d) best = { x: s.x, z: s.z, kind: s.kind, d }; }
+    for (const s of sites.values()) if (s) { const dd = Math.hypot(s.p.x - focus.x, s.p.y - focus.y, s.p.z - focus.z); if (!best || dd < best.d) best = { x: s.p.x, y: s.p.y, z: s.p.z, kind: s.kind, d: dd }; }
     return best;
   }
 
   return {
     update, nearest,
-    dispose() { for (const s of sites.values()) if (s?.mesh) { scene.remove(s.mesh); release(s.mesh); s.mesh.geometry.dispose(); } sites.clear(); mat.dispose(); },
+    dispose() { for (const s of sites.values()) drop(s); sites.clear(); mat.dispose(); },
   };
 }

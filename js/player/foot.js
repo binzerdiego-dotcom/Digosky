@@ -1,16 +1,30 @@
 /* Zu Fuss: einfache Platzhalter-Figur (runde Formen) mit Laufen, Sprinten, Springen, Jetpack (zweimal springen,
    halten = steigen), Ducken, Schlagen, Ergeben und Verfolgerkamera. Tasten kommen als Aktionen aus input.js.
-   Die richtige Spielfigur kommt in Prompt 13, Treibstoff für das Jetpack in Prompt 11. */
+   Die richtige Spielfigur kommt in Prompt 13, Treibstoff für das Jetpack in Prompt 11.
+   Laufen auf der Kugel (Prompt 05b): Die Figur hat einen eigenen Rahmen (Quaternion „frame“: lokal X, Y = oben,
+   Z), der bei jedem Schritt so nachgedreht wird, dass Y von der Planetenmitte weg zeigt (Schwerkraft zur Mitte).
+   Geschwindigkeit, Blickrichtung und Kamera rechnen in diesem Rahmen – so läuft man einmal um den Planeten,
+   ohne dass sich an den Polen oder auf der Unterseite etwas verdreht. */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { held, hit, twice, axis, look, steps, rumble } from '../core/input.js';
 import { toLocal, wpos } from '../core/origin.js';
 import { camera } from '../render/renderer.js';
-import { collideSolids } from '../world/outpost.js';
+import { collideSolids, outpostDist } from '../world/outpost.js';
+import { tangentBasis } from '../world/sphere.js';
 
 const WALK = 4.4, SPRINT = 8.5, CROUCH = 2.2, ACC = 14, AIR_ACC = 3, GRAV = 18, JUMP = 6.6;
 const JET = 27, JET_MAX_UP = 7;          // Jetpack: Schubbeschleunigung, höchste Steiggeschwindigkeit
-const tmp = new THREE.Vector3();
+const tmp = new THREE.Vector3(), up = new THREE.Vector3(), cur = new THREE.Vector3(), qa = new THREE.Quaternion();
+const camW = { x: 0, y: 0, z: 0 };
+const Y = new THREE.Vector3(0, 1, 0), basisM = new THREE.Matrix4(), e1 = [0, 0, 0], e2 = [0, 0, 0];
+
+/* Rahmen am Ort: X = e1, Y = oben, Z = e2 (Tangentenrahmen aus sphere.js) */
+export function frameAt(upv, out) {
+  tangentBasis(upv.x, upv.y, upv.z, e1, e2);
+  basisM.makeBasis(tmp.set(e1[0], e1[1], e1[2]), upv, cur.set(e2[0], e2[1], e2[2]));
+  return out.setFromRotationMatrix(basisM);
+}
 
 function buildFigure() {
   const g = new THREE.Group();
@@ -40,7 +54,8 @@ export function createFoot(scene, terrainRef, solids = () => []) {
   const fig = buildFigure();
   scene.add(fig.g);
   const p = {
-    wp: wpos(0, 0, 0), vx: 0, vy: 0, vz: 0,
+    wp: wpos(0, 0, 0), vx: 0, vy: 0, vz: 0,       // Geschwindigkeit im Rahmen der Figur (vy = nach oben)
+    frame: new THREE.Quaternion(),
     yaw: 0,                       // Blickrichtung der Figur
     camYaw: 0, camPitch: 0.25, camDist: 6,
     grounded: true, phase: 0, speed: 0,
@@ -49,13 +64,35 @@ export function createFoot(scene, terrainRef, solids = () => []) {
   };
   const ter = () => terrainRef.current;
 
-  function placeAt(x, z, yaw = 0) {
-    p.wp.x = x; p.wp.z = z; p.wp.y = ter().heightAt(x, z);
+  /* Rahmen so nachdrehen, dass lokal Y wieder genau von der Planetenmitte weg zeigt (kleinste Drehung) */
+  function realign() {
+    ter().upAt(p.wp, up);
+    cur.copy(Y).applyQuaternion(p.frame);
+    p.frame.premultiply(qa.setFromUnitVectors(cur, up)).normalize();
+  }
+  /* Auf den Boden stellen; pos = Welt-Position (nur die Richtung zählt), yaw im Rahmen am Ort */
+  function placeAt(pos, yaw = 0) {
+    const d = [0, 0, 0];
+    ter().dirOf(pos, d);
+    ter().surfacePoint(d[0], d[1], d[2], p.wp);
+    frameAt(up.set(d[0], d[1], d[2]), p.frame);
     p.vx = p.vy = p.vz = 0; p.yaw = yaw; p.camYaw = yaw + Math.PI; p.grounded = true;   // Kamera hinter der Figur
     p.jet = p.jetOn = p.hands = false;
   }
 
+  /* Höhe der Füsse über dem Boden (m), Bauten am Aussenposten mitgerechnet. Schiebt die Figur aus Kästen. */
+  function groundGap() {
+    let gap = ter().altitude(p.wp);
+    if (outpostDist(ter(), p.wp) < 60) {
+      // Rund um den Posten ist „oben“ +Y: Kästen arbeiten mit y als Höhe
+      const top = collideSolids(solids(), p.wp);
+      if (top > -Infinity) gap = Math.min(gap, p.wp.y - top);
+    }
+    return gap;
+  }
+
   function fixed(dt) {
+    realign();
     let f = axis('moveB', 'moveF'), s = axis('moveL', 'moveR');
     if (p.hands) f = s = 0;                          // ergeben: stehen bleiben
     p.crouch = held('crouch') && p.grounded;
@@ -74,12 +111,15 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     // Jetpack: nach zweimal Springen, solange Springen gehalten wird
     p.jetOn = p.jet && !p.grounded && held('jump');
     if (p.jetOn) p.vy = Math.min(JET_MAX_UP, p.vy + JET * dt);
-    p.vy -= GRAV * dt;
-    p.wp.x += p.vx * dt; p.wp.z += p.vz * dt; p.wp.y += p.vy * dt;
-    const h = Math.max(ter().heightAt(p.wp.x, p.wp.z), collideSolids(solids(), p.wp));   // Gelände oder Bauten
-    if (p.wp.y <= h) { if (p.vy < -9) rumble(0.6, 0.3, 140); p.wp.y = h; p.vy = Math.max(0, p.vy); p.grounded = true; p.jet = false; }
-    else if (p.wp.y > h + 0.25) p.grounded = false;
-    else if (p.vy <= 0) { p.wp.y = h; p.vy = 0; p.grounded = true; }   // Hang hinunter: am Boden bleiben
+    p.vy -= GRAV * dt;                               // Schwerkraft zur Planetenmitte (lokal -Y)
+    tmp.set(p.vx, p.vy, p.vz).applyQuaternion(p.frame).multiplyScalar(dt);
+    p.wp.x += tmp.x; p.wp.y += tmp.y; p.wp.z += tmp.z;
+    const gap = groundGap();
+    ter().upAt(p.wp, up);
+    const lift = (h) => { p.wp.x += up.x * h; p.wp.y += up.y * h; p.wp.z += up.z * h; };
+    if (gap <= 0) { if (p.vy < -9) rumble(0.6, 0.3, 140); lift(-gap); p.vy = Math.max(0, p.vy); p.grounded = true; p.jet = false; }
+    else if (gap > 0.25) p.grounded = false;
+    else if (p.vy <= 0) { lift(-gap); p.vy = 0; p.grounded = true; }   // Hang hinunter: am Boden bleiben
     p.speed = Math.hypot(p.vx, p.vz);
     if (p.speed > 0.3) {
       const want = Math.atan2(p.vx, p.vz);
@@ -102,7 +142,7 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     p.camDist = Math.max(2.5, Math.min(14, p.camDist * (1 + z * 0.1)));
     // Figur zeichnen
     toLocal(p.wp, fig.g.position);
-    fig.g.rotation.y = p.yaw;
+    fig.g.quaternion.copy(p.frame).multiply(qa.setFromAxisAngle(Y, p.yaw));
     p.phase += dt * (p.grounded ? p.speed * 1.9 : 0);
     const sw = Math.sin(p.phase) * Math.min(1, p.speed / 4) * 0.7;
     fig.legL.rotation.x = sw; fig.legR.rotation.x = -sw; fig.armL.rotation.x = -sw * 0.8; fig.armR.rotation.x = sw * 0.8;
@@ -114,13 +154,17 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     fig.g.scale.y += ((1 - cr * 0.28) - fig.g.scale.y) * Math.min(1, dt * 12);
     fig.flames.visible = p.jetOn;
     if (p.jetOn) fig.flames.scale.y = 0.8 + Math.random() * 0.4;     // Flackern (nur Optik, kein Welt-Inhalt)
-    // Verfolgerkamera
+    // Verfolgerkamera (im Rahmen der Figur, dann in die Welt gedreht)
     const cp = Math.cos(p.camPitch);
-    tmp.set(Math.sin(p.camYaw) * cp, Math.sin(p.camPitch), Math.cos(p.camYaw) * cp).multiplyScalar(p.camDist);
-    const target = fig.g.position.clone(); target.y += 1.5 * fig.g.scale.y;
+    tmp.set(Math.sin(p.camYaw) * cp, Math.sin(p.camPitch), Math.cos(p.camYaw) * cp).multiplyScalar(p.camDist).applyQuaternion(p.frame);
+    up.copy(Y).applyQuaternion(p.frame);
+    const target = fig.g.position.clone().addScaledVector(up, 1.5 * fig.g.scale.y);
     camera.position.copy(target).add(tmp);
-    const gh = ter().heightAt(p.wp.x + tmp.x, p.wp.z + tmp.z) - (p.wp.y - fig.g.position.y) + 0.4;
-    if (camera.position.y < gh) camera.position.y = gh;
+    // nicht in den Boden: Höhe der Kamera über Grund prüfen und notfalls nach oben schieben
+    camW.x = p.wp.x + camera.position.x - fig.g.position.x; camW.y = p.wp.y + camera.position.y - fig.g.position.y; camW.z = p.wp.z + camera.position.z - fig.g.position.z;
+    const ga = ter().altitude(camW);
+    if (ga < 0.4) camera.position.addScaledVector(ter().upAt(camW, cur), 0.4 - ga);
+    camera.up.copy(up);
     camera.lookAt(target);
   }
 
@@ -129,13 +173,16 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     show(v) { fig.g.visible = v; },
     placeAt, fixed, frame,
     focus: () => p.wp,
-    serialize: () => ({ x: p.wp.x, y: p.wp.y, z: p.wp.z, yaw: p.yaw, camYaw: p.camYaw, camPitch: p.camPitch, camDist: p.camDist }),
+    up: () => ter().upAt(p.wp, new THREE.Vector3()),
+    serialize: () => ({ x: p.wp.x, y: p.wp.y, z: p.wp.z, yaw: p.yaw, camYaw: p.camYaw, camPitch: p.camPitch, camDist: p.camDist, frame: p.frame.toArray() }),
     restore(d) {
       Object.assign(p, { yaw: d.yaw || 0, camYaw: d.camYaw ?? (d.yaw || 0) + Math.PI, camPitch: d.camPitch ?? 0.25, camDist: d.camDist ?? 6, vx: 0, vy: 0, vz: 0 });
-      p.wp.x = d.x; p.wp.z = d.z;
-      const h = ter().heightAt(d.x, d.z);
-      p.wp.y = Math.max(h, d.y ?? h);     // nie im Boden starten
-      p.grounded = p.wp.y <= h + 0.05;
+      p.wp.x = d.x; p.wp.y = d.y ?? 0; p.wp.z = d.z;
+      if (d.frame) p.frame.fromArray(d.frame).normalize(); else frameAt(ter().upAt(p.wp, up), p.frame);
+      realign();
+      const gap = ter().altitude(p.wp);
+      if (gap < 0) { ter().upAt(p.wp, up); p.wp.x -= up.x * gap; p.wp.y -= up.y * gap; p.wp.z -= up.z * gap; }   // nie im Boden starten
+      p.grounded = gap <= 0.05;
     },
   };
 }

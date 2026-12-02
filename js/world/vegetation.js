@@ -1,16 +1,19 @@
 /* Bäume (Laub- und Nadelbäume) und Felsbrocken – prozedural gebaut, als Instanzen gezeichnet.
    Pro Art ein InstancedMesh für die ganze Umgebung (wenige Zeichenaufrufe). Nahe Bäume volles Modell,
-   ferne Bäume vereinfacht. Lage und Grösse kommen aus dem Seed der Welt. */
+   ferne Bäume vereinfacht. Lage und Grösse kommen aus dem Seed der Welt.
+   Verteilt wird auf dem Kugel-Raster (js/world/sphere.js, Zellen von ~256 m): jeder Baum steht an einer
+   festen Stelle des Planeten und senkrecht zur Planetenmitte. Die Instanzen hängen an einem Anker nahe der
+   Kamera (Floating Origin), der bei jedem Neuverteilen mitwandert. */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, mixSeed } from '../core/rng.js';
 import { anchor } from '../core/origin.js';
 import { mossify } from '../render/moss.js';
 import { matteFoliage } from '../render/foliage.js';
-import { ruinSite, RUIN_RADIUS } from './ruins.js';
+import { ruinSite, RUIN_RADIUS, CELL, cellN } from './ruins.js';
+import { cellsAround, cellDir, tangentBasis } from './sphere.js';
 import { inOutpost } from './outpost.js';
 import { makeBarkTexture, makeLeafTexture, makeNeedleTexture, makeGroundTextures } from '../render/textures.js';
-import { SIZE } from './terrain.js';
 import { createSectored } from '../render/sectors.js';
 
 const CLOSE = 160;         // bis hier volle Bäume mit Schatten (Schattenbereich ist kleiner)
@@ -226,44 +229,62 @@ export function createVegetation(scene, terrain) {
   const rockKinds = rockGeos.map((geo) => createSectored(group, [{ geo, mat: rockMat }], { sectors: 4, perSector: MAX_ROCKS, castShadow: true }));
   const allSets = () => [...kinds.flatMap((k) => [k.close, k.mid, k.far]), ...rockKinds];
 
-  /* Pro Kachel: Liste von Bäumen/Felsen (einmal berechnet, dann zwischengespeichert) */
-  const cache = new Map();
-  const W = [0, 0, 0];
-  function chunkItems(cx, cz) {
-    const key = cx + ',' + cz;
-    let it = cache.get(key);
-    if (it) return it;
-    const r = rng(mixSeed(seed, cx, cz, 3)), trees = [], rocks = [];
-    const ruin = ruinSite(terrain, cx, cz);           // in Ruinen wachsen keine Bäume
-    const inRuin = (x, z) => (ruin && Math.hypot(x - ruin.x, z - ruin.z) < RUIN_RADIUS) || inOutpost(terrain, x, z, 3);
-    const x0 = cx * SIZE, z0 = cz * SIZE;
+  /* Pro Zelle: Liste von Bäumen/Felsen (einmal berechnet, dann zwischengespeichert).
+     Je Eintrag 9 Zahlen: Welt-Position (x, y, z), oben (x, y, z), Grösse, Drehung, Art. */
+  const R = terrain.radius, N = cellN(terrain), cache = new Map();
+  const W = [0, 0, 0, 0, 0], D = [0, 0, 0], P = {};
+  const fbm3 = (n, x, y, z, oct) => { let a = 1, f = 1, s = 0, norm = 0; for (let o = 0; o < oct; o++) { s += a * n.n3(x * f, y * f, z * f); norm += a; a *= 0.5; f *= 2; } return s / norm; };
+  let useNo = 0;
+  /* Bodenpunkt in Richtung D aus der schon bekannten Höhe (spart eine Höhenabfrage) */
+  const onGround = (h, lift) => { const r = R + Math.max(0, h) + lift; P.x = D[0] * r; P.y = D[1] * r - R; P.z = D[2] * r; };
+  function chunkItems(c) {
+    let it = cache.get(c.key);
+    if (it) { it.used = useNo; return it; }
+    const r = rng(mixSeed(seed, c.face, c.i, c.j, 3)), trees = [], rocks = [];
+    const ruin = ruinSite(terrain, c.face, c.i, c.j);           // in Ruinen wachsen keine Bäume
+    const blocked = (p) => (ruin && Math.hypot(p.x - ruin.p.x, p.y - ruin.p.y, p.z - ruin.p.z) < RUIN_RADIUS) || inOutpost(terrain, p, 3);
     for (let i = 0; i < 420; i++) {
-      const x = x0 + r() * SIZE, z = z0 + r() * SIZE, roll = r(), sc = r(), rot = r() * 6.283, pick = r();
-      const forest = terrain.nz3.fbm2(x / 700 + 5, z / 700, 4);
+      const fu = r(), fv = r(), roll = r(), sc = r(), rot = r() * 6.283, pick = r();
+      cellDir(c.face, c.i, c.j, N, fu, fv, D);
+      const x = D[0] * R, y = D[1] * R, z = D[2] * R;
+      const forest = fbm3(terrain.nz3, x / 700 + 5, y / 700, z / 700, 4);
       const dens = forest > 0.12 ? 0.55 : forest > 0 ? 0.12 : 0.012;
       if (roll > dens) continue;
-      const h = terrain.heightAt(x, z), sl = terrain.slopeAt(x, z);
-      terrain.weightsAt(x, z, sl, h, W);
-      if (W[2] > 0.3 || W[1] > 0.6 || sl > 0.45 || h > 210 || inRuin(x, z)) continue;
-      const con = terrain.nz2.n2(x / 900, z / 900) + (h - 60) / 200 > 0.1;   // höher und in manchen Gegenden Nadelwald
+      const h = terrain.heightDir(D[0], D[1], D[2]);
+      if (h < 1.5) continue;                                   // nicht im Wasser und nicht direkt am Ufer
+      const tree = terrain.shape.snowLine(D[0], D[1], D[2]) - 900;
+      if (h > tree) continue;
+      const sl = terrain.slopeDir(D[0], D[1], D[2], h);
+      terrain.weightsDir(D[0], D[1], D[2], sl, h, W);
+      if (W[2] > 0.3 || W[1] > 0.6 || W[3] > 0.3 || W[4] > 0.05 || sl > 0.45) continue;
+      onGround(h, -0.15);
+      if (blocked(P)) continue;
+      const con = terrain.nz2.n3(x / 900, y / 900, z / 900) + (h - (tree - 1300)) / 500 > 0.1;   // höher und in manchen Gegenden Nadelwald
       const kind = con ? 3 + (pick < 0.5 ? 0 : 1) : Math.floor(pick * 3);
-      trees.push(x, h - 0.15, z, 0.75 + sc * 0.6, rot, kind);
+      trees.push(P.x, P.y, P.z, D[0], D[1], D[2], 0.75 + sc * 0.6, rot, kind);
     }
     for (let i = 0; i < 60; i++) {
-      const x = x0 + r() * SIZE, z = z0 + r() * SIZE, roll = r(), sc = r(), rot = r() * 6.283, kind = r.int(0, 2);
-      const h = terrain.heightAt(x, z), sl = terrain.slopeAt(x, z);
-      terrain.weightsAt(x, z, sl, h, W);
-      if (roll > 0.1 + W[2] * 0.9 + W[1] * 0.2 || inRuin(x, z)) continue;
+      const fu = r(), fv = r(), roll = r(), sc = r(), rot = r() * 6.283, kind = r.int(0, 2);
+      cellDir(c.face, c.i, c.j, N, fu, fv, D);
+      const h = terrain.heightDir(D[0], D[1], D[2]);
+      if (h < 0.5) continue;
+      const sl = terrain.slopeDir(D[0], D[1], D[2], h);
+      terrain.weightsDir(D[0], D[1], D[2], sl, h, W);
+      if (roll > 0.1 + W[2] * 0.9 + W[1] * 0.2 + W[4] * 0.3) continue;
       const s = (0.35 + Math.pow(sc, 2.2) * 2.6) * (1 + W[2]);
-      rocks.push(x, h - s * 0.3, z, s, rot, kind);
+      onGround(h, -s * 0.3);
+      if (blocked(P)) continue;
+      rocks.push(P.x, P.y, P.z, D[0], D[1], D[2], s, rot, kind);
     }
-    it = { trees, rocks };
-    cache.set(key, it);
+    it = { trees: new Float64Array(trees), rocks: new Float64Array(rocks), used: useNo };
+    cache.set(c.key, it);
     return it;
   }
 
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pv = new THREE.Vector3(), sv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
-  const ax = { x: 0, z: 0 };
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), qUp = new THREE.Quaternion(), pv = new THREE.Vector3(), sv = new THREE.Vector3();
+  const Y = new THREE.Vector3(0, 1, 0), upv = new THREE.Vector3(), col = new THREE.Color();
+  const A = { x: 0, y: 0, z: 0 };            // Anker der Instanzen (Welt)
+  const F = { x: 0, y: 0, z: 0 }, fe1 = [0, 0, 0], fe2 = [0, 0, 0], FD = [0, 0, 0];   // Fokus und Bodenebene dort
   let ready = false;
 
   /* Instanzen neu verteilen – in zwei Takten, damit nichts auf einen Schlag umspringt:
@@ -273,77 +294,84 @@ export function createVegetation(scene, terrain) {
      Fliegen alle paar Sekunden ein sichtbares Flackern. Die ferne Stufe beginnt FAR_STEP Meter früher als
      NEAR, so bleibt zwischen den Takten nie eine Lücke (doppelte Bäume dort decken sich mit dem Kronenkern). */
   const NEAR_STEP = 20, FAR_STEP = 128;
-  const nearAt = { x: 1e12, z: 0 }, farAt = { x: 1e12, z: 0 };
-  function placeTree(t, i, set) {
-    q.setFromAxisAngle(up, t[i + 4]); sv.setScalar(t[i + 3]);
-    pv.set(t[i] - ax.x, t[i + 1], t[i + 2] - ax.z);
+  const nearAt = { x: 1e12, y: 0, z: 0 }, farAt = { x: 1e12, y: 0, z: 0 };
+  const dist = (t, i, p) => Math.hypot(t[i] - p.x, t[i + 1] - p.y, t[i + 2] - p.z);
+  function setFocus(focus) {
+    F.x = focus.x; F.y = focus.y; F.z = focus.z;
+    terrain.dirOf(F, FD);
+    tangentBasis(FD[0], FD[1], FD[2], fe1, fe2);
+  }
+  /* Instanz eintragen: senkrecht zur Planetenmitte, gedreht, relativ zum Anker; Sektor nach Lage in der Bodenebene */
+  function place(t, i, set, color) {
+    upv.set(t[i + 3], t[i + 4], t[i + 5]);
+    qUp.setFromUnitVectors(Y, upv);
+    q.setFromAxisAngle(Y, t[i + 7]).premultiply(qUp);
+    sv.setScalar(t[i + 6]);
+    pv.set(t[i] - A.x, t[i + 1] - A.y, t[i + 2] - A.z);
     m4.compose(pv, q, sv);
-    const v = ((t[i] * 13.1 + t[i + 2] * 7.7) % 1 + 1) % 1;
-    col.setRGB(0.85 + v * 0.3, 0.88 + v * 0.22, 0.8 + v * 0.15);
-    set.add(pv.x, pv.z, m4, col);
+    const dx = t[i] - F.x, dy = t[i + 1] - F.y, dz = t[i + 2] - F.z;
+    const tx = dx * fe1[0] + dy * fe1[1] + dz * fe1[2], tz = dx * fe2[0] + dy * fe2[1] + dz * fe2[2];
+    if (color) {
+      const v = ((t[i] * 13.1 + t[i + 2] * 7.7 + t[i + 1] * 3.3) % 1 + 1) % 1;
+      col.setRGB(0.85 + v * 0.3, 0.88 + v * 0.22, 0.8 + v * 0.15);
+    }
+    set.add(tx, tz, m4, color ? col : undefined);
   }
   const nearSets = () => kinds.flatMap((k) => [k.close, k.mid]);
   function rebuildNear(focus) {
-    const fx = Math.floor(focus.x / SIZE), fz = Math.floor(focus.z / SIZE), R = Math.ceil(NEAR / SIZE);
-    const lfx = focus.x - ax.x, lfz = focus.z - ax.z;
-    for (const set of nearSets()) set.begin(lfx, lfz);
-    for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
-      const t = chunkItems(fx + dx, fz + dz).trees;
-      for (let i = 0; i < t.length; i += 6) {
-        const d = Math.hypot(t[i] - focus.x, t[i + 2] - focus.z);
-        if (d < NEAR) { const k = kinds[t[i + 5]]; placeTree(t, i, d < CLOSE ? k.close : k.mid); }
+    setFocus(focus);
+    for (const set of nearSets()) set.begin(0, 0);
+    for (const c of cellsAround(FD[0], FD[1], FD[2], R, N, NEAR)) {
+      const t = chunkItems(c).trees;
+      for (let i = 0; i < t.length; i += 9) {
+        const dd = dist(t, i, F);
+        if (dd < NEAR) { const k = kinds[t[i + 8]]; place(t, i, dd < CLOSE ? k.close : k.mid, true); }
       }
     }
     for (const set of nearSets()) set.finish();
-    nearAt.x = focus.x; nearAt.z = focus.z;
+    nearAt.x = focus.x; nearAt.y = focus.y; nearAt.z = focus.z;
   }
+  let ahead = [];
   function rebuild(focus) {
-    const fx = Math.floor(focus.x / SIZE), fz = Math.floor(focus.z / SIZE), R = Math.ceil(FAR / SIZE);
-    ax.x = fx * SIZE; ax.z = fz * SIZE;
-    anchor(group, ax.x, 0, ax.z);
-    const lfx = focus.x - ax.x, lfz = focus.z - ax.z;
-    for (const k of kinds) k.far.begin(lfx, lfz);
-    for (const set of rockKinds) set.begin(lfx, lfz);
-    for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
-      const it = chunkItems(fx + dx, fz + dz);
+    useNo++;
+    setFocus(focus);
+    A.x = Math.round(focus.x); A.y = Math.round(focus.y); A.z = Math.round(focus.z);
+    anchor(group, A.x, A.y, A.z);
+    for (const k of kinds) k.far.begin(0, 0);
+    for (const set of rockKinds) set.begin(0, 0);
+    for (const c of cellsAround(FD[0], FD[1], FD[2], R, N, FAR)) {
+      const it = chunkItems(c);
       const t = it.trees;
-      for (let i = 0; i < t.length; i += 6) {
-        const d = Math.hypot(t[i] - focus.x, t[i + 2] - focus.z);
-        if (d >= NEAR - FAR_STEP && d <= FAR) placeTree(t, i, kinds[t[i + 5]].far);
+      for (let i = 0; i < t.length; i += 9) {
+        const dd = dist(t, i, F);
+        if (dd >= NEAR - FAR_STEP && dd <= FAR) place(t, i, kinds[t[i + 8]].far, true);
       }
       const ro = it.rocks;
-      for (let i = 0; i < ro.length; i += 6) {
-        const d = Math.hypot(ro[i] - focus.x, ro[i + 2] - focus.z);
-        if (d > FAR * 0.6) continue;
-        q.setFromAxisAngle(up, ro[i + 4]); sv.setScalar(ro[i + 3]);
-        pv.set(ro[i] - ax.x, ro[i + 1], ro[i + 2] - ax.z);
-        rockKinds[ro[i + 5]].add(pv.x, pv.z, m4.compose(pv, q, sv));
-      }
+      for (let i = 0; i < ro.length; i += 9) if (dist(ro, i, F) <= FAR * 0.6) place(ro, i, rockKinds[ro[i + 8]]);
     }
     for (const k of kinds) k.far.finish();
     for (const set of rockKinds) set.finish();
     rebuildNear(focus);            // gleicher Anker → nahe Stufe neu
-    farAt.x = focus.x; farAt.z = focus.z;
-    // Speicher: ferne Kacheln aus dem Zwischenspeicher werfen
-    for (const key of cache.keys()) { const [cx, cz] = key.split(',').map(Number); if (Math.abs(cx - fx) > R + 3 || Math.abs(cz - fz) > R + 3) cache.delete(key); }
+    farAt.x = focus.x; farAt.y = focus.y; farAt.z = focus.z;
+    // Speicher: lange nicht gebrauchte Zellen aus dem Zwischenspeicher werfen
+    for (const [key, it] of cache) if (it.used < useNo - 6) cache.delete(key);
+    // Zellen knapp ausserhalb der Sichtweite: werden nach und nach vorausberechnet
+    ahead = cellsAround(FD[0], FD[1], FD[2], R, N, FAR + CELL * 1.5).filter((c) => !cache.has(c.key));
     ready = true;
   }
 
-  /* Vorrechnen: pro Bild eine noch fehlende Kachel im Ring um die Sichtweite berechnen, damit beim
-     Kachelwechsel nichts mehr gerechnet werden muss (sonst kurzer Ruckler). */
-  function prefetch(focus) {
-    const fx = Math.floor(focus.x / SIZE), fz = Math.floor(focus.z / SIZE), R = Math.ceil(FAR / SIZE) + 1;
-    for (let d = R - 1; d <= R; d++) for (let dz = -d; dz <= d; dz++) for (let dx = -d; dx <= d; dx++) {
-      if (Math.max(Math.abs(dx), Math.abs(dz)) !== d) continue;
-      if (!cache.has((fx + dx) + ',' + (fz + dz))) { chunkItems(fx + dx, fz + dz); return; }
-    }
+  /* Vorrechnen: pro Bild eine noch fehlende Zelle im Ring um die Sichtweite berechnen, damit beim
+     Neuverteilen nichts mehr gerechnet werden muss (sonst kurzer Ruckler). */
+  function prefetch() {
+    while (ahead.length) { const c = ahead.pop(); if (!cache.has(c.key)) { chunkItems(c); return; } }
   }
+  const moved = (a, f) => Math.hypot(f.x - a.x, f.y - a.y, f.z - a.z);
 
   return {
     update(focus, force) {
-      if (force || !ready || Math.hypot(focus.x - farAt.x, focus.z - farAt.z) > FAR_STEP) rebuild(focus);
-      else if (Math.hypot(focus.x - nearAt.x, focus.z - nearAt.z) > NEAR_STEP) rebuildNear(focus);
-      else prefetch(focus);
+      if (force || !ready || moved(farAt, focus) > FAR_STEP) rebuild(focus);
+      else if (moved(nearAt, focus) > NEAR_STEP) rebuildNear(focus);
+      else prefetch();
     },
     setVisible(v) { group.visible = v; },
     count: () => kinds.reduce((n, k) => n + k.close.total() + k.mid.total() + k.far.total(), 0),

@@ -1,6 +1,9 @@
 /* Aussenposten am Startpunkt jeder Welt: Wohnmodul auf Betonsockel, Kisten, Terminal, Tank, Solarpaneele
    und Laternen. Lage und Drehung kommen aus dem Seed der Welt (immer gleich). Liefert feste Körper
-   (gedrehte Kästen) für die Figur und eine Freifläche, auf der weder Bäume noch Gras wachsen. */
+   (gedrehte Kästen) für die Figur und eine Freifläche, auf der weder Bäume noch Gras wachsen.
+   Der Posten steht am Startpunkt (Richtung +Y vom Planetenmittelpunkt); dort ist „oben“ +Y und er wird
+   flach mit heightAt(x, z) aufgebaut. Die Abfragen (inOutpost, Nähe) rechnen im Raum, damit sie auf der
+   anderen Seite des Planeten nicht fälschlich anschlagen. */
 import * as THREE from 'three';
 import { rng, mixSeed } from '../core/rng.js';
 import { anchor, release } from '../core/origin.js';
@@ -23,14 +26,20 @@ export function outpostSite(terrain) {
   const r = rng(mixSeed(terrain.seed, 0, 0, 501));
   // Der Posten steht rechts vor dem Startpunkt; Figur bei (x, z), Schiff bei z + 16
   const site = { spawn: { x: best.x, z: best.z }, x: best.x + 17, z: best.z + 8, rot: -Math.PI / 2 + r.range(-0.35, 0.35) };
+  site.y = terrain.heightAt(site.x, site.z);
   sites.set(terrain, site);
   return site;
 }
 
-/* Liegt (x, z) auf der Freifläche des Postens? (für Bäume, Felsen und Gras) */
-export function inOutpost(terrain, x, z, margin = 0) {
+/* Liegt die Welt-Position p auf der Freifläche des Postens? (für Bäume, Felsen und Gras) */
+export function inOutpost(terrain, p, margin = 0) {
   const s = outpostSite(terrain);
-  return Math.hypot(x - s.x, z - s.z) < CLEAR_RADIUS + margin;
+  return Math.hypot(p.x - s.x, p.y - s.y, p.z - s.z) < CLEAR_RADIUS + margin;
+}
+/* Abstand zum Posten (für die Kollision der Figur nur in der Nähe) */
+export function outpostDist(terrain, p) {
+  const s = outpostSite(terrain);
+  return Math.hypot(p.x - s.x, p.y - s.y, p.z - s.z);
 }
 
 export function createOutpost(scene, terrain) {

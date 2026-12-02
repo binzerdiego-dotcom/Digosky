@@ -4,9 +4,11 @@
    Gegen Risse und Aufploppen: Jede Ecke blendet mit der Entfernung weich in die Lage der gröberen Stufe
    über (Morph im Shader), dazu Schürzen am Kachelrand. Eine Kachel wird erst ersetzt, wenn ihre Nachfolger
    fertig sind – es entstehen keine Löcher.
-   Der Planet „Erde“ liegt mit seinem Mittelpunkt RADIUS Meter unter dem Ursprung der Welt. Rund um den
-   Startpunkt ist „oben“ also +Y und der Boden fast eben: Figur, Schiff, Pflanzen und Bauten benutzen
-   weiter heightAt(x, z). Schwerkraft zur Planetenmitte und Laufen um die Kugel kommen in Prompt 05b.
+   Der Planet „Erde“ liegt mit seinem Mittelpunkt RADIUS Meter unter dem Ursprung der Welt (0, -RADIUS, 0).
+   „Oben“ ist überall die Richtung von der Planetenmitte weg (upAt). Abfragen für Physik und Pflanzen gehen
+   über Richtungen (groundDir, heightDir, slopeDir, weightsDir); heightAt(x, z) gilt nur rund um den
+   Startpunkt, wo „oben“ +Y ist (Aussenposten, Hauptmenü).
+   Über dem Meer zeigt die Kachel die Wasseroberfläche (Höhe 0); man läuft vorerst darauf (Wasser in 06b).
    Alles kommt aus dem Seed der Welt (js/world/planetshape.js). */
 import * as THREE from 'three';
 import { anchor, release, origin } from '../core/origin.js';
@@ -14,8 +16,8 @@ import { makeGroundTextures } from '../render/textures.js';
 import { camera, quality } from '../render/renderer.js';
 import { createShape, cubeToSphere, MAX_RELIEF } from './planetshape.js';
 import { buildTile } from './tilebuild.js';
+import { tangentBasis } from './sphere.js';
 
-export const SIZE = 256;            // Raster (m) für Pflanzen und Ruinen rund um den Fokus
 export const RADIUS = 2600000;      // Radius der „Erde“ (m), wie im Steckbrief des Heimatsystems
 const SEGS = 32;                    // Felder je Kachelseite
 const FACE_SIZE = RADIUS * Math.PI / 2;   // Bogenlänge einer Würfelseite (m)
@@ -24,6 +26,7 @@ const sizeAt = (level) => FACE_SIZE / 2 ** level;
 /* ---------- Boden-Material: Gras, Erde, Fels mit Detail-Texturen, in der Ferne weich gemittelt ---------- */
 let groundTex = null;
 const texOrigin = { value: new THREE.Vector3() };
+const planetCenter = { value: new THREE.Vector3() };     // Planetenmitte in Zeichen-Koordinaten
 const TEX_PERIOD = 1050;
 function groundMaterial() {
   groundTex ??= makeGroundTextures();
@@ -33,50 +36,75 @@ function groundMaterial() {
     Object.assign(sh.uniforms, {
       tGrass: { value: T.grass.map }, tDirt: { value: T.dirt.map }, tRock: { value: T.rock.map },
       nGrass: { value: T.grass.normal }, nDirt: { value: T.dirt.normal }, nRock: { value: T.rock.normal },
-      uTexOrigin: texOrigin,
+      uTexOrigin: texOrigin, uCenter: planetCenter,
     });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-        attribute vec3 aW; attribute vec3 aMorph; attribute vec3 aMorphN; attribute vec2 aRange;
-        uniform vec3 uTexOrigin; varying vec3 vW; varying vec3 vTP; varying vec3 vTN;`)
+        attribute vec3 aW; attribute vec4 aW2; attribute vec3 aMorph; attribute vec3 aMorphN; attribute vec2 aRange;
+        uniform vec3 uTexOrigin; uniform vec3 uCenter; varying vec3 vW; varying vec4 vW2; varying vec3 vTP; varying vec3 vTN; varying vec3 vUp;`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         // Morph: mit der Entfernung weich in die Lage der gröberen Stufe übergehen
         float mk = smoothstep(aRange.x, aRange.y, distance((modelMatrix * vec4(position, 1.0)).xyz, cameraPosition));
         objectNormal = normalize(objectNormal + aMorphN * mk);`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         transformed += aMorph * mk;
-        vW = aW; vTN = objectNormal;
-        vTP = (modelMatrix * vec4(transformed, 1.0)).xyz + uTexOrigin;`);
+        vW = aW; vW2 = aW2; vTN = objectNormal;
+        vec3 wpos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        vTP = wpos + uTexOrigin;
+        vUp = normalize(wpos - uCenter);`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D tGrass, tDirt, tRock, nGrass, nDirt, nRock;
-        varying vec3 vW; varying vec3 vTP; varying vec3 vTN;
-        vec3 TW; vec3 detN;
+        varying vec3 vW; varying vec4 vW2; varying vec3 vTP; varying vec3 vTN; varying vec3 vUp;
+        vec3 TW; vec3 detN; float wSand; float wSnow; float wWater;
         // zwei Massstäbe mischen, damit man keine Wiederholung sieht
         vec4 two(sampler2D t, vec2 p, float s) { return mix(texture2D(t, p / s), texture2D(t, mat2(0.8, -0.6, 0.6, 0.8) * p / (s * 5.0)), 0.38); }
-        vec4 tri(sampler2D t, vec3 p, vec3 w, float s) { return two(t, p.zy, s) * w.x + two(t, p.xz, s) * w.y + two(t, p.xy, s) * w.z; }
+        // Projektion auf die drei Achsen-Ebenen; Ebenen ohne Gewicht werden gar nicht abgetastet
+        vec4 tri(sampler2D t, vec3 p, vec3 w, float s) {
+          vec4 c = vec4(0.0);
+          if (w.x > 0.002) c += two(t, p.zy, s) * w.x;
+          if (w.y > 0.002) c += two(t, p.xz, s) * w.y;
+          if (w.z > 0.002) c += two(t, p.xy, s) * w.z;
+          return c; }
         vec3 avgOf(sampler2D t) { return textureLod(t, vec2(0.5), 12.0).rgb; }`)
       .replace('#include <map_fragment>', `
-        vec3 wgt = vW / max(vW.x + vW.y + vW.z, 1e-3);
+        float wsum = max(vW.x + vW.y + vW.z + vW2.x + vW2.y, 1e-3);
+        vec3 wgt = vW / wsum; wSand = vW2.x / wsum; wSnow = vW2.y / wsum;
+        wWater = 1.0 - smoothstep(-0.6, 0.6, vW2.z);     // Küste = Null-Linie der (gemittelten) Höhe
+        // Gras und Erde liegen flach: Projektion nach „oben“ am Ort (auf der Kugel überall anders)
+        vec3 pw = pow(abs(normalize(vUp)), vec3(8.0)); pw /= pw.x + pw.y + pw.z;
         // Detail-Texturen nur in der Nähe; in der Ferne ihr Mittelwert (sonst flimmern sie aus der Höhe)
         float fd = 1.0 - smoothstep(350.0, 3500.0, length(vViewPosition));
         vec3 cG = avgOf(tGrass), cD = avgOf(tDirt), cR = avgOf(tRock);
         detN = vec3(0.0); TW = wgt;
         if (fd > 0.0) {
           vec3 bn = abs(normalize(vTN)); bn = pow(bn, vec3(4.0)); bn /= bn.x + bn.y + bn.z;
-          cG = mix(cG, two(tGrass, vTP.xz, 3.0).rgb, fd); cD = mix(cD, two(tDirt, vTP.xz, 3.5).rgb, fd); cR = mix(cR, tri(tRock, vTP, bn, 6.0).rgb, fd);
-          vec3 nG = two(nGrass, vTP.xz, 3.0).xyz * 2.0 - 1.0, nD = two(nDirt, vTP.xz, 3.5).xyz * 2.0 - 1.0, nRk = tri(nRock, vTP, bn, 6.0).xyz * 2.0 - 1.0;
+          cG = mix(cG, tri(tGrass, vTP, pw, 3.0).rgb, fd); cD = mix(cD, tri(tDirt, vTP, pw, 3.5).rgb, fd); cR = mix(cR, tri(tRock, vTP, bn, 6.0).rgb, fd);
+          vec3 nG = tri(nGrass, vTP, pw, 3.0).xyz * 2.0 - 1.0, nD = tri(nDirt, vTP, pw, 3.5).xyz * 2.0 - 1.0, nRk = tri(nRock, vTP, bn, 6.0).xyz * 2.0 - 1.0;
           // Übergänge nach Textur-Helligkeit statt weich verwaschen
           float hR = dot(cR, vec3(0.33)), hD = dot(cD, vec3(0.33));
           vec3 w2 = wgt; w2.z = clamp(wgt.z * 1.6 + (hR - 0.35) * 0.8 * wgt.z, 0.0, 1.0); w2.y = clamp(wgt.y + (hD - 0.3) * 0.6 * wgt.y, 0.0, 1.0);
           w2 = max(w2, 0.0); w2 /= max(w2.x + w2.y + w2.z, 1e-3);
+          w2 *= dot(wgt, vec3(1.0)) / max(dot(w2, vec3(1.0)), 1e-3);     // Anteil von Sand und Schnee bleibt
           TW = mix(wgt, w2, fd);
-          detN = (nG * TW.x * 0.6 + nD * TW.y + nRk * TW.z * 1.3) * fd;
+          detN = (nG * TW.x * 0.6 + nD * (TW.y + wSand * 0.5) + nRk * (TW.z * 1.3 + wSnow * 0.35)) * fd;
         }
-        diffuseColor.rgb *= cG * TW.x + cD * TW.y + cR * TW.z;`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * (0.98 * TW.x + 0.93 * TW.y + 0.78 * TW.z);')
+        // Sand und Schnee: Farbe aus der Erd- bzw. Fels-Textur abgeleitet (Helligkeit), damit sie nicht flach wirken
+        float lD = dot(cD, vec3(0.333)) / max(dot(avgOf(tDirt), vec3(0.333)), 1e-3);
+        float lR = dot(cR, vec3(0.333)) / max(dot(avgOf(tRock), vec3(0.333)), 1e-3);
+        vec3 cSand = vec3(0.5, 0.41, 0.28) * (0.75 + 0.25 * lD);
+        vec3 cSnow = vec3(0.84, 0.87, 0.92) * (0.9 + 0.1 * lR);
+        diffuseColor.rgb *= cG * TW.x + cD * TW.y + cR * TW.z + cSand * wSand + cSnow * wSnow;
+        // Wasser (Meer, Flüsse in der Ebene): flach und glatt, Farbe nach Tiefe (Küste türkis, Tiefsee dunkelblau)
+        if (wWater > 0.0) {
+          vec3 wc = mix(vec3(0.045, 0.2, 0.22), vec3(0.01, 0.045, 0.1), smoothstep(0.0, 0.45, vW2.w));
+          diffuseColor.rgb = mix(diffuseColor.rgb, wc, wWater);
+          detN *= 1.0 - wWater;
+        }`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness * (0.98 * TW.x + 0.93 * TW.y + 0.78 * TW.z + 0.97 * wSand + 0.6 * wSnow), 0.06, wWater);')
       .replace('#include <normal_fragment_maps>', `
-        { vec3 n0 = normalize(vTN); vec3 t0 = normalize(vec3(1.0, 0.0, 0.0) - n0 * n0.x); vec3 b0 = cross(t0, n0);
+        { vec3 n0 = normalize(vTN); vec3 ta = normalize(vec3(pw.y + pw.z, 0.0, pw.x));
+          vec3 t0 = normalize(ta - n0 * dot(n0, ta)); vec3 b0 = cross(t0, n0);
           vec3 nw = normalize(n0 + (t0 * detN.x - b0 * detN.y) * 0.9);
           normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz); }`);
   };
@@ -112,27 +140,50 @@ export function createTerrain(scene, seed) {
   const gen = ++jobId;
   const d = [0, 0, 0], W = [0, 0, 0];
 
-  /* Höhe (m) an einer Welt-Position (x, z) im Startgebiet, wo „oben“ +Y ist.
+  /* ---------- Abfragen auf der Kugel ----------
+     Welt-Position p = {x, y, z}; Planetenmitte bei (0, -R, 0). Richtungen sind Arrays [x, y, z] mit Länge 1. */
+  /* Richtung von der Planetenmitte zu p (in out), Rückgabe: Abstand zur Mitte */
+  function dirOf(p, out = d) {
+    const x = p.x, y = p.y + R, z = p.z, l = Math.hypot(x, y, z);
+    out[0] = x / l; out[1] = y / l; out[2] = z / l;
+    return l;
+  }
+  /* „Oben“ an einer Welt-Position (in einen THREE.Vector3 oder {x,y,z}) */
+  function upAt(p, out) {
+    const x = p.x, y = p.y + R, z = p.z, l = Math.hypot(x, y, z);
+    out.x = x / l; out.y = y / l; out.z = z / l;
+    return out;
+  }
+  const heightDir = (dx, dy, dz) => shape.height(dx, dy, dz);          // echte Höhe (unter 0 = Meeresboden)
+  const groundDir = (dx, dy, dz) => shape.ground(dx, dy, dz);          // begehbarer Boden (Wasser = 0)
+  /* Höhe der Füsse über dem Boden (m) */
+  function altitude(p) { const l = dirOf(p, d); return l - R - shape.ground(d[0], d[1], d[2]); }
+  /* Punkt auf dem Boden in Richtung (dx, dy, dz), optional angehoben; schreibt Welt-Koordinaten in out */
+  function surfacePoint(dx, dy, dz, out = {}, lift = 0) {
+    const r = R + shape.ground(dx, dy, dz) + lift;
+    out.x = dx * r; out.y = dy * r - R; out.z = dz * r;
+    return out;
+  }
+  /* Neigung (0 flach, 1 senkrecht) aus Höhen-Unterschieden über 1,5 m in der Bodenebene */
+  const e1 = [0, 0, 0], e2 = [0, 0, 0];
+  function slopeDir(dx, dy, dz, h0 = shape.ground(dx, dy, dz)) {
+    tangentBasis(dx, dy, dz, e1, e2);
+    const s = 1.5 / R;
+    let x = dx + e1[0] * s, y = dy + e1[1] * s, z = dz + e1[2] * s, l = Math.hypot(x, y, z);
+    const ha = shape.ground(x / l, y / l, z / l);
+    x = dx + e2[0] * s; y = dy + e2[1] * s; z = dz + e2[2] * s; l = Math.hypot(x, y, z);
+    const hb = shape.ground(x / l, y / l, z / l);
+    return 1 - 1 / Math.hypot(1, (ha - h0) / 1.5, (hb - h0) / 1.5);
+  }
+  const weightsDir = (dx, dy, dz, slope, h, out = [0, 0, 0, 0, 0]) => shape.weights(dx, dy, dz, slope, h, out);
+
+  /* Höhe (m) an (x, z) rund um den Startpunkt, wo „oben“ +Y ist (Aussenposten, Hauptmenü).
      Gesucht ist der Punkt der Kugeloberfläche senkrecht unter (x, z). */
   function heightAt(x, z) {
-    let l = Math.hypot(x, R, z), h = shape.height(x / l, R / l, z / l);
+    let l = Math.hypot(x, R, z), h = shape.ground(x / l, R / l, z / l);
     let y = Math.sqrt(Math.max(0, (R + h) ** 2 - x * x - z * z)) - R;
-    l = Math.hypot(x, y + R, z); h = shape.height(x / l, (y + R) / l, z / l);       // ein Schritt genauer
+    l = Math.hypot(x, y + R, z); h = shape.ground(x / l, (y + R) / l, z / l);       // ein Schritt genauer
     return Math.sqrt(Math.max(0, (R + h) ** 2 - x * x - z * z)) - R;
-  }
-  function weightsAt(x, z, slope, h, out = [0, 0, 0]) {
-    const l = Math.hypot(x, R + h, z);
-    return shape.weights(x / l, (R + h) / l, z / l, slope, h, out);
-  }
-  /* Neigung: Höhenunterschiede über 2 m. Hier reicht die Höhe ohne Nachkorrektur – deren kleiner
-     Fehler ist an benachbarten Punkten gleich und hebt sich in der Differenz auf (halb so teuer). */
-  function roughHeight(x, z) {
-    const l = Math.hypot(x, R, z), h = shape.height(x / l, R / l, z / l);
-    return Math.sqrt(Math.max(0, (R + h) ** 2 - x * x - z * z)) - R;
-  }
-  function slopeAt(x, z) {
-    const hx = roughHeight(x + 1, z) - roughHeight(x - 1, z), hz = roughHeight(x, z + 1) - roughHeight(x, z - 1);
-    return 1 - 2 / Math.hypot(hx, 2, hz);
   }
 
   /* ---------- Quadtree ---------- */
@@ -142,7 +193,7 @@ export function createTerrain(scene, seed) {
     // Detailstufe zählt die Lage der Fläche – die volle Höhenreserve (MAX_RELIEF) würde kleine Kacheln
     // viel zu früh teilen. Nur grobe Kacheln (Höhen ungewiss) bekommen sie dazu.
     cubeToSphere(face, u0 + s / 2, v0 + s / 2, d);
-    const r0 = R + shape.height(d[0], d[1], d[2], 0);
+    const r0 = R + shape.ground(d[0], d[1], d[2], 0);
     const c = [d[0] * r0, d[1] * r0, d[2] * r0];
     let br = 0;
     for (const [cu, cv] of [[u0, v0], [u0 + s, v0], [u0, v0 + s], [u0 + s, v0 + s]]) {
@@ -174,6 +225,7 @@ export function createTerrain(scene, seed) {
     g.setAttribute('normal', new THREE.BufferAttribute(t.nor, 3));
     g.setAttribute('color', new THREE.BufferAttribute(t.col, 3));
     g.setAttribute('aW', new THREE.BufferAttribute(t.aw, 3));
+    g.setAttribute('aW2', new THREE.BufferAttribute(t.aw2, 4));
     g.setAttribute('aMorph', new THREE.BufferAttribute(t.mph, 3));
     g.setAttribute('aMorphN', new THREE.BufferAttribute(t.mphN, 3));
     g.setAttribute('aRange', new THREE.BufferAttribute(t.rng, 2));
@@ -270,7 +322,7 @@ export function createTerrain(scene, seed) {
   }
 
   /* Pro Bild: Auswahl neu, Sichtbarkeit setzen, Aufträge verteilen, Altes aufräumen */
-  let alive = true, lastKey = '';
+  let alive = true;
   function refresh(focus) {
     frameNo++;
     if (focus) { cam[0] = focus.x; cam[1] = focus.y + R; cam[2] = focus.z; }
@@ -278,6 +330,7 @@ export function createTerrain(scene, seed) {
     // Textur-Koordinaten = Zeichen-Position + (Ursprung modulo 1050 m). 1050 m ist ein Vielfaches aller
     // Textur-Wiederholungen (3, 3,5 und 6 m, gedreht ×5), darum springt beim Verschieben des Ursprungs nichts.
     texOrigin.value.set(origin.x % TEX_PERIOD, origin.y % TEX_PERIOD, origin.z % TEX_PERIOD);
+    planetCenter.value.set(-origin.x, -R - origin.y, -origin.z);
     for (const n of shown) n.mesh && (n.mesh.visible = false);
     const out = [];
     selectAll(out);
@@ -292,12 +345,9 @@ export function createTerrain(scene, seed) {
     n.children.forEach(prune);
   }
 
-  function update(focus) {
+  function update() {
     refresh();
     dispatch();
-    const k = Math.floor(focus.x / SIZE) + ',' + Math.floor(focus.z / SIZE);
-    const moved = k !== lastKey; lastKey = k;
-    return { made: 0, moved };
   }
 
   /* Beim Start: die nötigen Kacheln sofort hier rechnen (höchstens ~0,7 s), der Rest kommt aus den Workern */
@@ -316,7 +366,8 @@ export function createTerrain(scene, seed) {
   function clear() { alive = false; roots.forEach(dropTree); scene.remove(group); }
 
   return {
-    seed, radius: R, heightAt, weightsAt, slopeAt, update, prime, clear, shape,
+    seed, radius: R, heightAt, update, prime, clear, shape,
+    dirOf, upAt, heightDir, groundDir, altitude, surfacePoint, slopeDir, weightsDir,
     chunkCount: () => shown.length, tileTris: () => tris, tileTotal: () => tiles,
     workerInfo: () => { let pend = 0, nodes = 0, maxL = 0; const walk = (n) => { nodes++; if (n.pending) pend++; if (n.mesh && n.mesh.visible) maxL = Math.max(maxL, n.level); n.children?.forEach(walk); }; roots.forEach(walk); return { busy: workers.map((w) => w.busy), open: jobs.size, pend, nodes, maxL, lastWant, cam: [...cam] }; },
     nz: shape.nz, nz2: shape.nz2, nz3: shape.nz3,
