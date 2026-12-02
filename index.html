@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DigoSky Beta 4.01</title>
+<title>DigoSky Beta 4.02</title>
 <link rel="stylesheet" href="css/style.css">
 <script type="importmap">
 { "imports": { "three": "./lib/three/three.module.js", "three/addons/": "./lib/three/addons/" } }
@@ -33,6 +33,7 @@
       <button id="btn-continue" class="btn primary"><span>Weiterspielen</span><small id="continue-info"></small></button>
       <button id="btn-new" class="btn">Neue Welt</button>
       <button id="btn-worlds" class="btn">Welten</button>
+      <button id="btn-controls-main" class="btn">Steuerung</button>
     </div>
     <div id="menu-new" class="col" hidden>
       <label for="new-name">Name der Welt</label>
@@ -56,11 +57,29 @@
   <div class="panel glass">
     <h2>Pause</h2>
     <div class="col">
-      <button id="btn-resume" class="btn primary">Weiter</button>
+      <button id="btn-resume" class="btn primary" data-back>Weiter</button>
       <button id="btn-gfx" class="btn">Grafik: Hoch</button>
+      <button id="btn-controls" class="btn">Steuerung</button>
       <button id="btn-quit" class="btn">Speichern und zum Hauptmenü</button>
     </div>
     <p class="note">Das Spiel speichert alle paar Sekunden automatisch.</p>
+  </div>
+</div>
+
+<!-- Steuerung: Belegung und Empfindlichkeit -->
+<div id="controls" class="screen dim" hidden>
+  <div class="panel glass wide">
+    <h2>Steuerung</h2>
+    <div class="opts">
+      <label class="opt"><span>Maus-Empfindlichkeit</span><input type="range" id="opt-sens" min="0.2" max="3" step="0.05"><output id="out-sens"></output></label>
+      <label class="opt"><span>Gamepad-Empfindlichkeit</span><input type="range" id="opt-padsens" min="0.2" max="3" step="0.05"><output id="out-padsens"></output></label>
+      <label class="opt chk"><input type="checkbox" id="opt-invert"><span>Y-Achse umkehren</span></label>
+      <label class="opt chk"><input type="checkbox" id="opt-rumble"><span>Vibration (Gamepad)</span></label>
+    </div>
+    <div class="bind head"><span>Aktion</span><span>Tastatur / Maus</span><span>Gamepad</span></div>
+    <div id="bind-list"></div>
+    <p id="bind-msg" class="note"></p>
+    <div class="row"><button id="btn-bind-reset" class="btn">Alles zurücksetzen</button><button id="btn-controls-done" class="btn primary" data-back>Fertig</button></div>
   </div>
 </div>
 

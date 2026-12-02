@@ -14,7 +14,7 @@ Sprache des Spiels, der Code-Kommentare und der Commits ist **Deutsch**.
 - **ES-Module ohne Build:** kein npm, kein Bundler, keine Tests. `index.html` lädt `js/main.js` als Modul; three.js kommt über eine Import-Map (`three` und `three/addons/`).
 - **three.js 0.187.0 (r187)** liegt im Repository unter `lib/three/` (`three.module.js`, `three.core.js`, ausgewählte Addons unter `lib/three/addons/`, Version in `lib/three/VERSION`). Nichts davon vom CDN laden und die Dateien dort nicht verändern. Ein Versionswechsel ist ein eigener Schritt: neues Paket von npm holen, `lib/three` ersetzen, Abkündigungen prüfen.
 - Ordner:
-  - `js/core/` – Version, Zustandsmaschine (`state.js`), Spielschleife mit festem Physik-Takt (`loop.js`), Ereignis-Bus (`bus.js`), Zufall mit Seed (`rng.js`), Simplex-Rauschen (`noise.js`), Floating Origin (`origin.js`), Eingabe (`input.js`), Spielstand (`save.js`)
+  - `js/core/` – Version, Zustandsmaschine (`state.js`), Spielschleife mit festem Physik-Takt (`loop.js`), Ereignis-Bus (`bus.js`), Zufall mit Seed (`rng.js`), Simplex-Rauschen (`noise.js`), Floating Origin (`origin.js`), Eingabe (`input.js`, Aktionen mit Umbelegen und Gamepad), Spielstand (`save.js`)
   - `js/render/` – Renderer, Licht, Himmel, später Nachbearbeitung
   - `js/world/` – Gelände, Pflanzen, Planeten
   - `js/player/` – Figur zu Fuss, Schiff

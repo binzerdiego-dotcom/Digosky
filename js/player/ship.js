@@ -2,7 +2,7 @@
    Das richtige Flugmodell (Zonen, Atmosphäreneintritt) kommt in 09a, Landen von Hand in 09b, das Schiffsdesign in 03b/21. */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { down, axis, mouse } from '../core/input.js';
+import { held, hit, axis, look, steps, rumble } from '../core/input.js';
 import { toLocal, wpos } from '../core/origin.js';
 import { camera } from '../render/renderer.js';
 
@@ -32,9 +32,10 @@ function buildModel() {
   add(eng, dark, 1.25, -0.2, 2.5); add(eng, dark, -1.25, -0.2, 2.5);
   const nozzle = new THREE.CircleGeometry(0.33, 20);
   const glows = [add(nozzle, glow, 1.25, -0.2, 3.56), add(nozzle, glow, -1.25, -0.2, 3.56)];
+  // Fahrwerk (Kufen), lässt sich einfahren
   const skid = new THREE.CapsuleGeometry(0.12, 2.6, 4, 8).rotateX(Math.PI / 2);
-  add(skid, dark, 0.8, -1.12, 0.3); add(skid, dark, -0.8, -1.12, 0.3);
-  return { g, glows, glow };
+  const gear = [add(skid, dark, 0.8, -1.12, 0.3), add(skid, dark, -0.8, -1.12, 0.3)];
+  return { g, glows, glow, gear };
 }
 
 export function createShip(scene, terrainRef) {
@@ -42,7 +43,7 @@ export function createShip(scene, terrainRef) {
   scene.add(m.g);
   const s = {
     wp: wpos(0, 0, 0), vel: new THREE.Vector3(), q: new THREE.Quaternion(),
-    grounded: true, thrust: 0, camDist: 13,
+    grounded: true, thrust: 0, camDist: 13, gearDown: true, gearT: 1,
     camPos: new THREE.Vector3(), camQ: new THREE.Quaternion(), camInit: false,
   };
   const ter = () => terrainRef.current;
@@ -50,31 +51,32 @@ export function createShip(scene, terrainRef) {
 
   function placeAt(x, z, heading = 0) {
     s.wp.x = x; s.wp.z = z; s.wp.y = ter().heightAt(x, z) + CLEAR;
-    s.vel.set(0, 0, 0); s.q.setFromAxisAngle(UP, heading); s.grounded = true; s.camInit = false;
+    s.vel.set(0, 0, 0); s.q.setFromAxisAngle(UP, heading); s.grounded = true; s.camInit = false; s.gearDown = true; s.gearT = 1;
   }
 
-  /* Mausbewegung dreht das Schiff direkt (pro Bild, damit es nicht von der Bildrate abhängt) */
-  function steer() {
-    const ms = mouse();
+  /* Maus und rechter Stick drehen das Schiff direkt (pro Bild, damit es nicht von der Bildrate abhängt) */
+  function steer(dt) {
+    const ms = look(dt);
     if (ms.dx || ms.dy) {
       if (s.grounded && s.vel.length() < 2) { s.q.multiply(qa.setFromAxisAngle(UP, -ms.dx * MOUSE)); return; }
       s.q.multiply(qa.setFromAxisAngle(UP, -ms.dx * MOUSE * 0.6));
       s.q.multiply(qa.setFromAxisAngle(RIGHT, -ms.dy * MOUSE));
       s.q.normalize();
     }
-    s.camDist = Math.max(7, Math.min(40, s.camDist * (1 + ms.wheel * 0.1)));
+    const z = steps('zoomOut') - steps('zoomIn');
+    s.camDist = Math.max(7, Math.min(40, s.camDist * (1 + z * 0.1)));
   }
 
   function fixed(dt, piloted) {
     const f = fwd();
     if (piloted) {
-      const boost = down('ShiftLeft') || down('ShiftRight');
-      const w = axis('KeyS', 'KeyW');
-      s.thrust = w > 0 ? (boost ? BOOST : THRUST) : w < 0 ? -BRAKE : 0;
+      const boost = held('boost');
+      const w = axis('brake', 'thrust');              // Gamepad-Trigger wirken stufenlos
+      s.thrust = w > 0 ? w * (boost ? BOOST : THRUST) : w * BRAKE;
       s.vel.addScaledVector(f, s.thrust * dt);
-      const lift = axis('ControlLeft', 'Space') || axis('ControlRight', 'Space');
+      const lift = axis('sink', 'rise');
       s.vel.addScaledVector(v2.copy(UP).applyQuaternion(s.q), lift * LIFT * dt);
-      const roll = axis('KeyD', 'KeyA'), pitch = axis('ArrowDown', 'ArrowUp'), yaw = axis('ArrowRight', 'ArrowLeft');
+      const roll = axis('rollR', 'rollL'), pitch = axis('pitchD', 'pitchU'), yaw = axis('yawR', 'yawL');
       if (roll && !s.grounded) s.q.multiply(qa.setFromAxisAngle(FWD, -roll * ROLL * dt));
       if (pitch) s.q.multiply(qa.setFromAxisAngle(RIGHT, pitch * TURN * dt));
       if (yaw) s.q.multiply(qa.setFromAxisAngle(UP, yaw * TURN * dt));
@@ -92,6 +94,7 @@ export function createShip(scene, terrainRef) {
     // Boden
     const h = ter().heightAt(s.wp.x, s.wp.z) + CLEAR;
     if (s.wp.y <= h) {
+      if (!s.grounded && s.vel.y < -4) rumble(Math.min(1, -s.vel.y / 15), 0.4, 200);   // Aufsetzen spüren
       s.wp.y = h;
       if (s.vel.y < 0) s.vel.y = 0;
       s.vel.multiplyScalar(Math.exp(-3 * dt));
@@ -103,7 +106,13 @@ export function createShip(scene, terrainRef) {
   }
 
   function frame(dt, piloted) {
-    if (piloted) steer();
+    if (piloted) {
+      steer(dt);
+      if (hit('boost')) rumble(0.15, 0.35, 120);
+    }
+    // Fahrwerk ein-/ausfahren (Kufen gleiten in den Rumpf)
+    s.gearT += ((s.gearDown ? 1 : 0) - s.gearT) * Math.min(1, dt * 5);
+    for (const g of m.gear) { g.position.y = -0.5 - 0.62 * s.gearT; g.visible = s.gearT > 0.05; }
     toLocal(s.wp, m.g.position);
     m.g.quaternion.copy(s.q);
     const k = piloted ? Math.min(1, Math.max(0.15, s.thrust / BOOST + 0.25)) : 0.05;
@@ -128,7 +137,9 @@ export function createShip(scene, terrainRef) {
     focus: () => s.wp,
     speed: () => s.vel.length(),
     altitude: () => s.wp.y - CLEAR - ter().heightAt(s.wp.x, s.wp.z),
-    canExit: () => s.vel.length() < 4 && s.wp.y - CLEAR - ter().heightAt(s.wp.x, s.wp.z) < 2.5,
+    canExit: () => s.gearDown && s.vel.length() < 4 && s.wp.y - CLEAR - ter().heightAt(s.wp.x, s.wp.z) < 2.5,
+    /* Fahrwerk umschalten; am Boden bleibt es draussen. Rückgabe: neuer Zustand oder null */
+    toggleGear() { if (s.grounded && s.gearDown) return null; s.gearDown = !s.gearDown; return s.gearDown; },
     resetCam() { s.camInit = false; },
     /* Ausstiegspunkt links neben dem Schiff (Welt-Koordinaten) */
     exitPoint() {
@@ -137,7 +148,7 @@ export function createShip(scene, terrainRef) {
       return { x: s.wp.x - r.x * 4, z: s.wp.z - r.z * 4, yaw: Math.atan2(f.x, f.z) };
     },
     distTo(w) { return Math.hypot(w.x - s.wp.x, w.y - s.wp.y, w.z - s.wp.z); },
-    serialize: () => ({ x: s.wp.x, y: s.wp.y, z: s.wp.z, q: s.q.toArray(), v: s.vel.toArray() }),
+    serialize: () => ({ x: s.wp.x, y: s.wp.y, z: s.wp.z, q: s.q.toArray(), v: s.vel.toArray(), gear: s.gearDown }),
     restore(d) {
       s.wp.x = d.x; s.wp.y = d.y; s.wp.z = d.z;
       s.q.fromArray(d.q || [0, 0, 0, 1]).normalize();
@@ -145,6 +156,7 @@ export function createShip(scene, terrainRef) {
       const h = ter().heightAt(d.x, d.z) + CLEAR;
       if (s.wp.y < h) s.wp.y = h;
       s.grounded = s.wp.y <= h + 0.05;
+      s.gearDown = d.gear !== false || s.grounded; s.gearT = s.gearDown ? 1 : 0;
       s.camInit = false;
     },
   };

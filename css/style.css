@@ -63,3 +63,24 @@ footer { position: fixed; bottom: 14px; left: 0; right: 0; text-align: center; f
 
 /* F3 */
 #debug { position: fixed; top: 64px; left: 16px; z-index: 30; margin: 0; padding: 10px 12px; border-radius: 10px; background: rgba(10, 20, 30, .72); color: #cfeaff; font: 12px/1.45 Consolas, monospace; pointer-events: none; }
+
+/* Steuerung (Umbelegen) */
+.panel.wide { width: min(760px, 94vw); max-height: 94vh; overflow: auto; padding: 24px 30px 20px; }
+.opts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 22px; margin-bottom: 16px; text-align: left; }
+.opt { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--fg); }
+.opt span { flex: 0 0 auto; }
+.opt.chk span { min-width: 0; }
+.opt output { width: 38px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+input[type=range] { flex: 1; min-width: 0; width: 100%; padding: 0; accent-color: var(--accent); background: none; border: none; }
+input[type=range]:focus-visible { outline: 2px solid var(--accent2); outline-offset: 3px; border-radius: 6px; }
+input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); padding: 0; }
+#bind-list { max-height: 44vh; overflow: auto; text-align: left; padding-right: 6px; }
+#bind-list h3 { margin: 14px 0 6px; font-size: 13px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+.bind { display: grid; grid-template-columns: 1fr 170px 170px; gap: 8px; align-items: center; padding: 3px 0; font-size: 14px; }
+.bind.head { font-size: 12px; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; padding: 0 6px 4px 0; border-bottom: 1px solid var(--glass-b); text-align: left; }
+.key-btn { font-size: 13px; padding: 7px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.key-btn.waiting { background: rgba(255, 179, 71, .35); box-shadow: 0 0 0 2px var(--accent); animation: blink 1s infinite; }
+.key-btn.empty { background: rgba(255, 110, 90, .3); border-color: #ff8a7a; }
+@media (max-width: 640px) { .opts { grid-template-columns: 1fr; } .bind { grid-template-columns: 1fr 120px 120px; } }
+@keyframes blink { 50% { opacity: .6; } }
+#bind-msg { min-height: 20px; margin: 10px 0; }
