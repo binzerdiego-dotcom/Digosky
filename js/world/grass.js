@@ -3,6 +3,7 @@
    aus dem Seed (kein Aufploppen an anderer Stelle beim Zurückkommen). Blumen wachsen in Flecken,
    je Fleck meist eine Art (weisse Margeriten, gelber Hahnenfuss, violette und blaue Glockenblumen). */
 import * as THREE from 'three';
+import { inOutpost } from './outpost.js';
 import { rng, mixSeed } from '../core/rng.js';
 import { anchor } from '../core/origin.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -121,7 +122,7 @@ export function createGrass(scene, terrain) {
     for (let k = 0; k < count; k++) {
       const u = r(), v = r(), x = x0 + u * CELL, z = z0 + v * CELL, s = r(), rot = r() * 6.283, cv = r();
       terrain.weightsAt(x, z, sl, H[0], W);
-      if (W[0] < 0.45 + r() * 0.3) continue;
+      if (W[0] < 0.45 + r() * 0.3 || inOutpost(terrain, x, z, -7)) continue;
       const gi = Math.min(n - 1.001, u * (n - 1)), gj = Math.min(n - 1.001, v * (n - 1)), i = gi | 0, j = gj | 0, a = gi - i, b = gj - j;
       const y = (H[j * n + i] * (1 - a) + H[j * n + i + 1] * a) * (1 - b) + (H[(j + 1) * n + i] * (1 - a) + H[(j + 1) * n + i + 1] * a) * b;
       const patch = terrain.nz2.n2(x / 18, z / 18);
@@ -139,7 +140,7 @@ export function createGrass(scene, terrain) {
       const patch = terrain.nz.n2(x / 22 + 40, z / 22);
       if (patch < 0.28 + fr() * 0.25) continue;
       terrain.weightsAt(x, z, sl, H[0], W);
-      if (W[0] < 0.6) continue;
+      if (W[0] < 0.6 || inOutpost(terrain, x, z, -7)) continue;
       const gi = Math.min(n - 1.001, u * (n - 1)), gj = Math.min(n - 1.001, v * (n - 1)), i = gi | 0, j = gj | 0, a = gi - i, b = gj - j;
       const y = (H[j * n + i] * (1 - a) + H[j * n + i + 1] * a) * (1 - b) + (H[(j + 1) * n + i] * (1 - a) + H[(j + 1) * n + i + 1] * a) * b;
       const kind = Math.floor((terrain.nz2.n2(x / 40 - 7, z / 40) * 0.5 + 0.5) * 4.999 + (fr() < 0.15 ? 2 : 0)) % 5;

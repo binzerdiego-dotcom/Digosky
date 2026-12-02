@@ -8,6 +8,7 @@ import { anchor } from '../core/origin.js';
 import { mossify } from '../render/moss.js';
 import { matteFoliage } from '../render/foliage.js';
 import { ruinSite, RUIN_RADIUS } from './ruins.js';
+import { inOutpost } from './outpost.js';
 import { makeBarkTexture, makeLeafTexture, makeNeedleTexture, makeGroundTextures } from '../render/textures.js';
 import { SIZE } from './terrain.js';
 
@@ -217,7 +218,7 @@ export function createVegetation(scene, terrain) {
     if (it) return it;
     const r = rng(mixSeed(seed, cx, cz, 3)), trees = [], rocks = [];
     const ruin = ruinSite(terrain, cx, cz);           // in Ruinen wachsen keine Bäume
-    const inRuin = (x, z) => ruin && Math.hypot(x - ruin.x, z - ruin.z) < RUIN_RADIUS;
+    const inRuin = (x, z) => (ruin && Math.hypot(x - ruin.x, z - ruin.z) < RUIN_RADIUS) || inOutpost(terrain, x, z, 3);
     const x0 = cx * SIZE, z0 = cz * SIZE;
     for (let i = 0; i < 420; i++) {
       const x = x0 + r() * SIZE, z = z0 + r() * SIZE, roll = r(), sc = r(), rot = r() * 6.283, pick = r();

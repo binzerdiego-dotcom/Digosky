@@ -6,6 +6,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { held, hit, twice, axis, look, steps, rumble } from '../core/input.js';
 import { toLocal, wpos } from '../core/origin.js';
 import { camera } from '../render/renderer.js';
+import { collideSolids } from '../world/outpost.js';
 
 const WALK = 4.4, SPRINT = 8.5, CROUCH = 2.2, ACC = 14, AIR_ACC = 3, GRAV = 18, JUMP = 6.6;
 const JET = 27, JET_MAX_UP = 7;          // Jetpack: Schubbeschleunigung, höchste Steiggeschwindigkeit
@@ -35,7 +36,7 @@ function buildFigure() {
   return { g, armL, armR, legL, legR, flames };
 }
 
-export function createFoot(scene, terrainRef) {
+export function createFoot(scene, terrainRef, solids = () => []) {
   const fig = buildFigure();
   scene.add(fig.g);
   const p = {
@@ -75,7 +76,7 @@ export function createFoot(scene, terrainRef) {
     if (p.jetOn) p.vy = Math.min(JET_MAX_UP, p.vy + JET * dt);
     p.vy -= GRAV * dt;
     p.wp.x += p.vx * dt; p.wp.z += p.vz * dt; p.wp.y += p.vy * dt;
-    const h = ter().heightAt(p.wp.x, p.wp.z);
+    const h = Math.max(ter().heightAt(p.wp.x, p.wp.z), collideSolids(solids(), p.wp));   // Gelände oder Bauten
     if (p.wp.y <= h) { if (p.vy < -9) rumble(0.6, 0.3, 140); p.wp.y = h; p.vy = Math.max(0, p.vy); p.grounded = true; p.jet = false; }
     else if (p.wp.y > h + 0.25) p.grounded = false;
     else if (p.vy <= 0) { p.wp.y = h; p.vy = 0; p.grounded = true; }   // Hang hinunter: am Boden bleiben

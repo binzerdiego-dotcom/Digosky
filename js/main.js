@@ -14,6 +14,7 @@ import { createTerrain } from './world/terrain.js';
 import { createVegetation, vegetationTime } from './world/vegetation.js';
 import { createGrass, grassTime } from './world/grass.js';
 import { createRuins } from './world/ruins.js';
+import { createOutpost, outpostSite } from './world/outpost.js';
 import { createFoot } from './player/foot.js';
 import { createShip } from './player/ship.js';
 import { initMenu, showMenu, showPause } from './ui/menu.js';
@@ -32,14 +33,15 @@ const K = (id) => '[' + label(id) + ']';
 
 /* ---------- Welt ---------- */
 const terrainRef = { current: null };
-let terrainSeed = null, veg = null, grass = null, ruins = null;
+let terrainSeed = null, veg = null, grass = null, ruins = null, outpost = null;
 function useTerrain(seed) {
   if (terrainSeed === seed && terrainRef.current) return;
-  terrainRef.current?.clear(); veg?.dispose(); grass?.dispose(); ruins?.dispose();
+  terrainRef.current?.clear(); veg?.dispose(); grass?.dispose(); ruins?.dispose(); outpost?.dispose();
   terrainRef.current = createTerrain(scene, seed);
   veg = createVegetation(scene, terrainRef.current);
   grass = createGrass(scene, terrainRef.current);
   ruins = createRuins(scene, terrainRef.current);
+  outpost = createOutpost(scene, terrainRef.current);
   grass.setQuality(QUALITY[gfxName()].grass);
   terrainSeed = seed;
 }
@@ -55,22 +57,12 @@ function applyGfx(name) {
 setQuality(gfxName());
 useTerrain(hashSeed('DigoSky Menü'));
 
-const foot = createFoot(scene, terrainRef);
+const foot = createFoot(scene, terrainRef, () => outpost?.solids || []);
 const ship = createShip(scene, terrainRef);
 foot.show(false); ship.model.visible = false;
 
-/* Startpunkt einer neuen Welt: flache Stelle nahe dem Ursprung suchen */
-function findSpawn() {
-  const t = terrainRef.current;
-  let best = null;
-  for (let i = 0; i < 120; i++) {
-    const a = i * 2.4, r = 20 + i * 9, x = Math.cos(a) * r, z = Math.sin(a) * r;
-    let sl = 0;
-    for (let k = 0; k < 6; k++) { const b = k / 6 * 6.283; sl += Math.abs(t.heightAt(x + Math.cos(b) * 16, z + Math.sin(b) * 16) - t.heightAt(x, z)); }
-    if (!best || sl < best.sl) best = { x, z, sl };
-  }
-  return best;
-}
+/* Startpunkt einer neuen Welt: flache Stelle nahe dem Ursprung, neben dem Aussenposten */
+const findSpawn = () => outpostSite(terrainRef.current).spawn;
 
 /* ---------- Zustände ---------- */
 const menuCam = { focus: { x: 0, y: 0, z: 0 }, a: 0 };
@@ -264,6 +256,6 @@ function debugText() {
   ].join('\n');
 }
 
-if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, setPaused, setState, pauseGame, QUALITY, applyGfx, terrain: terrainRef, input, ruins: () => ruins };
+if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, setPaused, setState, pauseGame, QUALITY, applyGfx, terrain: terrainRef, input, ruins: () => ruins, outpost: () => outpost };
 
 bus.on('saveError', () => hud.toast('Speichern fehlgeschlagen – Browser-Speicher voll?', 4));

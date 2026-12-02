@@ -1,7 +1,7 @@
-/* Testschiff für Prompt 01: rundes Platzhalter-Modell und einfaches Flugmodell in der Atmosphäre.
-   Das richtige Flugmodell (Zonen, Atmosphäreneintritt) kommt in 09a, Landen von Hand in 09b, das Schiffsdesign in 03b/21. */
+/* Spielerschiff: Modell „Libelle“ (js/models/ship.js) und einfaches Flugmodell in der Atmosphäre.
+   Das richtige Flugmodell (Zonen, Atmosphäreneintritt) kommt in 09a, Landen von Hand in 09b, weitere Schiffe in 21. */
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { buildShipModel } from '../models/ship.js';
 import { held, hit, axis, look, steps, rumble } from '../core/input.js';
 import { toLocal, wpos } from '../core/origin.js';
 import { camera } from '../render/renderer.js';
@@ -11,35 +11,8 @@ const CLEAR = 1.25;                 // Abstand Schiffsmitte → Boden, wenn es s
 const FWD = new THREE.Vector3(0, 0, -1), UP = new THREE.Vector3(0, 1, 0), RIGHT = new THREE.Vector3(1, 0, 0);
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
 
-function buildModel() {
-  const g = new THREE.Group();
-  const hull = new THREE.MeshStandardMaterial({ color: 0xc4c8cc, roughness: 0.38, metalness: 0.55 });
-  const stripe = new THREE.MeshStandardMaterial({ color: 0xff8a3d, roughness: 0.5 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x40505f, roughness: 0.5, metalness: 0.3 });
-  const glass = new THREE.MeshStandardMaterial({ color: 0x4fc7ff, roughness: 0.08, metalness: 0.2, emissive: 0x0a2b40 });
-  const glow = new THREE.MeshBasicMaterial({ color: 0xffb066 });
-  const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
-  add(new THREE.CapsuleGeometry(1.05, 4.6, 8, 24).rotateX(Math.PI / 2), hull, 0, 0, 0);                 // Rumpf
-  add(new THREE.SphereGeometry(0.95, 24, 16).scale(0.85, 0.62, 1.5), glass, 0, 0.62, -1.4);            // Kanzel
-  add(new THREE.TorusGeometry(1.06, 0.12, 8, 32), stripe, 0, 0, 0.6);                                    // Zierring
-  const wing = new RoundedBoxGeometry(3.4, 0.28, 2.0, 4, 0.13);
-  add(wing, hull, 2.3, -0.25, 0.7).rotation.z = -0.12;
-  add(wing, hull, -2.3, -0.25, 0.7).rotation.z = 0.12;
-  const tip = new RoundedBoxGeometry(0.5, 0.3, 1.6, 3, 0.13);
-  add(tip, stripe, 3.95, -0.45, 0.9); add(tip, stripe, -3.95, -0.45, 0.9);
-  add(new RoundedBoxGeometry(0.3, 1.5, 1.6, 3, 0.13), hull, 0, 1.05, 2.4).rotation.x = -0.35;          // Leitwerk
-  const eng = new THREE.CapsuleGeometry(0.42, 1.7, 6, 16).rotateX(Math.PI / 2);
-  add(eng, dark, 1.25, -0.2, 2.5); add(eng, dark, -1.25, -0.2, 2.5);
-  const nozzle = new THREE.CircleGeometry(0.33, 20);
-  const glows = [add(nozzle, glow, 1.25, -0.2, 3.56), add(nozzle, glow, -1.25, -0.2, 3.56)];
-  // Fahrwerk (Kufen), lässt sich einfahren
-  const skid = new THREE.CapsuleGeometry(0.12, 2.6, 4, 8).rotateX(Math.PI / 2);
-  const gear = [add(skid, dark, 0.8, -1.12, 0.3), add(skid, dark, -0.8, -1.12, 0.3)];
-  return { g, glows, glow, gear };
-}
-
 export function createShip(scene, terrainRef) {
-  const m = buildModel();
+  const m = buildShipModel();
   scene.add(m.g);
   const s = {
     wp: wpos(0, 0, 0), vel: new THREE.Vector3(), q: new THREE.Quaternion(),
@@ -112,12 +85,13 @@ export function createShip(scene, terrainRef) {
     }
     // Fahrwerk ein-/ausfahren (Kufen gleiten in den Rumpf)
     s.gearT += ((s.gearDown ? 1 : 0) - s.gearT) * Math.min(1, dt * 5);
-    for (const g of m.gear) { g.position.y = -0.5 - 0.62 * s.gearT; g.visible = s.gearT > 0.05; }
+    for (const g of m.gear) { g.position.y = g.userData.y0 + (1 - s.gearT) * 0.75; g.visible = s.gearT > 0.05; }
     toLocal(s.wp, m.g.position);
     m.g.quaternion.copy(s.q);
     const k = piloted ? Math.min(1, Math.max(0.15, s.thrust / BOOST + 0.25)) : 0.05;
-    m.glow.color.setRGB(1, 0.55 + k * 0.4, 0.25 + k * 0.6);
-    for (const n of m.glows) n.scale.setScalar(0.7 + k * 0.6);
+    m.glow.emissive.setRGB(1, 0.5 + k * 0.4, 0.2 + k * 0.6);
+    m.glow.emissiveIntensity = 0.6 + k * 4;
+    for (const n of m.glows) n.scale.setScalar(0.8 + k * 0.25);
     if (!piloted) return;
     // Verfolgerkamera, weich nachgeführt
     // geglättet wird der ABSTAND zum Schiff, nicht die Position – so stört das Verschieben des Ursprungs nicht

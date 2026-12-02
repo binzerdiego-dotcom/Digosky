@@ -1,0 +1,190 @@
+/* Modelle für Siedlungen (eigenes Design): Wohnmodul mit Bogendach, Frachtkisten, Terminal, Tank,
+   Solarpaneel und Laterne. Gebaut nur aus Baukasten-Formen (shapes.js) und -Materialien (materials.js).
+   Jedes Modell steht mit dem Boden bei y = 0, vorn ist +Z. */
+import * as THREE from 'three';
+import { roundedBox, softCylinder, tube, ring, extrude, roundRect, capsule, lathe, dome } from '../render/shapes.js';
+import { MAT } from '../render/materials.js';
+
+const WHITE = 0xe4e6e3, ACCENT = 0xff7a2f, TRIM = 0x3a434d, WARM = 0xffd49a;
+
+function adder(g) {
+  return (geo, mat, x = 0, y = 0, z = 0, parent = g) => {
+    const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m;
+  };
+}
+
+/* Querschnitt des Wohnmoduls: gerade Wände, oben elliptischer Bogen */
+const HW = 2.8, WALL = 1.35, ROOF = 2.35;
+function archOutline(grow = 0, n = 20) {
+  const p = [[-HW - grow, 0], [HW + grow, 0]];
+  for (let i = 0; i <= n; i++) { const a = i / n * Math.PI; p.push([Math.cos(a) * (HW + grow), WALL + Math.sin(a) * (ROOF + grow)]); }
+  return p;
+}
+
+/* Wohnmodul: Bogenhalle auf Betonsockel, Tür mit Rahmen und Licht, Bullaugen mit warmem Licht,
+   Rippen, Lüftung, Antenne mit Schüssel. Länge 9 m entlang Z, Tür bei +Z. */
+export function buildHabitat() {
+  const g = new THREE.Group(), add = adder(g);
+  const hull = MAT.paint(WHITE, { wear: 0.9 }), accent = MAT.paint(ACCENT, { rough: 0.4 }), trim = MAT.dark(TRIM), metal = MAT.metal();
+  const L = 9;
+
+  // Hülle (Querschnitt extrudiert, weiche Kanten)
+  add(extrude(archOutline(), L, 0.12), hull);
+  // Rippen entlang des Bogens
+  for (const z of [-L / 2 + 0.25, -1.5, 1.5, L / 2 - 0.25]) {
+    const pts = archOutline(0.14, 24).slice(2).map(([x, y]) => [x, y, z]);
+    add(tube([[HW + 0.14, 0.05, z], ...pts, [-HW - 0.14, 0.05, z]], 0.085, 10), Math.abs(z) > 4 ? trim : metal);
+  }
+  // oranges Band auf Wandhöhe
+  for (const s of [-1, 1]) add(roundedBox(0.06, 0.16, L - 0.8, 0.03), accent, s * (HW + 0.12), 0.55, 0);
+
+  // Bullaugen auf beiden Seiten: Ring, warmes Licht dahinter, Glas
+  const warm = MAT.glow(WARM, 0.9), glass = MAT.glass(0xbfe2ff, 0.35);
+  for (const s of [-1, 1]) for (const z of [-2.9, 0, 2.9]) {
+    const x = s * (HW + 0.11);
+    add(ring(0.36, 0.07, 32), metal, x, 1.0, z).rotation.z = Math.PI / 2;
+    add(new THREE.CircleGeometry(0.34, 28), warm, x - s * 0.04, 1.0, z).rotation.y = s * Math.PI / 2;
+    add(new THREE.SphereGeometry(0.36, 24, 10, 0, Math.PI * 2, 0, 0.5).scale(1, 0.25, 1), glass, x, 1.0, z).rotation.z = -s * Math.PI / 2;
+  }
+
+  // Tür vorn: Rahmen, Türblatt mit Fenster, Licht darüber, Bedienfeld
+  const zf = L / 2;
+  add(extrude(roundRect(1.5, 2.35, 0.28), 0.2, 0.05, [roundRect(1.08, 2.0, 0.2).reverse()]), trim, 0, 1.2, zf + 0.04);
+  add(roundedBox(1.08, 2.0, 0.08, 0.04), MAT.paint(0x8a96a2, { wear: 0.6 }), 0, 1.2, zf + 0.02);
+  add(roundedBox(0.5, 0.36, 0.04, 0.08), warm, 0, 1.75, zf + 0.07);
+  add(roundedBox(0.06, 0.5, 0.06, 0.02), metal, 0.38, 1.15, zf + 0.09);                // Griff
+  add(capsule(0.07, 0.6).rotateZ(Math.PI / 2), MAT.glow(0xfff1d6, 3), 0, 2.58, zf + 0.16).castShadow = false;
+  add(roundedBox(0.8, 0.12, 0.22, 0.04), trim, 0, 2.66, zf + 0.12);
+  add(roundedBox(0.3, 0.42, 0.08, 0.04), trim, 1.1, 1.3, zf + 0.04);
+  add(roundedBox(0.16, 0.1, 0.02, 0.02), MAT.glow(0x5dff9a, 2), 1.1, 1.42, zf + 0.09).castShadow = false;
+  // oranges Band auch vorn, links und rechts der Tür
+  for (const s of [-1, 1]) add(roundedBox(1.7, 0.16, 0.06, 0.03), accent, s * 1.75, 0.55, zf + 0.03);
+  // Rückseite: Wartungsklappe
+  add(roundedBox(1.6, 1.0, 0.08, 0.1), trim, 0, 1.4, -zf - 0.02);
+
+  // Dach: Lüftungsbox, Rohr, Antenne mit Schüssel
+  add(roundedBox(1.2, 0.5, 1.0, 0.12), metal, -0.8, WALL + ROOF - 0.05, -1.8);
+  for (const x of [-1.15, -0.45]) add(softCylinder(0.16, 0.08, 0.02, 20), trim, x, WALL + ROOF + 0.24, -1.8);
+  add(tube([[1.0, WALL + ROOF - 0.2, 2.4], [1.0, WALL + ROOF + 0.2, 2.4], [1.0, WALL + ROOF + 0.35, 3.0]], 0.07), metal);
+  add(tube([[0.9, WALL + ROOF - 0.1, -3.2], [0.9, WALL + ROOF + 1.6, -3.2]], 0.045), metal);
+  const dish = add(dome(0.45, 0.16, 28, 0.02).rotateX(Math.PI), hull, 0.9, WALL + ROOF + 1.45, -3.2);
+  dish.rotation.set(0.9, 0.4, 0);
+  add(new THREE.SphereGeometry(0.05, 10, 8), MAT.glow(0xff3a2a, 4), 0.9, WALL + ROOF + 1.66, -3.2).castShadow = false;
+  return g;
+}
+
+/* Betonsockel; h = Höhe über dem tiefsten Bodenpunkt. steps = Oberkanten der Stufen vor der Tür
+   (relativ zur Sockel-Oberkante, z. B. [-0.15, -0.3]), jede 0.5 m tief. */
+export function buildFoundation(h, steps = [], len = 10.4, wid = 6.6) {
+  const g = new THREE.Group(), add = adder(g), c = MAT.concrete();
+  add(roundedBox(wid, h, len, 0.12), c, 0, -h / 2, 0);
+  steps.forEach((top, i) => { const sh = h + top; add(roundedBox(1.8, sh, 0.52, 0.06), c, 0, top - sh / 2, len / 2 + 0.25 + i * 0.5); });
+  return g;
+}
+
+/* Frachtkiste: lackierter Körper, Metallecken, Mittelband, Griffe, Aufschrift-Feld */
+export function buildCrate(color = 0x4f6b5a, w = 1.2, h = 0.9, d = 0.9) {
+  const g = new THREE.Group(), add = adder(g), metal = MAT.metal(0x9aa0a6), trim = MAT.dark(TRIM);
+  add(roundedBox(w, h, d, 0.07), MAT.paint(color, { wear: 1.2, rough: 0.5 }), 0, h / 2, 0);
+  for (const sx of [-1, 1]) for (const sy of [0, 1]) for (const sz of [-1, 1])
+    add(roundedBox(0.2, 0.2, 0.2, 0.05), metal, sx * (w / 2 - 0.07), sy ? h - 0.07 : 0.07, sz * (d / 2 - 0.07));
+  for (const sz of [-1, 1]) {
+    add(roundedBox(w - 0.36, 0.1, 0.03, 0.015), trim, 0, h / 2, sz * (d / 2 + 0.005));
+    add(roundedBox(w * 0.38, h * 0.26, 0.02, 0.03), MAT.paint(0xe9e4d6, { wear: 1.5 }), -w * 0.18, h * 0.72, sz * (d / 2 + 0.005));
+  }
+  for (const sx of [-1, 1]) add(tube([[sx * (w / 2 + 0.01), h * 0.62, -0.18], [sx * (w / 2 + 0.07), h * 0.62, -0.1], [sx * (w / 2 + 0.07), h * 0.62, 0.1], [sx * (w / 2 + 0.01), h * 0.62, 0.18]], 0.025, 8), metal);
+  return g;
+}
+
+/* Bildschirm-Inhalt des Terminals (feste Zeichnung, kein Zufall) */
+function screenTexture() {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 192;
+  const x = c.getContext('2d');
+  const gr = x.createLinearGradient(0, 0, 0, 192); gr.addColorStop(0, '#0c2a3e'); gr.addColorStop(1, '#071722');
+  x.fillStyle = gr; x.fillRect(0, 0, 256, 192);
+  x.fillStyle = '#ff9a4a'; x.fillRect(14, 14, 6, 22);
+  x.font = 'bold 20px sans-serif'; x.fillStyle = '#e8f6ff'; x.fillText('DIGO-NET', 28, 33);
+  x.font = '12px sans-serif'; x.fillStyle = '#7fc8ec'; x.fillText('Aussenposten · online', 28, 52);
+  const bars = [0.8, 0.55, 0.92, 0.35];
+  bars.forEach((v, i) => {
+    x.fillStyle = 'rgba(127,200,236,0.18)'; x.fillRect(16, 72 + i * 24, 224, 10);
+    x.fillStyle = i === 2 ? '#ff9a4a' : '#5fd0ff'; x.fillRect(16, 72 + i * 24, 224 * v, 10);
+  });
+  x.fillStyle = '#5dff9a'; x.beginPath(); x.arc(236, 26, 5, 0, 6.283); x.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+let screenMat = null;
+
+/* Terminal: Sockel, Säule, schräger Kopf mit leuchtendem Bildschirm und Tastenleiste */
+export function buildTerminal() {
+  const g = new THREE.Group(), add = adder(g), body = MAT.paint(0xd9dcd8, { wear: 1 }), trim = MAT.dark(TRIM);
+  screenMat ??= new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: screenTexture(), emissiveIntensity: 1.6, roughness: 0.15 });
+  add(softCylinder(0.42, 0.14, 0.05, 28), trim, 0, 0.07, 0);
+  add(roundedBox(0.36, 1.0, 0.28, 0.08), body, 0, 0.62, 0);
+  add(roundedBox(0.4, 0.06, 0.32, 0.02), MAT.paint(ACCENT, { rough: 0.4 }), 0, 0.35, 0);
+  const head = new THREE.Group(); head.position.set(0, 1.18, 0.05); head.rotation.x = -0.55; g.add(head);
+  add(roundedBox(0.8, 0.62, 0.14, 0.06), body, 0, 0, 0, head);
+  add(roundedBox(0.68, 0.48, 0.02, 0.03), trim, 0, 0.02, 0.07, head);
+  add(new THREE.PlaneGeometry(0.62, 0.44), screenMat, 0, 0.02, 0.082, head).castShadow = false;
+  add(roundedBox(0.84, 0.05, 0.12, 0.02), MAT.paint(ACCENT, { rough: 0.4 }), 0, 0.33, -0.01, head);
+  add(roundedBox(0.7, 0.08, 0.26, 0.03), trim, 0, 0.92, 0.26);       // Tastenleiste
+  for (let i = 0; i < 5; i++) add(roundedBox(0.1, 0.03, 0.1, 0.015), MAT.metal(0xc8ccd0), -0.24 + i * 0.12, 0.97, 0.28);
+  return g;
+}
+
+/* Liegender Tank auf zwei Böcken mit Leitung */
+export function buildTank() {
+  const g = new THREE.Group(), add = adder(g), body = MAT.paint(0xc9cdc9, { wear: 1.1 }), trim = MAT.dark(TRIM), metal = MAT.metal();
+  add(capsule(0.75, 4.2, 28).rotateZ(Math.PI / 2), body, 0, 1.05, 0);
+  for (const x of [-1.2, 1.2]) {
+    add(roundedBox(0.3, 0.6, 1.3, 0.06), trim, x, 0.3, 0);
+    add(ring(0.77, 0.05, 40).rotateZ(Math.PI / 2), metal, x, 1.05, 0);
+  }
+  add(roundedBox(0.04, 0.24, 1.6, 0.02), MAT.paint(ACCENT, { rough: 0.4 }), 0, 1.05, 0.76).rotation.y = Math.PI / 2;
+  add(tube([[2.0, 1.05, 0], [2.4, 1.05, 0], [2.5, 0.6, 0], [2.5, 0.1, 0.4]], 0.06), metal);
+  add(softCylinder(0.12, 0.2, 0.03, 16), trim, 0.4, 1.85, 0);
+  return g;
+}
+
+/* Solarzellen-Textur: dunkelblaue Zellen mit feinem Raster */
+function cellTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const x = c.getContext('2d');
+  x.fillStyle = '#c9ced4'; x.fillRect(0, 0, 256, 256);
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
+    const gr = x.createLinearGradient(0, j * 64, 0, j * 64 + 64); gr.addColorStop(0, '#1b2f52'); gr.addColorStop(1, '#13223f');
+    x.fillStyle = gr; x.fillRect(i * 64 + 2, j * 64 + 2, 60, 60);
+    x.strokeStyle = 'rgba(160,190,230,0.25)'; x.lineWidth = 1;
+    for (let k = 1; k < 4; k++) { x.beginPath(); x.moveTo(i * 64 + 2, j * 64 + k * 15 + 2); x.lineTo(i * 64 + 62, j * 64 + k * 15 + 2); x.stroke(); }
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+let cellMat = null;
+
+/* Solarpaneel auf Ständer, nach oben geneigt */
+export function buildSolar() {
+  const g = new THREE.Group(), add = adder(g), metal = MAT.metal();
+  cellMat ??= new THREE.MeshPhysicalMaterial({ map: cellTexture(), roughness: 0.22, metalness: 0.25, clearcoat: 0.8, clearcoatRoughness: 0.15 });
+  add(softCylinder(0.3, 0.12, 0.04, 20), MAT.concrete(), 0, 0.06, 0);
+  add(tube([[0, 0.1, 0], [0, 1.3, 0]], 0.07), metal);
+  const p = new THREE.Group(); p.position.set(0, 1.4, 0); p.rotation.x = -0.6; g.add(p);
+  add(roundedBox(2.6, 0.08, 1.6, 0.03), MAT.dark(0x2a3038), 0, 0, 0, p);
+  const top = add(new THREE.PlaneGeometry(2.48, 1.48).rotateX(-Math.PI / 2), cellMat, 0, 0.045, 0, p);
+  top.castShadow = false;
+  add(softCylinder(0.12, 0.2, 0.04, 16), MAT.dark(TRIM), 0, -0.1, 0, p);
+  return g;
+}
+
+/* Laterne: gebogener Mast mit leuchtendem Kopf */
+export function buildLamp() {
+  const g = new THREE.Group(), add = adder(g), trim = MAT.dark(TRIM);
+  add(softCylinder(0.22, 0.12, 0.04, 20), MAT.concrete(), 0, 0.06, 0);
+  add(tube([[0, 0.1, 0], [0, 2.6, 0], [0.12, 2.9, 0], [0.45, 3.0, 0]], 0.06), trim);
+  add(lathe([[0, 0.12], [0.2, 0.1], [0.24, 0.02], [0.22, 0]], 24), trim, 0.5, 2.92, 0);
+  add(new THREE.CircleGeometry(0.2, 20).rotateX(Math.PI / 2), MAT.glow(0xffe2b0, 4), 0.5, 2.915, 0).castShadow = false;
+  return g;
+}
+
+

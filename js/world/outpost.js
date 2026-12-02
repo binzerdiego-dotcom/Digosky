@@ -1,0 +1,110 @@
+/* Aussenposten am Startpunkt jeder Welt: Wohnmodul auf Betonsockel, Kisten, Terminal, Tank, Solarpaneele
+   und Laternen. Lage und Drehung kommen aus dem Seed der Welt (immer gleich). Liefert feste Körper
+   (gedrehte Kästen) für die Figur und eine Freifläche, auf der weder Bäume noch Gras wachsen. */
+import * as THREE from 'three';
+import { rng, mixSeed } from '../core/rng.js';
+import { anchor, release } from '../core/origin.js';
+import { bake } from '../render/shapes.js';
+import { buildHabitat, buildFoundation, buildCrate, buildTerminal, buildTank, buildSolar, buildLamp } from '../models/outpost.js';
+
+const CLEAR_RADIUS = 15;          // Freifläche um die Mitte (m)
+const sites = new WeakMap();      // Gelände → Platz (einmal berechnet)
+
+/* Flache Stelle nahe dem Ursprung (auch Startpunkt der Figur) */
+export function outpostSite(terrain) {
+  if (sites.has(terrain)) return sites.get(terrain);
+  let best = null;
+  for (let i = 0; i < 120; i++) {
+    const a = i * 2.4, r = 20 + i * 9, x = Math.cos(a) * r, z = Math.sin(a) * r;
+    let sl = 0;
+    for (let k = 0; k < 6; k++) { const b = k / 6 * 6.283; sl += Math.abs(terrain.heightAt(x + Math.cos(b) * 16, z + Math.sin(b) * 16) - terrain.heightAt(x, z)); }
+    if (!best || sl < best.sl) best = { x, z, sl };
+  }
+  const r = rng(mixSeed(terrain.seed, 0, 0, 501));
+  // Der Posten steht rechts vor dem Startpunkt; Figur bei (x, z), Schiff bei z + 16
+  const site = { spawn: { x: best.x, z: best.z }, x: best.x + 17, z: best.z + 8, rot: -Math.PI / 2 + r.range(-0.35, 0.35) };
+  sites.set(terrain, site);
+  return site;
+}
+
+/* Liegt (x, z) auf der Freifläche des Postens? (für Bäume, Felsen und Gras) */
+export function inOutpost(terrain, x, z, margin = 0) {
+  const s = outpostSite(terrain);
+  return Math.hypot(x - s.x, z - s.z) < CLEAR_RADIUS + margin;
+}
+
+export function createOutpost(scene, terrain) {
+  const s = outpostSite(terrain);
+  const c = Math.cos(s.rot), sn = Math.sin(s.rot);
+  // lokale Lage (lx, lz) → Welt; Drehung wie Object3D.rotation.y
+  const toW = (lx, lz) => ({ x: s.x + lx * c + lz * sn, z: s.z - lx * sn + lz * c });
+  const hAt = (lx, lz) => { const w = toW(lx, lz); return terrain.heightAt(w.x, w.z); };
+  const root = new THREE.Group(), solids = [], parts = [];
+
+  /* Teil aufstellen: lx/lz lokal, Höhe vom Gelände (oder fest), eigene Drehung; optional fester Kasten */
+  function place(obj, lx, lz, rot = 0, y = null, box = null) {
+    if (obj.children.length) obj = bake(obj);
+    const w = toW(lx, lz), wy = y ?? terrain.heightAt(w.x, w.z) - 0.03;
+    obj.rotation.y = s.rot + rot;
+    scene.add(obj); anchor(obj, w.x, wy, w.z); parts.push(obj);
+    if (box) solids.push({ x: w.x, z: w.z, c: Math.cos(s.rot + rot), s: Math.sin(s.rot + rot), hw: box[0], hd: box[1], bottom: wy - 1, top: wy + box[2] });
+    return obj;
+  }
+
+  // Sockel: oben waagrecht, knapp über dem höchsten Bodenpunkt
+  let hi = -1e9, lo = 1e9;
+  for (const [lx, lz] of [[-3.3, -5.2], [3.3, -5.2], [-3.3, 5.2], [3.3, 5.2], [0, 0], [0, 6.2]]) { const h = hAt(lx, lz); hi = Math.max(hi, h); lo = Math.min(lo, h); }
+  const floor = hi + 0.3, fh = floor - lo + 0.6;
+  // Stufen vor der Tür, je nach Höhenunterschied zum Boden
+  const rise = floor - hAt(0, 6.2), n = Math.max(0, Math.ceil(rise / 0.22) - 1), steps = [];
+  for (let i = 1; i <= n; i++) steps.push(-rise * i / (n + 1));
+  place(buildFoundation(fh, steps), 0, 0, 0, floor, [3.3, 5.2, 0]);
+  solids.at(-1).bottom = floor - fh;
+  steps.forEach((top, i) => { place(new THREE.Group(), 0, 5.45 + i * 0.5, 0, floor + top, [0.9, 0.25, 0]); solids.at(-1).bottom = floor - fh; });
+  place(buildHabitat(), 0, 0, 0, floor, [2.95, 4.6, 3.75]);
+
+  // Kisten neben der Tür, eine gestapelt
+  place(buildCrate(0x4f6b5a), 3.9, 3.6, 0.15, null, [0.65, 0.5, 0.9]);
+  place(buildCrate(0xb8572a, 1.0, 0.8, 0.8), 4.0, 5.0, -0.25, null, [0.55, 0.45, 0.8]);
+  const top = toW(3.9, 3.6);
+  place(buildCrate(0x5a6470, 0.9, 0.7, 0.7), 3.9, 3.6, 0.5, terrain.heightAt(top.x, top.z) - 0.03 + 0.9, null);
+  solids.push({ ...solids.at(-2), top: solids.at(-2).top + 0.7 });
+  place(buildCrate(0x4f6b5a, 1.4, 0.7, 1.0), -4.2, -2.5, 0.4, null, [0.75, 0.55, 0.7]);
+
+  // Terminal vor dem Eingang, Tank hinten, Solarpaneele, Laternen
+  place(buildTerminal(), -2.4, 7.2, 0.35, null, [0.3, 0.3, 1.4]);
+  place(buildTank(), -5.3, 2.0, Math.PI / 2, null, [0.8, 2.6, 1.8]);
+  place(buildSolar(), 5.6, -2.0, 0.1, null, [0.2, 0.2, 1.4]);
+  place(buildSolar(), 5.8, -5.2, 0.1, null, [0.2, 0.2, 1.4]);
+  place(buildLamp(), 3.4, 6.6, Math.PI, null, [0.15, 0.15, 3]);
+  place(buildLamp(), -4.6, -5.8, 0, null, [0.15, 0.15, 3]);
+
+  return {
+    site: s, solids,
+    dispose() {
+      for (const o of parts) { scene.remove(o); release(o); o.traverse((m) => m.geometry?.dispose()); }
+      parts.length = 0; solids.length = 0;
+    },
+  };
+}
+
+/* Figur gegen feste Kästen schieben. Gibt die Höhe zurück, auf der sie stehen kann (oder -Infinity).
+   pos = Weltposition der Füsse, R = Radius der Figur, step = Stufe, die man einfach hinaufgeht. */
+export function collideSolids(solids, pos, R = 0.35, step = 0.45) {
+  let ground = -Infinity;
+  for (const b of solids) {
+    if (pos.y + 1.8 < b.bottom) continue;
+    const dx = pos.x - b.x, dz = pos.z - b.z;
+    let lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c;
+    const ex = b.hw + R - Math.abs(lx), ez = b.hd + R - Math.abs(lz);
+    if (ex <= 0 || ez <= 0) continue;
+    if (pos.y >= b.top - step) {                       // oben drauf oder Stufe hinauf
+      if (Math.abs(lx) < b.hw + R * 0.4 && Math.abs(lz) < b.hd + R * 0.4) ground = Math.max(ground, b.top);
+      continue;
+    }
+    if (ex < ez) lx += Math.sign(lx || 1) * ex; else lz += Math.sign(lz || 1) * ez;
+    pos.x = b.x + lx * b.c + lz * b.s;
+    pos.z = b.z - lx * b.s + lz * b.c;
+  }
+  return ground;
+}
