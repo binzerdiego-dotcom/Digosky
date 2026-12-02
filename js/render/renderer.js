@@ -2,6 +2,8 @@
    Dunst, Nachbearbeitung (Umgebungsverdeckung, Kantenglättung) und Qualitätsstufen.
    Grafikstil: realistisch (Entscheidung Diego, 02.12.2026). */
 import * as THREE from 'three';
+import { bus } from '../core/bus.js';
+import { origin } from '../core/origin.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -19,6 +21,9 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 export const scene = new THREE.Scene();
 // Nahebene 0,2 m statt 0,1 m: doppelte Tiefengenauigkeit in der Ferne (weniger Flimmern, wo sich Flächen schneiden)
 export const camera = new THREE.PerspectiveCamera(62, 1, 0.2, 12000);
+// Springt der Ursprung, springt die Kamera sofort mit (sonst rechnet z. B. das Gelände ein Bild lang mit
+// einer um 512 m falschen Kamera und zeigt kurz gröbere Kacheln – sichtbares Flackern)
+bus.on('originShift', (s) => { camera.position.x -= s.dx; camera.position.y -= s.dy; camera.position.z -= s.dz; });
 
 /* ---------- Sonne und Himmel ---------- */
 export const SUN_DIR = new THREE.Vector3();
@@ -143,10 +148,13 @@ lightRot.lookAt(new THREE.Vector3(), SUN_DIR.clone().negate(), new THREE.Vector3
 lightInv.copy(lightRot).invert();
 export function followCamera(focusLocal) {
   sky.position.copy(camera.position);
+  // Einrasten in WELT-Koordinaten: sonst verschiebt jeder Sprung des Ursprungs das Schatten-Raster um einen
+  // Bruchteil eines Texels und alle Schattenkanten zucken kurz (JS rechnet hier mit 64 Bit, das reicht)
   const texel = (quality.shadowArea * 2) / quality.shadow;
-  tmp.copy(focusLocal).applyMatrix4(lightInv);
+  tmp.set(focusLocal.x + origin.x, focusLocal.y + origin.y, focusLocal.z + origin.z).applyMatrix4(lightInv);
   tmp.x = Math.round(tmp.x / texel) * texel; tmp.y = Math.round(tmp.y / texel) * texel;
   tmp.applyMatrix4(lightRot);
+  tmp.x -= origin.x; tmp.y -= origin.y; tmp.z -= origin.z;
   sun.target.position.copy(tmp);
   sun.position.copy(tmp).addScaledVector(SUN_DIR, 400);
 }

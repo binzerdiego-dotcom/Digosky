@@ -108,11 +108,23 @@ export function createGrass(scene, terrain) {
     const x0 = cx * CELL, z0 = cz * CELL, n = 5, st = CELL / (n - 1), H = new Float32Array(n * n);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) H[j * n + i] = terrain.heightAt(x0 + i * st, z0 + j * st);
     const rise = Math.max(Math.abs(H[n - 1] - H[0]), Math.abs(H[n * (n - 1)] - H[0])) / CELL, sl = 1 - 1 / Math.hypot(1, rise);
+    // Bodenanteile auf dem 2-m-Raster der Zelle, für jedes Büschel nur interpoliert (die Flecken sind viel
+    // grösser als 2 m; einzeln abgefragt kostete das beim Laufen mehrere Millisekunden pro Bild)
+    const WG = new Float32Array(n * n * 3);
+    for (let k = 0; k < n * n; k++) { terrain.weightsAt(x0 + (k % n) * st, z0 + ((k / n) | 0) * st, sl, H[0], W); WG[k * 3] = W[0]; WG[k * 3 + 1] = W[1]; WG[k * 3 + 2] = W[2]; }
+    const lerpW = (u, v) => {
+      const gi = Math.min(n - 1.001, u * (n - 1)), gj = Math.min(n - 1.001, v * (n - 1)), i = gi | 0, j = gj | 0, a = gi - i, b = gj - j;
+      for (let c = 0; c < 3; c++) {
+        const k = (j * n + i) * 3 + c;
+        W[c] = (WG[k] * (1 - a) + WG[k + 3] * a) * (1 - b) + (WG[k + n * 3] * (1 - a) + WG[k + n * 3 + 3] * a) * b;
+      }
+      return W;
+    };
     const r = rng(mixSeed(terrain.seed, cx, cz, 9)), out = [];
     const count = Math.round(density * CELL * CELL);
     for (let k = 0; k < count; k++) {
       const u = r(), v = r(), x = x0 + u * CELL, z = z0 + v * CELL, s = r(), rot = r() * 6.283, cv = r();
-      terrain.weightsAt(x, z, sl, H[0], W);
+      lerpW(u, v);
       if (W[0] < 0.45 + r() * 0.3 || inOutpost(terrain, x, z, -7)) continue;
       const gi = Math.min(n - 1.001, u * (n - 1)), gj = Math.min(n - 1.001, v * (n - 1)), i = gi | 0, j = gj | 0, a = gi - i, b = gj - j;
       const y = (H[j * n + i] * (1 - a) + H[j * n + i + 1] * a) * (1 - b) + (H[(j + 1) * n + i] * (1 - a) + H[(j + 1) * n + i + 1] * a) * b;
@@ -130,7 +142,7 @@ export function createGrass(scene, terrain) {
       const u = fr(), v = fr(), x = x0 + u * CELL, z = z0 + v * CELL;
       const patch = terrain.nz.n2(x / 22 + 40, z / 22);
       if (patch < 0.28 + fr() * 0.25) continue;
-      terrain.weightsAt(x, z, sl, H[0], W);
+      lerpW(u, v);
       if (W[0] < 0.6 || inOutpost(terrain, x, z, -7)) continue;
       const gi = Math.min(n - 1.001, u * (n - 1)), gj = Math.min(n - 1.001, v * (n - 1)), i = gi | 0, j = gj | 0, a = gi - i, b = gj - j;
       const y = (H[j * n + i] * (1 - a) + H[j * n + i + 1] * a) * (1 - b) + (H[(j + 1) * n + i] * (1 - a) + H[(j + 1) * n + i + 1] * a) * b;

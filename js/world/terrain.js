@@ -124,8 +124,14 @@ export function createTerrain(scene, seed) {
     const l = Math.hypot(x, R + h, z);
     return shape.weights(x / l, (R + h) / l, z / l, slope, h, out);
   }
+  /* Neigung: Höhenunterschiede über 2 m. Hier reicht die Höhe ohne Nachkorrektur – deren kleiner
+     Fehler ist an benachbarten Punkten gleich und hebt sich in der Differenz auf (halb so teuer). */
+  function roughHeight(x, z) {
+    const l = Math.hypot(x, R, z), h = shape.height(x / l, R / l, z / l);
+    return Math.sqrt(Math.max(0, (R + h) ** 2 - x * x - z * z)) - R;
+  }
   function slopeAt(x, z) {
-    const hx = heightAt(x + 1, z) - heightAt(x - 1, z), hz = heightAt(x, z + 1) - heightAt(x, z - 1);
+    const hx = roughHeight(x + 1, z) - roughHeight(x - 1, z), hz = roughHeight(x, z + 1) - roughHeight(x, z - 1);
     return 1 - 2 / Math.hypot(hx, 2, hz);
   }
 
@@ -176,7 +182,7 @@ export function createTerrain(scene, seed) {
     g.boundingSphere.radius += n.size / SEGS * 2;      // Morph verschiebt Ecken ein wenig
     const m = new THREE.Mesh(g, mat);
     m.receiveShadow = true;
-    m.castShadow = n.size < 150;           // nur die feinsten Stufen werfen Schatten (die Schattenkarte reicht nur ~100 m)
+    m.castShadow = n.size < 1100;          // alle Stufen, die unter der Schattenkarte (~100 m) liegen können – sonst gehen Hügelschatten beim Stufenwechsel an und aus
     m.visible = false;
     group.add(m);
     anchor(m, t.center[0], t.center[1] - R, t.center[2]);    // Planetenmitte liegt bei (0, -R, 0)

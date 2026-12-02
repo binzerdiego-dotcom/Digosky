@@ -51,8 +51,12 @@ export function createSectored(parent, parts, { sectors = 4, perSector, core = 0
       for (const s of list) for (const m of s.meshes) {
         m.count = s.count;
         m.visible = s.count > 0;
-        m.instanceMatrix.needsUpdate = true;
-        if (m.instanceColor) m.instanceColor.needsUpdate = true;
+        // nur den belegten Teil hochladen (sonst jedes Mal der ganze, meist halb leere Puffer → Ruckler)
+        if (s.count) {
+          m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, s.count * 16);
+          m.instanceMatrix.needsUpdate = true;
+          if (m.instanceColor) { m.instanceColor.clearUpdateRanges(); m.instanceColor.addUpdateRange(0, s.count * 3); m.instanceColor.needsUpdate = true; }
+        }
         m.boundingSphere = null;
         if (s.count) m.computeBoundingSphere();
       }

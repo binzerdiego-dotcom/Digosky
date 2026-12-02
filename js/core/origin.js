@@ -32,7 +32,10 @@ export function updateOrigin(focus) {
 }
 
 export function setOrigin(p) {
-  origin.x = Math.round(p.x); origin.y = Math.round(p.y); origin.z = Math.round(p.z);
+  const nx = Math.round(p.x), ny = Math.round(p.y), nz = Math.round(p.z);
+  const shift = { x: nx, y: ny, z: nz, dx: nx - origin.x, dy: ny - origin.y, dz: nz - origin.z };
+  origin.x = nx; origin.y = ny; origin.z = nz;
   for (const [o, w] of anchored) o.position.set(w.x - origin.x, w.y - origin.y, w.z - origin.z);
-  bus.emit('originShift', origin);
+  // Zuhörer (z. B. die Kamera) verschieben sich um dx/dy/dz, damit im selben Bild alles zusammenpasst
+  bus.emit('originShift', shift);
 }

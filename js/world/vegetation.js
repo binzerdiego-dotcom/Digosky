@@ -266,26 +266,50 @@ export function createVegetation(scene, terrain) {
   const ax = { x: 0, z: 0 };
   let ready = false;
 
-  /* Instanzen neu verteilen (wenn die Kamera die Kachel wechselt) */
+  /* Instanzen neu verteilen – in zwei Takten, damit nichts auf einen Schlag umspringt:
+     - nah (bis NEAR, mit Schatten bis CLOSE): alle NEAR_STEP Meter neu, kostet unter 1 ms
+     - alles (auch fern und Felsen): alle FAR_STEP Meter neu
+     Früher sprangen alle Bäume nur alle 256 m in eine andere Stufe (Schatten an/aus, grob/fein) – beim
+     Fliegen alle paar Sekunden ein sichtbares Flackern. Die ferne Stufe beginnt FAR_STEP Meter früher als
+     NEAR, so bleibt zwischen den Takten nie eine Lücke (doppelte Bäume dort decken sich mit dem Kronenkern). */
+  const NEAR_STEP = 20, FAR_STEP = 128;
+  const nearAt = { x: 1e12, z: 0 }, farAt = { x: 1e12, z: 0 };
+  function placeTree(t, i, set) {
+    q.setFromAxisAngle(up, t[i + 4]); sv.setScalar(t[i + 3]);
+    pv.set(t[i] - ax.x, t[i + 1], t[i + 2] - ax.z);
+    m4.compose(pv, q, sv);
+    const v = ((t[i] * 13.1 + t[i + 2] * 7.7) % 1 + 1) % 1;
+    col.setRGB(0.85 + v * 0.3, 0.88 + v * 0.22, 0.8 + v * 0.15);
+    set.add(pv.x, pv.z, m4, col);
+  }
+  const nearSets = () => kinds.flatMap((k) => [k.close, k.mid]);
+  function rebuildNear(focus) {
+    const fx = Math.floor(focus.x / SIZE), fz = Math.floor(focus.z / SIZE), R = Math.ceil(NEAR / SIZE);
+    const lfx = focus.x - ax.x, lfz = focus.z - ax.z;
+    for (const set of nearSets()) set.begin(lfx, lfz);
+    for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+      const t = chunkItems(fx + dx, fz + dz).trees;
+      for (let i = 0; i < t.length; i += 6) {
+        const d = Math.hypot(t[i] - focus.x, t[i + 2] - focus.z);
+        if (d < NEAR) { const k = kinds[t[i + 5]]; placeTree(t, i, d < CLOSE ? k.close : k.mid); }
+      }
+    }
+    for (const set of nearSets()) set.finish();
+    nearAt.x = focus.x; nearAt.z = focus.z;
+  }
   function rebuild(focus) {
     const fx = Math.floor(focus.x / SIZE), fz = Math.floor(focus.z / SIZE), R = Math.ceil(FAR / SIZE);
     ax.x = fx * SIZE; ax.z = fz * SIZE;
     anchor(group, ax.x, 0, ax.z);
     const lfx = focus.x - ax.x, lfz = focus.z - ax.z;
-    for (const set of allSets()) set.begin(lfx, lfz);
+    for (const k of kinds) k.far.begin(lfx, lfz);
+    for (const set of rockKinds) set.begin(lfx, lfz);
     for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
       const it = chunkItems(fx + dx, fz + dz);
       const t = it.trees;
       for (let i = 0; i < t.length; i += 6) {
         const d = Math.hypot(t[i] - focus.x, t[i + 2] - focus.z);
-        if (d > FAR) continue;
-        const k = kinds[t[i + 5]], set = d < CLOSE ? k.close : d < NEAR ? k.mid : k.far;
-        q.setFromAxisAngle(up, t[i + 4]); sv.setScalar(t[i + 3]);
-        pv.set(t[i] - ax.x, t[i + 1], t[i + 2] - ax.z);
-        m4.compose(pv, q, sv);
-        const v = ((t[i] * 13.1 + t[i + 2] * 7.7) % 1 + 1) % 1;
-        col.setRGB(0.85 + v * 0.3, 0.88 + v * 0.22, 0.8 + v * 0.15);
-        set.add(pv.x, pv.z, m4, col);
+        if (d >= NEAR - FAR_STEP && d <= FAR) placeTree(t, i, kinds[t[i + 5]].far);
       }
       const ro = it.rocks;
       for (let i = 0; i < ro.length; i += 6) {
@@ -296,7 +320,10 @@ export function createVegetation(scene, terrain) {
         rockKinds[ro[i + 5]].add(pv.x, pv.z, m4.compose(pv, q, sv));
       }
     }
-    for (const set of allSets()) set.finish();
+    for (const k of kinds) k.far.finish();
+    for (const set of rockKinds) set.finish();
+    rebuildNear(focus);            // gleicher Anker → nahe Stufe neu
+    farAt.x = focus.x; farAt.z = focus.z;
     // Speicher: ferne Kacheln aus dem Zwischenspeicher werfen
     for (const key of cache.keys()) { const [cx, cz] = key.split(',').map(Number); if (Math.abs(cx - fx) > R + 3 || Math.abs(cz - fz) > R + 3) cache.delete(key); }
     ready = true;
@@ -313,7 +340,11 @@ export function createVegetation(scene, terrain) {
   }
 
   return {
-    update(focus, moved) { if (moved || !ready) rebuild(focus); else prefetch(focus); },
+    update(focus, force) {
+      if (force || !ready || Math.hypot(focus.x - farAt.x, focus.z - farAt.z) > FAR_STEP) rebuild(focus);
+      else if (Math.hypot(focus.x - nearAt.x, focus.z - nearAt.z) > NEAR_STEP) rebuildNear(focus);
+      else prefetch(focus);
+    },
     setVisible(v) { group.visible = v; },
     count: () => kinds.reduce((n, k) => n + k.close.total() + k.mid.total() + k.far.total(), 0),
     dispose() { scene.remove(group); group.traverse((o) => { if (o.isInstancedMesh) o.dispose(); }); rockGeos.forEach((g) => g.dispose()); },

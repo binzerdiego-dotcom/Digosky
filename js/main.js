@@ -103,8 +103,8 @@ defineState('menu', {
     toLocal({ x: f.x, y: gy + 2.2, z: f.z }, focusLocal);
     camera.up.set(0, 1, 0);
     camera.lookAt(focusLocal);
-    const u = t.update(f);
-    veg.update(f, u.moved);
+    t.update(f);
+    veg.update(f);
     ruins.update(f);
     // Gras zwischen Kamera und Blickpunkt: deckt den Vordergrund und die Szene ab
     grassAt.x = camW.x + (f.x - camW.x) * 0.55; grassAt.z = camW.z + (f.z - camW.z) * 0.55; grassAt.y = gy;
@@ -178,21 +178,23 @@ defineState('map', {
 for (const s of ['vehicle', 'station', 'hyper', 'dialog']) defineState(s, {});
 
 /* Gemeinsam für alle Spielzustände: Ursprung mitziehen, Gelände nachladen, Licht folgen lassen */
-let highUp = false;
+let highUp = false, grassHidden = false;
 function beginFrame(focusW) {
   updateOrigin(focusW);
   const t = terrainRef.current;
-  const u = t.update(focusW);
+  t.update(focusW);
   // Höhe über Grund: Sichtweite anpassen; weit oben keine Pflanzen (zu klein, kosten nur Zeit)
   const alt = focusW.y - t.heightAt(focusW.x, focusW.z), ra = RADIUS + Math.max(0, alt);
   setAltitude(alt, Math.sqrt(Math.max(0, ra * ra - RADIUS * RADIUS)));
-  const high = alt > 2500;
-  if (high !== highUp) { highUp = high; veg.setVisible(!high); grass.setVisible(!high); if (!high) u.moved = true; }
+  const high = alt > 2500, grassOff = alt > 50;      // Gras reicht nur ~40 m weit: von weiter oben nicht sichtbar
+  let force = false;
+  if (high !== highUp) { highUp = high; veg.setVisible(!high); force = !high; }
+  if (grassOff !== grassHidden) { grassHidden = grassOff; grass.setVisible(!grassOff); }
   if (!high) {
-    veg.update(focusW, u.moved);
+    veg.update(focusW, force);
     ruins.update(focusW);
-    grass.update(focusW);
   }
+  if (!grassOff) grass.update(focusW);
   toLocal(focusW, focusLocal);
   followCamera(focusLocal);
 }
@@ -324,6 +326,6 @@ function debugText() {
   ].join('\n');
 }
 
-if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, setPaused, setState, pauseGame, QUALITY, applyGfx, terrain: terrainRef, input, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy() };
+if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, setPaused, setState, pauseGame, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy() };
 
 bus.on('saveError', () => hud.toast('Speichern fehlgeschlagen – Browser-Speicher voll?', 4));
