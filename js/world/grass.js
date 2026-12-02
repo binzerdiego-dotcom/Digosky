@@ -206,7 +206,7 @@ export function createGrass(scene, terrain) {
   }
 
   return {
-    update, setQuality, count: () => blades.total(), flowers: () => blooms.total(),
+    update, setQuality, setVisible(v) { group.visible = v; }, count: () => blades.total(), flowers: () => blooms.total(),
     dispose() { blades.dispose(); blooms.dispose(); scene.remove(group); geo.dispose(); fgeo.dispose(); },
   };
 }

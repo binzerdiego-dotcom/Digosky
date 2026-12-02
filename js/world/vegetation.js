@@ -314,6 +314,7 @@ export function createVegetation(scene, terrain) {
 
   return {
     update(focus, moved) { if (moved || !ready) rebuild(focus); else prefetch(focus); },
+    setVisible(v) { group.visible = v; },
     count: () => kinds.reduce((n, k) => n + k.close.total() + k.mid.total() + k.far.total(), 0),
     dispose() { scene.remove(group); group.traverse((o) => { if (o.isInstancedMesh) o.dispose(); }); rockGeos.forEach((g) => g.dispose()); },
   };

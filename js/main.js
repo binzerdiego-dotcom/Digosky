@@ -9,8 +9,8 @@ import { origin, updateOrigin, setOrigin, toLocal } from './core/origin.js';
 import * as input from './core/input.js';
 import { initInput, pollInput, hit, label, endFrame, lockPointer, unlockPointer, locked, device, findConflicts, padDebug } from './core/input.js';
 import * as save from './core/save.js';
-import { renderer, scene, camera, canvas, followCamera, render, setQuality, setCloudTime, setViewShift, QUALITY } from './render/renderer.js';
-import { createTerrain } from './world/terrain.js';
+import { renderer, scene, camera, canvas, followCamera, render, setQuality, setCloudTime, setViewShift, setAltitude, QUALITY } from './render/renderer.js';
+import { createTerrain, RADIUS } from './world/terrain.js';
 import { createVegetation, vegetationTime } from './world/vegetation.js';
 import { createGrass, grassTime } from './world/grass.js';
 import { createRuins } from './world/ruins.js';
@@ -178,12 +178,21 @@ defineState('map', {
 for (const s of ['vehicle', 'station', 'hyper', 'dialog']) defineState(s, {});
 
 /* Gemeinsam für alle Spielzustände: Ursprung mitziehen, Gelände nachladen, Licht folgen lassen */
+let highUp = false;
 function beginFrame(focusW) {
   updateOrigin(focusW);
-  const u = terrainRef.current.update(focusW);
-  veg.update(focusW, u.moved);
-  ruins.update(focusW);
-  grass.update(focusW);
+  const t = terrainRef.current;
+  const u = t.update(focusW);
+  // Höhe über Grund: Sichtweite anpassen; weit oben keine Pflanzen (zu klein, kosten nur Zeit)
+  const alt = focusW.y - t.heightAt(focusW.x, focusW.z), ra = RADIUS + Math.max(0, alt);
+  setAltitude(alt, Math.sqrt(Math.max(0, ra * ra - RADIUS * RADIUS)));
+  const high = alt > 2500;
+  if (high !== highUp) { highUp = high; veg.setVisible(!high); grass.setVisible(!high); if (!high) u.moved = true; }
+  if (!high) {
+    veg.update(focusW, u.moved);
+    ruins.update(focusW);
+    grass.update(focusW);
+  }
   toLocal(focusW, focusLocal);
   followCamera(focusLocal);
 }
@@ -272,6 +281,7 @@ const stats = startLoop({
     }
     if (hit('debug')) hud.toggleDebug();
     if (hit('teleport') && hud.debugOn()) teleport(10000);
+    if (hit('orbit') && hud.debugOn() && game.state === 'ship') toOrbit();
     const t = performance.now() / 1000;
     grassTime(t); vegetationTime(t); setCloudTime(t);
     stateFrame(dt, alpha);
@@ -290,12 +300,19 @@ function teleport(dx) {
   else { const p = foot.p.wp; foot.placeAt(p.x + dx, p.z, foot.p.yaw); }
   hud.toast('Test: +' + dx / 1000 + ' km');
 }
+/* Test für Prompt 05a: Schiff 3100 km über den Boden setzen, Nase nach unten – dann ohne Ladebild landen */
+function toOrbit() {
+  const s = ship.s;
+  s.wp.y += 3100000; s.vel.set(0, 0, 0); s.grounded = false; s.gearDown = false;
+  s.q.setFromEuler(new THREE.Euler(-1.2, 0, 0)); s.camInit = false;
+  hud.toast('Test: Orbit, 3100 km hoch');
+}
 function debugText() {
   const f = game.state === 'ship' || (game.state === 'map' && mapReturn === 'ship') ? ship.focus() : game.state === 'menu' ? menuCam.focus : foot.focus();
   const i = renderer.info.render, w = save.currentWorld();
   return [
     `FPS ${stats.fps.toFixed(0)} · Bild ${stats.frameMs.toFixed(1)} ms · Physik-Schritte ${stats.steps}`,
-    `Zeichenaufrufe ${i.calls} · Dreiecke ${(i.triangles / 1000).toFixed(0)}k · Kacheln ${terrainRef.current.chunkCount()} · Gras ${grass.count()} · Blumen ${grass.flowers()}`,
+    `Zeichenaufrufe ${i.calls} · Dreiecke ${(i.triangles / 1000).toFixed(0)}k · Kacheln ${terrainRef.current.chunkCount()}/${terrainRef.current.tileTotal()} · Gelände ${(terrainRef.current.tileTris() / 1000).toFixed(0)}k · Gras ${grass.count()} · Blumen ${grass.flowers()}`,
     `Grafik ${QUALITY[gfxName()].label}`,
     padDebug(),
     `Zustand ${game.state}${game.paused ? ' (Pause)' : ''}`,
@@ -303,7 +320,7 @@ function debugText() {
     `Zeichen-Ursprung  ${origin.x} / ${origin.y} / ${origin.z}`,
     `Kamera lokal  ${camera.position.x.toFixed(1)} / ${camera.position.y.toFixed(1)} / ${camera.position.z.toFixed(1)}`,
     w ? `Welt „${w.name}“ · Seed ${w.seed}` : 'Keine Welt geladen',
-    inGame() ? '[F4] Test: 10 km weiter springen' : '',
+    inGame() ? '[F4] Test: 10 km weiter springen' + (game.state === 'ship' ? ' · [F6] Test: in den Orbit' : '') : '',
   ].join('\n');
 }
 

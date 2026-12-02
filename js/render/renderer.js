@@ -43,6 +43,17 @@ su.cloudElevation.value = 0.55;
 su.sunPosition.value.copy(SUN_DIR);
 scene.add(sky);
 
+/* Weltall: der Himmel wird mit der Flughöhe dunkel (Luft wird dünner). Eingriff in den fertigen Himmels-
+   Shader von three.js über onBeforeCompile, die Datei selbst bleibt unverändert.
+   Das richtige Atmosphären-Leuchten von aussen kommt mit dem Planeten-Prompt 05b. */
+const spaceMix = { value: 0 };
+sky.material.onBeforeCompile = (sh) => {
+  sh.uniforms.uSpace = spaceMix;
+  sh.fragmentShader = sh.fragmentShader
+    .replace('void main() {', 'uniform float uSpace; void main() {')
+    .replace('gl_FragColor = vec4( texColor, 1.0 );', 'gl_FragColor = vec4( mix( texColor, vec3( 0.004, 0.006, 0.014 ), uSpace ), 1.0 );');
+};
+
 /* Dunst in der Ferne (Luftperspektive): Farbe des Himmels am Horizont */
 export const FOG_COLOR = new THREE.Color(0xa9bfd6);
 scene.fog = new THREE.FogExp2(FOG_COLOR, 0.00022);
@@ -78,10 +89,10 @@ updateEnvironment();
 
 /* ---------- Qualitätsstufen ---------- */
 export const QUALITY = {
-  niedrig: { label: 'Niedrig', pr: 1, shadow: 1024, shadowArea: 70, post: false, ao: false, grass: 0.35 },
-  mittel: { label: 'Mittel', pr: 1, shadow: 2048, shadowArea: 90, post: false, ao: false, grass: 0.6 },
-  hoch: { label: 'Hoch', pr: 1, shadow: 2048, shadowArea: 110, post: false, ao: false, grass: 0.85 },
-  ultra: { label: 'Ultra', pr: 2, shadow: 4096, shadowArea: 130, post: true, ao: true, grass: 1 },
+  niedrig: { label: 'Niedrig', pr: 1, shadow: 1024, shadowArea: 70, post: false, ao: false, grass: 0.35, terrainK: 1.6, terrainLevels: 14, terrainTiles: 150 },
+  mittel: { label: 'Mittel', pr: 1, shadow: 2048, shadowArea: 90, post: false, ao: false, grass: 0.6, terrainK: 1.8, terrainLevels: 15, terrainTiles: 200 },
+  hoch: { label: 'Hoch', pr: 1, shadow: 2048, shadowArea: 110, post: false, ao: false, grass: 0.85, terrainK: 2.0, terrainLevels: 16, terrainTiles: 260 },
+  ultra: { label: 'Ultra', pr: 2, shadow: 4096, shadowArea: 130, post: true, ao: true, grass: 1, terrainK: 2.4, terrainLevels: 16, terrainTiles: 380 },
 };
 export const QUALITY_ORDER = ['niedrig', 'mittel', 'hoch', 'ultra'];
 export let quality = QUALITY.hoch;
@@ -164,6 +175,24 @@ function applyView() {
 }
 addEventListener('resize', resize);
 setQuality('hoch');
+
+/* Sichtweite an die Flughöhe anpassen (Prompt 05a: vom Orbit bis zum Boden ohne Ladebild).
+   Nah am Boden: Nahebene 0,2 m, Dunst wie gewohnt. Weit oben: Fernebene bis über den Horizont des Planeten,
+   Nahebene etwas weiter weg (genauere Tiefe), Dunst dünner (man schaut durch weniger Luft). */
+let viewKey = '';
+export function setAltitude(alt, horizon) {
+  const a = Math.max(0, alt);
+  const near = Math.min(3, Math.max(0.2, a * 0.002));
+  const far = Math.max(12000, horizon * 1.1 + 15000);
+  scene.fog.density = 0.00022 / (1 + a / 800);
+  const t = Math.min(1, Math.max(0, (a - 15000) / 85000));     // ab 15 km dunkler, ab 100 km Weltall
+  spaceMix.value = t * t * (3 - 2 * t);
+  const key = near.toPrecision(2) + '/' + far.toPrecision(2);
+  if (key === viewKey) return;
+  viewKey = key;
+  camera.near = near; camera.far = far;
+  camera.updateProjectionMatrix();
+}
 
 export function render() {
   if (composer) composer.render(); else renderer.render(scene, camera);

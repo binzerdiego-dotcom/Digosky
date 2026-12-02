@@ -16,7 +16,7 @@ export function createShip(scene, terrainRef) {
   scene.add(m.g);
   const s = {
     wp: wpos(0, 0, 0), vel: new THREE.Vector3(), q: new THREE.Quaternion(),
-    grounded: true, thrust: 0, camDist: 13, gearDown: true, gearT: 1,
+    grounded: true, scale: 1, thrust: 0, camDist: 13, gearDown: true, gearT: 1,
     camPos: new THREE.Vector3(), camQ: new THREE.Quaternion(), camInit: false,
   };
   const ter = () => terrainRef.current;
@@ -63,7 +63,12 @@ export function createShip(scene, terrainRef) {
       s.vel.y -= 9.81 * dt;
       s.vel.multiplyScalar(Math.exp(-0.8 * dt));
     }
-    s.wp.x += s.vel.x * dt; s.wp.y += s.vel.y * dt; s.wp.z += s.vel.z * dt;
+    // Weit oben wird alles grösser: mit der Höhe wächst der Massstab der Bewegung, so kommt man in
+    // einer knappen Minute vom Orbit zum Boden (das richtige Flugmodell mit Zonen folgt in 09a)
+    const h0 = ter().heightAt(s.wp.x, s.wp.z) + CLEAR;
+    s.scale = 1 + Math.max(0, s.wp.y - h0) / 1500;
+    const k = dt * s.scale;
+    s.wp.x += s.vel.x * k; s.wp.y += s.vel.y * k; s.wp.z += s.vel.z * k;
     // Boden
     const h = ter().heightAt(s.wp.x, s.wp.z) + CLEAR;
     if (s.wp.y <= h) {
@@ -109,7 +114,7 @@ export function createShip(scene, terrainRef) {
   return {
     s, model: m.g, placeAt, fixed, frame,
     focus: () => s.wp,
-    speed: () => s.vel.length(),
+    speed: () => s.vel.length() * s.scale,
     altitude: () => s.wp.y - CLEAR - ter().heightAt(s.wp.x, s.wp.z),
     canExit: () => s.gearDown && s.vel.length() < 4 && s.wp.y - CLEAR - ter().heightAt(s.wp.x, s.wp.z) < 2.5,
     /* Fahrwerk umschalten; am Boden bleibt es draussen. Rückgabe: neuer Zustand oder null */
