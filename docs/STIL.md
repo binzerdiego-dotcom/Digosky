@@ -85,7 +85,7 @@ Stil in `css/style.css`, alle Farben und Masse als Variablen in `:root`.
 
 - **Grundidee:** wenige, klare Elemente mit viel Luft; die Welt bleibt sichtbar. Wichtiges ist gross,
   Nebensächliches klein und gedämpft.
-- **Schrift:** runde, gut lesbare Sans-Serif (Nunito, sonst Segoe UI Variable / Systemschrift).
+- **Schrift:** runde, gut lesbare Sans-Serif **Nunito** (variabel, liegt unter `fonts/`, Lizenz OFL in `fonts/OFL.txt`; nichts vom CDN laden).
   Titel 26–44 px fett, Knöpfe 16–18 px fett, Text 15 px, Nebentext 12–13 px. Gruppentitel in
   Versalien mit Sperrung in Orange.
 - **Farben:** Text `#f6f4ee`, Nebentext `#b9c8d4`, Akzent Orange `#ff8a3d` (nur für den Hauptknopf,
