@@ -1,0 +1,391 @@
+/* Atmosphäre (Prompt 06a): Lichtstreuung in der Lufthülle des Planeten, gleiche Rechnung vom Boden bis ins All.
+   - Himmel: Kugel um die Kamera, der Shader verfolgt für jedes Pixel den Blickstrahl durch die Luft
+     (Rayleigh-Streuung = blauer Himmel und rote Abende, Mie-Streuung = heller Dunst um die Sonne).
+     Darüber Sonne, Mond mit Phasen, Sterne, Milchstrasse, Nachbarplaneten, eine einfache Wolkenschicht
+     (richtige Wolken in 06b) und auf Wunsch Planetenringe.
+   - Luftperspektive: Für alle Materialien ersetzt dieser Baustein den Nebel von three.js. Jede Ecke rechnet
+     Streulicht und Durchlässigkeit auf dem Weg zur Kamera – ferne Berge werden blau, Abends orange,
+     und aus dem All leuchtet der Rand des Planeten.
+   - Umgebungslicht: Orte auf der Nachtseite bekommen kein Himmelslicht vom Tag (vApAmb).
+   Alle Längen in Metern. Die Planetenmitte steht in Zeichen-Koordinaten (Floating Origin), die Kamera wird
+   aus 64-Bit-Zahlen relativ zur Mitte übergeben (camRel), damit es auch am Boden genau bleibt. */
+import * as THREE from 'three';
+
+/* Werte der Atmosphäre, gemeinsam für alle Shader. Ein normales Objekt (kein THREE-Typ): three.js kopiert es beim
+   Übersetzen der Shader nicht, sondern übernimmt den Verweis – Änderungen gelten sofort überall. */
+export const ATMO = {
+  center: new THREE.Vector3(),         // Planetenmitte (Zeichen-Koordinaten)
+  camRel: new THREE.Vector3(),         // Kamera relativ zur Planetenmitte
+  radius: 2600000,                     // Meereshöhe
+  top: 2680000,                        // Oberkante der Lufthülle
+  betaR: new THREE.Vector3(5.8e-6, 13.6e-6, 33.1e-6),   // Rayleigh je Farbe (1/m) – macht den Himmel blau
+  betaM: 2.1e-5,                       // Mie (Dunst)
+  hR: 8000, hM: 1300,                  // Skalenhöhen
+  mieG: 0.8,
+  sunDir: new THREE.Vector3(0, 1, 0),
+  sunE: new THREE.Vector3(18, 18, 18), // Sonnenlicht oberhalb der Luft
+  moonDir: new THREE.Vector3(0, -1, 0),
+  moonE: new THREE.Vector3(0, 0, 0),   // Mondlicht (Stärke nach Phase)
+  night: new THREE.Vector3(0.0016, 0.0026, 0.0055),     // Grundleuchten des Nachthimmels (bläulich)
+  camDay: 1,                           // Tageslicht am Ort der Kamera (für vApAmb)
+  toSky: new THREE.Matrix3(),          // Welt → Himmelsrahmen (Sterne)
+  moonPhase: 1,
+  ring: new THREE.Vector4(0, 0, 0, 0), // innen, aussen (m), Deckkraft, an/aus
+  axis: new THREE.Vector3(0, 1, 0),    // Planetenachse (Ringebene)
+  cloud: new THREE.Vector4(3600, 0.45, 0, 1),   // Höhe über dem Meer, Bedeckung, Zeit, Sichtbarkeit
+};
+
+/* Gemeinsamer GLSL-Teil: Daten der Atmosphäre und die Streuungs-Rechnung */
+const COMMON = /* glsl */`
+struct AtmoP {
+  vec3 center; vec3 camRel; float radius; float top;
+  vec3 betaR; float betaM; float hR; float hM; float mieG;
+  vec3 sunDir; vec3 sunE; vec3 moonDir; vec3 moonE; vec3 night; float camDay;
+};
+uniform AtmoP uAtmo;
+
+// Schnitt Strahl/Kugel um die Planetenmitte. Über den Lotfusspunkt gerechnet (genauer mit 32 Bit bei 2600 km).
+vec2 apSphere(vec3 o, vec3 d, float r) {
+  float b = dot(o, d);
+  vec3 q = o - d * b;
+  float pq = length(q);
+  if (pq > r) return vec2(1e20, -1e20);
+  float h = sqrt((r - pq) * (r + pq));
+  return vec2(-b - h, -b + h);
+}
+
+// Chapman-Näherung (C. Schüler): optische Tiefe bis ins All, in Vielfachen von Skalenhöhe × Dichte am Punkt
+float apChap(float x, float mu) {
+  float c = sqrt(1.5707963 * x);
+  if (mu >= 0.0) return c / ((c - 1.0) * mu + 1.0);
+  float s = sqrt(max(0.0, 1.0 - mu * mu));
+  float x0 = x * s;
+  return 2.0 * sqrt(1.5707963 * x0) * exp(min(x - x0, 40.0)) - c / ((c - 1.0) * (-mu) + 1.0);
+}
+
+// Durchlässigkeit vom Punkt (Abstand r zur Mitte) bis zur Lichtquelle (mu = cos Winkel zu „oben“), mit Planetenschatten
+vec3 apLightT(float r, float mu) {
+  r = max(r, uAtmo.radius - 800.0);
+  float h = r - uAtmo.radius;
+  float oR = uAtmo.hR * exp(-h / uAtmo.hR) * apChap(r / uAtmo.hR, mu);
+  float oM = uAtmo.hM * exp(-h / uAtmo.hM) * apChap(r / uAtmo.hM, mu);
+  float k = uAtmo.radius / r;
+  float muH = -sqrt(max(0.0, 1.0 - k * k));
+  return exp(-(uAtmo.betaR * oR + uAtmo.betaM * 1.11 * oM)) * smoothstep(muH - 0.012, muH + 0.006, mu);
+}
+
+float apPhaseR(float mu) { return 0.0596831 * (1.0 + mu * mu); }
+float apPhaseM(float mu, float g) {
+  float g2 = g * g;
+  return 0.1193662 * (1.0 - g2) * (1.0 + mu * mu) / ((2.0 + g2) * pow(max(1.0 + g2 - 2.0 * g * mu, 1e-4), 1.5));
+}
+
+// Tageslicht an einem Ort (für das Umgebungslicht): 0 tiefe Nacht … 1 Tag
+float apDay(float mu) { return smoothstep(-0.16, 0.12, mu); }
+
+// Streulicht L und Durchlässigkeit T auf dem Strahl o + d·t von t0 bis t1, n Abschnitte.
+// Ist die Kamera in der Luft, liegen die Abschnitte nahe der Kamera dichter (dort ist die Luft am dichtesten).
+// cutT: bis zu dieser Strecke wird zusätzlich ein Zwischenstand gemerkt (für Wolken).
+void apMarch(vec3 o, vec3 d, float t0, float t1, int n, float cutT, out vec3 L, out vec3 T, out vec3 Lc, out vec3 Tc) {
+  float len = max(t1 - t0, 0.0);
+  bool inside = length(o) < uAtmo.top;
+  float odR = 0.0, odM = 0.0;
+  vec3 sR = vec3(0.0), sM = vec3(0.0), mR = vec3(0.0), mM = vec3(0.0);
+  bool moonOn = uAtmo.moonE.b > 1e-5;
+  Lc = vec3(0.0); Tc = vec3(1.0);
+  bool cut = false;
+  float muS = dot(d, uAtmo.sunDir), muM = dot(d, uAtmo.moonDir);
+  vec3 phS = uAtmo.betaR * apPhaseR(muS), phM = uAtmo.betaR * apPhaseR(muM);
+  float pmS = uAtmo.betaM * apPhaseM(muS, uAtmo.mieG), pmM = uAtmo.betaM * apPhaseM(muM, uAtmo.mieG);
+  for (int i = 0; i < 24; i++) {
+    if (i >= n) break;
+    float s0 = float(i) / float(n), s1 = float(i + 1) / float(n);
+    if (inside) { s0 *= s0; s1 *= s1; }
+    float ta = t0 + len * s0, tb = t0 + len * s1, ds = tb - ta, t = 0.5 * (ta + tb);
+    if (!cut && t > cutT) {
+      cut = true;
+      Tc = exp(-(uAtmo.betaR * odR + uAtmo.betaM * 1.11 * odM));
+      Lc = uAtmo.sunE * (phS * sR + pmS * sM + (uAtmo.betaR * sR + uAtmo.betaM * sM) * 0.035) + uAtmo.moonE * (phM * mR + pmM * mM);
+    }
+    vec3 p = o + d * t;
+    // Höhe nach unten begrenzt: Schürzen der Gelände-Kacheln hängen bis viele km unter den Boden, dort wäre die Luft sonst extrem dicht
+    float r = length(p), h = max(r - uAtmo.radius, -800.0);
+    float dR = exp(-h / uAtmo.hR) * ds, dM = exp(-h / uAtmo.hM) * ds;
+    odR += dR * 0.5; odM += dM * 0.5;
+    vec3 vt = exp(-(uAtmo.betaR * odR + uAtmo.betaM * 1.11 * odM));
+    vec3 up = p / r;
+    vec3 ls = apLightT(r, dot(up, uAtmo.sunDir)) * vt;
+    sR += ls * dR; sM += ls * dM;
+    if (moonOn) { vec3 lm = apLightT(r, dot(up, uAtmo.moonDir)) * vt; mR += lm * dR; mM += lm * dM; }
+    odR += dR * 0.5; odM += dM * 0.5;
+  }
+  T = exp(-(uAtmo.betaR * odR + uAtmo.betaM * 1.11 * odM));
+  // Einfachstreuung + grobe Näherung für Mehrfachstreuung (Licht von überall her, hellt den Himmel in der Dämmerung auf)
+  L = uAtmo.sunE * (phS * sR + pmS * sM + (uAtmo.betaR * sR + uAtmo.betaM * sM) * 0.035)
+    + uAtmo.moonE * (phM * mR + pmM * mM);
+  L += uAtmo.night * (1.0 - T);
+  if (!cut) { Lc = L; Tc = T; }
+}
+`;
+
+/* ---------- Luftperspektive für alle Materialien (ersetzt den Nebel von three.js) ---------- */
+THREE.ShaderChunk.fog_pars_vertex = `#ifdef USE_FOG
+varying vec3 vApL; varying vec3 vApT; varying float vApAmb;
+${COMMON}
+#endif`;
+THREE.ShaderChunk.fog_vertex = `#ifdef USE_FOG
+{
+  // Zeichen-Position der Ecke (aus der Kamerasicht zurückgerechnet, gilt auch für Instanzen und Wind)
+  vec3 apW = transpose(mat3(viewMatrix)) * (mvPosition.xyz - viewMatrix[3].xyz);
+  vec3 dv = apW - cameraPosition;
+  float len = length(dv);
+  vec3 d = dv / max(len, 1e-3);
+  vec3 o = uAtmo.camRel;
+  vec2 ta = apSphere(o, d, uAtmo.top);
+  float t0 = max(ta.x, 0.0), t1 = min(ta.y, len);
+  // Nicht unter den Boden weiterrechnen (Schürzen der Kacheln hängen tief hinunter, sonst helle Linien aus dem All)
+  vec2 tg = apSphere(o, d, uAtmo.radius - 300.0);
+  if (tg.x > 0.0) t1 = min(t1, tg.x);
+  vec3 lc, tc;
+  if (t1 > t0) apMarch(o, d, t0, t1, 4, 1e20, vApL, vApT, lc, tc);
+  else { vApL = vec3(0.0); vApT = vec3(1.0); }
+  vec3 up = normalize(apW - uAtmo.center);
+  vApAmb = clamp((apDay(dot(up, uAtmo.sunDir)) + 0.03) / (uAtmo.camDay + 0.03), 0.0, 1.0);
+}
+#endif`;
+THREE.ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG
+varying vec3 vApL; varying vec3 vApT; varying float vApAmb;
+#endif`;
+THREE.ShaderChunk.fog_fragment = '';
+// Vor der Tonwert-Abbildung anwenden (der three.js-Nebel käme erst danach)
+THREE.ShaderChunk.opaque_fragment = `#ifdef USE_FOG
+outgoingLight = outgoingLight * vApT + vApL;
+#endif
+` + THREE.ShaderChunk.opaque_fragment;
+THREE.ShaderChunk.lights_fragment_maps += `
+#ifdef USE_FOG
+  #if defined( RE_IndirectDiffuse )
+    irradiance *= vApAmb;
+    #if defined( STANDARD ) || defined( LAMBERT ) || defined( PHONG )
+      iblIrradiance *= vApAmb;
+    #endif
+  #endif
+  #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
+    radiance *= vApAmb;
+  #endif
+#endif`;
+// Alle eingebauten Materialien mit Nebel bekommen die Atmosphäre als Uniform
+for (const k in THREE.ShaderLib) {
+  const u = THREE.ShaderLib[k].uniforms;
+  if (u && u.fogDensity) u.uAtmo = { value: ATMO };
+}
+
+/* ---------- Himmel ---------- */
+const SKY_FRAG = /* glsl */`
+${COMMON}
+uniform mat3 uToSky; uniform float uMoonR; uniform vec4 uRing; uniform vec3 uAxis; uniform vec4 uCloud;
+uniform vec3 uPlanetDir[3]; uniform vec3 uPlanetCol[3];
+varying vec3 vDir;
+
+float hash13(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+vec3 hash33(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
+float vnoise(vec3 p) {
+  vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(hash13(i), hash13(i + vec3(1, 0, 0)), f.x), mix(hash13(i + vec3(0, 1, 0)), hash13(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(hash13(i + vec3(0, 0, 1)), hash13(i + vec3(1, 0, 1)), f.x), mix(hash13(i + vec3(0, 1, 1)), hash13(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float fbm(vec3 p, int oct) { float a = 0.5, s = 0.0; for (int i = 0; i < 6; i++) { if (i >= oct) break; s += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
+
+// Sterne: ein Stern je Zelle eines Gitters auf der Himmelskugel, Helligkeit stark gestreut
+vec3 starLayer(vec3 sd, float scale, float thresh) {
+  vec3 g = sd * scale, c = floor(g);
+  vec3 h = hash33(c);
+  if (h.z < thresh) return vec3(0.0);
+  vec3 sp = c + 0.25 + 0.5 * h;
+  float dist = length(cross(normalize(sp), sd)) * scale;
+  float b = pow((h.z - thresh) / (1.0 - thresh), 4.0);
+  vec3 col = mix(vec3(1.0, 0.78, 0.6), vec3(0.72, 0.84, 1.0), h.x);
+  return col * b * exp(-dist * dist * 55.0);
+}
+
+void main() {
+  vec3 d = normalize(vDir);
+  vec3 o = uAtmo.camRel;
+  vec3 L = vec3(0.0), T = vec3(1.0), Lc = vec3(0.0), Tc = vec3(1.0);
+  vec2 ta = apSphere(o, d, uAtmo.top);
+  vec2 tg = apSphere(o, d, uAtmo.radius);
+  bool ground = tg.x > 0.0;
+  float r0 = length(o);
+  float camAlt = r0 - uAtmo.radius;
+
+  // Wolkenschicht (einfach, von unten gesehen): Schnitt mit der Kugel in Wolkenhöhe
+  float cloudA = 0.0; vec3 cloudC = vec3(0.0); float tCloud = 1e20;
+  #ifndef NO_CLOUDS
+  if (uCloud.w > 0.001 && camAlt < uCloud.x && !ground) {
+    tCloud = apSphere(o, d, uAtmo.radius + uCloud.x).y;
+    vec3 pc = o + d * tCloud;
+    vec3 q = pc / 3200.0 + vec3(uCloud.z * 0.004, 0.0, uCloud.z * 0.0015);
+    float n = fbm(q, 5);
+    float region = vnoise(pc / 21000.0 + 3.1);
+    float cov = clamp(uCloud.y + (region - 0.5) * 0.6, 0.0, 1.0);
+    // Wolken, wo das Rauschen über der Schwelle liegt: Bedeckung 0,45 ≈ ein gutes Drittel des Himmels
+    float th = 1.0 - cov * 0.85;
+    float dens = max(0.0, n - th) * 5.0;
+    float horizon = smoothstep(0.0, 0.08, dot(d, normalize(o)) + 0.02);
+    cloudA = (1.0 - exp(-dens * 5.0)) * uCloud.w * horizon;
+    if (cloudA > 0.003) {
+      vec3 up = normalize(pc);
+      float rc = length(pc);
+      vec3 sunL = uAtmo.sunE * apLightT(rc, dot(up, uAtmo.sunDir));
+      vec3 moonL = uAtmo.moonE * apLightT(rc, dot(up, uAtmo.moonDir));
+      float shade = mix(0.35, 1.0, exp(-dens * 3.0));
+      float mu = dot(d, uAtmo.sunDir);
+      float silver = 0.18 + 0.9 * pow(max(mu, 0.0), 8.0) * (1.0 - cloudA);
+      // Weisse Wolke ≈ Albedo/π; Himmelslicht von oben als Grundhelligkeit
+      vec3 ambient = (uAtmo.sunE * apLightT(rc, max(dot(up, uAtmo.sunDir), 0.0) * 0.5 + 0.5) * 0.026 * apDay(dot(up, uAtmo.sunDir))) + uAtmo.night * 1.5 + moonL * 0.02;
+      cloudC = (sunL + moonL) * 0.12 * (shade + silver) + ambient;
+    }
+  }
+  #endif
+
+  if (ta.y > 0.0) {
+    float t0 = max(ta.x, 0.0), t1 = ta.y;
+    if (ground) t1 = min(t1, tg.x);
+    apMarch(o, d, t0, t1, 12, tCloud, L, T, Lc, Tc);
+  }
+
+  // Hinter der Luft: Weltall mit Sternen, Milchstrasse, Mond, Planeten, Sonne
+  vec3 bg = vec3(0.0);
+  // Trifft der Strahl den Boden (nur in Ritzen zwischen Gelände-Kacheln sichtbar): ungefähre Bodenfarbe statt Schwarz
+  if (ground) {
+    vec3 ph = o + d * tg.x, nh = normalize(ph);
+    float mu = dot(nh, uAtmo.sunDir);
+    bg = vec3(0.045, 0.06, 0.07) * uAtmo.sunE * 0.318 * max(mu, 0.0) * apLightT(uAtmo.radius + 10.0, mu) + uAtmo.night * 0.5;
+  }
+  if (!ground) {
+    vec3 sd = uToSky * d;
+    #ifndef ENV_PASS
+    // Sterne gehen im hellen Himmel unter (wie echt): je heller das Streulicht, desto weniger sichtbar
+    float skyLum = dot(L, vec3(0.3, 0.55, 0.15));
+    float starVis = exp(-skyLum * 60.0);
+    bg += (starLayer(sd, 170.0, 0.78) * 0.22 + starLayer(sd, 70.0, 0.955) * 0.9) * starVis;
+    // Milchstrasse: ein breites, fleckiges Band
+    float band = dot(sd, normalize(vec3(0.35, 0.62, -0.7)));
+    float mw = exp(-band * band * 14.0) * (0.45 + 0.8 * fbm(sd * 9.0, 4)) * smoothstep(0.25, 0.6, fbm(sd * 3.0 + 7.0, 3) + 0.2);
+    bg += vec3(0.010, 0.010, 0.014) * mw * starVis;
+    for (int i = 0; i < 3; i++) {
+      float a = length(cross(d, uPlanetDir[i]));
+      if (dot(d, uPlanetDir[i]) > 0.0) bg += uPlanetCol[i] * (exp(-a * a * 2.2e6) * 2.5 + exp(-a * a * 1.5e5) * 0.04);
+    }
+    // Sonnenscheibe mit Randverdunkelung
+    float cs = dot(d, uAtmo.sunDir);
+    float sunR = 0.0055;
+    if (cs > cos(sunR * 1.0)) {
+      float x = sqrt(max(0.0, 1.0 - cs * cs)) / sunR;
+      bg += uAtmo.sunE * 2200.0 * (1.0 - 0.6 * (1.0 - sqrt(max(0.0, 1.0 - x * x))));
+    }
+    // Mond: Kugel mit Phase, Mare aus Rauschen, etwas Erdschein auf der dunklen Seite
+    float cm = dot(d, uAtmo.moonDir);
+    // Lichthof um den Mond (Streuung in dünnem Dunst), stärker bei Vollmond
+    float am = length(cross(d, uAtmo.moonDir));
+    if (cm > 0.0) bg += uAtmo.moonE * (exp(-am * am * 1400.0) * 0.35 + exp(-am * am * 60.0) * 0.03);
+    if (cm > cos(uMoonR)) {
+      vec3 q = (d - uAtmo.moonDir * cm) / sin(uMoonR);
+      float z = sqrt(max(0.0, 1.0 - dot(q, q)));
+      vec3 n = normalize(q - uAtmo.moonDir * z);
+      vec3 mq = uToSky * n;
+      float mare = smoothstep(0.42, 0.62, fbm(mq * 2.2 + 3.0, 4));
+      float crater = fbm(mq * 9.0, 3);
+      float alb = (0.62 - 0.26 * mare) * (0.82 + 0.3 * crater);
+      float lit = max(dot(n, uAtmo.sunDir), 0.0);
+      float edge = 1.0 - smoothstep(0.9, 1.0, length(q));   // weicher Rand (smoothstep nur mit aufsteigenden Grenzen!)
+      vec3 moonCol = vec3(1.0, 0.97, 0.92) * alb * (lit * 0.9 + 0.006) * edge;
+      bg = mix(bg, moonCol, edge);
+    }
+    #endif
+  }
+
+  // Ringe (falls der Planet welche hat): Ebene durch die Mitte, senkrecht zur Achse
+  if (uRing.w > 0.5) {
+    float dn = dot(d, uAxis);
+    float tr = -dot(o, uAxis) / dn;
+    if (tr > 0.0 && (!ground || tr < tg.x)) {
+      vec3 pr = o + d * tr;
+      float rr = length(pr);
+      if (rr > uRing.x && rr < uRing.y) {
+        float f = (rr - uRing.x) / (uRing.y - uRing.x);
+        float bands = 0.55 + 0.45 * sin(f * 61.0) * sin(f * 23.0 + 1.0) + 0.3 * vnoise(vec3(f * 180.0));
+        float alpha = uRing.z * clamp(bands, 0.0, 1.0) * smoothstep(0.0, 0.05, f) * (1.0 - smoothstep(0.9, 1.0, f));
+        // Schatten des Planeten auf den Ringen
+        vec2 sh = apSphere(pr, uAtmo.sunDir, uAtmo.radius);
+        float lit = sh.x > 0.0 ? 0.03 : 1.0;
+        vec3 rc = vec3(0.86, 0.8, 0.7) * uAtmo.sunE * 0.16 * lit;
+        bg = mix(bg, rc, alpha);
+      }
+    }
+  }
+
+  vec3 col = L + T * bg;
+  // Wolke einsetzen: vor ihr das Streulicht bis zur Wolke, hinter ihr verdeckt
+  if (cloudA > 0.0) col = mix(col, Lc + Tc * cloudC, cloudA);
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+const SKY_VERT = /* glsl */`
+varying vec3 vDir;
+void main() {
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vDir = wp.xyz - cameraPosition;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+  gl_Position.z = gl_Position.w;     // genau auf der Fernebene: nur Pixel ohne Gelände werden gerechnet
+}`;
+
+function skyMaterial(defines) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uAtmo: { value: ATMO },
+      uToSky: { value: ATMO.toSky },
+      uMoonR: { value: 0.0062 },
+      uRing: { value: ATMO.ring },
+      uAxis: { value: ATMO.axis },
+      uCloud: { value: ATMO.cloud },
+      uPlanetDir: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
+      uPlanetCol: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
+    },
+    defines,
+    vertexShader: SKY_VERT, fragmentShader: SKY_FRAG,
+    side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false,
+  });
+}
+
+export function createSky() {
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), skyMaterial({}));
+  mesh.scale.setScalar(5000);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 1000;      // nach allen festen Objekten: Pixel, die schon Gelände haben, fallen durch den Tiefentest
+  // Für das Umgebungslicht: ohne Sonnenscheibe, Sterne und Mond (sonst helle Flecken in Spiegelungen)
+  const envMesh = new THREE.Mesh(mesh.geometry, skyMaterial({ ENV_PASS: 1 }));
+  envMesh.scale.setScalar(1000);
+  return { mesh, envMesh, uniforms: mesh.material.uniforms, envUniforms: envMesh.material.uniforms };
+}
+
+/* ---------- Dieselbe Rechnung in JavaScript (für die Farbe des Sonnenlichts am Ort) ---------- */
+function chap(x, mu) {
+  const c = Math.sqrt(1.5707963 * x);
+  if (mu >= 0) return c / ((c - 1) * mu + 1);
+  const s = Math.sqrt(Math.max(0, 1 - mu * mu)), x0 = x * s;
+  return 2 * Math.sqrt(1.5707963 * x0) * Math.exp(Math.min(x - x0, 40)) - c / ((c - 1) * -mu + 1);
+}
+/* Durchlässigkeit vom Punkt (Abstand r zur Mitte) zur Lichtquelle, mu = cos Winkel zwischen „oben“ und Licht */
+export function lightTransmittance(r, mu, out) {
+  const A = ATMO, h = r - A.radius;
+  const oR = A.hR * Math.exp(-h / A.hR) * chap(r / A.hR, mu);
+  const oM = A.hM * Math.exp(-h / A.hM) * chap(r / A.hM, mu);
+  const k = A.radius / r, muH = -Math.sqrt(Math.max(0, 1 - k * k));
+  const sh = THREE.MathUtils.smoothstep(mu, muH - 0.012, muH + 0.006);
+  out.set(Math.exp(-(A.betaR.x * oR + A.betaM * 1.11 * oM)) * sh, Math.exp(-(A.betaR.y * oR + A.betaM * 1.11 * oM)) * sh, Math.exp(-(A.betaR.z * oR + A.betaM * 1.11 * oM)) * sh);
+  return out;
+}
+export const dayLight = (mu) => THREE.MathUtils.smoothstep(mu, -0.16, 0.12);

@@ -57,6 +57,6 @@ Wenn Diego im Gespräch eine Regel, Vorliebe oder Arbeitsweise nennt, die erkenn
 ## Testen
 
 - **Nur über einen lokalen Server** (ES-Module laufen nicht per Doppelklick): `python tools/devserver.py` und http://localhost:8347/ öffnen. Der Server schaltet den Browser-Cache ab, damit geänderte Module sofort geladen werden. In Claude Code: Vorschau „digosky“ aus `.claude/launch.json`.
-- Mit **F3** blendet das Spiel die Leistungs- und Testanzeige ein (FPS, Zeichenaufrufe, Dreiecke, Kacheln, Welt-Position, Ursprung). Mit offener F3-Anzeige springt **F4** im Spiel 10 km weiter (Test für grosse Entfernungen).
+- Mit **F3** blendet das Spiel die Leistungs- und Testanzeige ein (FPS, Zeichenaufrufe, Dreiecke, Kacheln, Welt-Position, Ursprung). Mit offener F3-Anzeige springt **F4** im Spiel 10 km weiter (Test für grosse Entfernungen), **F6** setzt das Schiff in den Orbit und **F7** stellt die Uhr eine Stunde vor (Test für Tag und Nacht).
 - Auf flüssige Bildraten achten (Detailstufen, Instanzen statt Einzel-Meshes, Culling, keine unnötigen PointLights).
 - Nach Änderungen die Browser-Konsole auf Fehler prüfen.

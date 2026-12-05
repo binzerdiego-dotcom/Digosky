@@ -9,7 +9,8 @@ import { origin, updateOrigin, setOrigin, toLocal } from './core/origin.js';
 import * as input from './core/input.js';
 import { initInput, pollInput, hit, label, endFrame, lockPointer, unlockPointer, locked, device, findConflicts, padDebug } from './core/input.js';
 import * as save from './core/save.js';
-import { renderer, scene, camera, canvas, followCamera, render, setQuality, setCloudTime, setViewShift, setAltitude, setLocalUp, QUALITY } from './render/renderer.js';
+import { renderer, scene, camera, canvas, followCamera, render, setQuality, setCloudTime, setViewShift, setAltitude, setLocalUp, QUALITY, updateSky, setPlanet, setRings } from './render/renderer.js';
+import { createDayCycle } from './world/daycycle.js';
 import { createTerrain, RADIUS } from './world/terrain.js';
 import { createVegetation, vegetationTime } from './world/vegetation.js';
 import { createGrass, grassTime } from './world/grass.js';
@@ -61,6 +62,12 @@ function applyGfx(name) {
 setQuality(gfxName());
 useTerrain(hashSeed('DigoSky Menü'));
 
+/* Tag und Nacht (Prompt 06a): Uhrzeit der Welt, Sonne, Mond, Sterne; die Luft liegt um die „Erde“ */
+setPlanet({ x: 0, y: -RADIUS, z: 0 }, RADIUS, PLANET_AXIS);
+const day = createDayCycle();
+const lastUp = new THREE.Vector3(0, 1, 0);
+const UP_START = new THREE.Vector3(0, 1, 0);
+
 const foot = createFoot(scene, terrainRef, () => outpost?.solids || []);
 const ship = createShip(scene, terrainRef);
 foot.show(false); ship.model.visible = false;
@@ -87,6 +94,7 @@ defineState('menu', {
   enter() {
     foot.show(false); ship.model.visible = true;
     hud.showHud(false); showPause(false); showMenu(true); unlockPointer();
+    day.setHourAt(UP_START, 16.3);        // Hauptmenü: immer später Nachmittag mit warmem Licht
   },
   exit() { showMenu(false); setViewShift(0); },
   frame(dt) {
@@ -94,7 +102,11 @@ defineState('menu', {
     // Szene rechts neben die Knopfspalte schieben (je schmaler das Fenster, desto mehr)
     const side = document.querySelector('.menu-side').getBoundingClientRect().right;
     if (side > 0) setViewShift(innerWidth > 700 ? Math.min(0.3, side / innerWidth * 0.5) : 0);   // bleibt, solange ein Unterfenster offen ist
-    const f = menuCam.focus, t = terrainRef.current;
+    const t = terrainRef.current;
+    // Blickpunkt auf den Boden legen: Gelände und Pflanzen laden ihre Detailstufen nach dem Abstand zu diesem Punkt
+    // (lag er auf Höhe 0 statt auf dem ~1 km hohen Boden, blieb das Gelände grob, Schnee schimmerte durch und Bäume schwebten)
+    menuCam.focus.y = t.heightAt(menuCam.focus.x, menuCam.focus.z);
+    const f = menuCam.focus;
     updateOrigin(f);
     const a = menuCam.base + Math.sin(menuCam.t * 0.045) * 0.55;
     camW.x = f.x + Math.cos(a) * menuCam.r; camW.z = f.z + Math.sin(a) * menuCam.r;
@@ -120,7 +132,7 @@ defineState('foot', {
   enter() { foot.show(true); ship.model.visible = true; hud.showShip(false); },
   fixed(dt) { foot.fixed(dt); ship.fixed(dt, false); },
   frame(dt) {
-    beginFrame(foot.focus());
+    beginFrame(foot.focus(), dt);
     foot.frame(dt); ship.frame(dt, false);
     const near = ship.distTo(foot.p.wp) < 7;
     hud.setHint(near ? K('interact') + ' Einsteigen' : '');
@@ -135,7 +147,7 @@ defineState('ship', {
   exit() { hud.showShip(false); },
   fixed(dt) { ship.fixed(dt, true); },
   frame(dt) {
-    beginFrame(ship.focus());
+    beginFrame(ship.focus(), dt);
     ship.frame(dt, true);
     hud.showShip(true, ship.speed() * 3.6, ship.altitude());
     const ex = ship.canExit(), gearUp = !ship.s.gearDown;
@@ -181,12 +193,14 @@ for (const s of ['vehicle', 'station', 'hyper', 'dialog']) defineState(s, {});
 
 /* Gemeinsam für alle Spielzustände: Ursprung mitziehen, Gelände nachladen, Licht folgen lassen */
 let highUp = false, grassHidden = false;
-function beginFrame(focusW) {
+function beginFrame(focusW, dt) {
   updateOrigin(focusW);
   const t = terrainRef.current;
   t.update(focusW);
-  // Himmel, Sonne und Licht folgen dem Ort auf der Kugel
+  // Füllicht folgt dem Ort auf der Kugel, die Uhr läuft (in der Pause ist dt = 0)
   setLocalUp(t.upAt(focusW, upV));
+  lastUp.copy(upV);
+  if (dt > 0) day.advance(dt, upV);
   // Höhe über Grund: Sichtweite anpassen; weit oben keine Pflanzen (zu klein, kosten nur Zeit)
   const alt = t.altitude(focusW), ra = RADIUS + Math.max(0, alt);
   setAltitude(alt, Math.sqrt(Math.max(0, ra * ra - RADIUS * RADIUS)));
@@ -207,7 +221,7 @@ function beginFrame(focusW) {
 function collect() {
   if (game.state === 'menu') return null;
   const mode = game.state === 'map' ? mapReturn : game.state;
-  return { mode: mode === 'ship' ? 'ship' : 'foot', foot: foot.serialize(), ship: ship.serialize() };
+  return { mode: mode === 'ship' ? 'ship' : 'foot', foot: foot.serialize(), ship: ship.serialize(), time: day.day };
 }
 save.setCollector(collect);
 save.startAutosave(() => !!save.currentWorld() && inGame());
@@ -225,6 +239,8 @@ function play(id) {
     foot.placeAt({ x: sp.x, y: 0, z: sp.z }, 0);
     ship.placeAt({ x: sp.x, y: 0, z: sp.z + 16 }, Math.PI);   // Schiff steht vor der Figur, Nase zur Seite
   }
+  // Uhrzeit: gespeicherte Zeit der Welt, neue Welten beginnen am Morgen
+  if (d && Number.isFinite(d.time)) day.set(d.time); else day.setHourAt(UP_START, 8.5);
   const mode = d && d.mode === 'ship' ? 'ship' : 'foot';
   const f = mode === 'ship' ? ship.focus() : foot.focus();
   setOrigin(f);
@@ -292,9 +308,12 @@ const stats = startLoop({
     if (hit('debug')) hud.toggleDebug();
     if (hit('teleport') && hud.debugOn()) teleport(10000);
     if (hit('orbit') && hud.debugOn() && game.state === 'ship') toOrbit();
+    if (hit('timeskip') && hud.debugOn()) { day.day += 1 / 24; day.update(); hud.toast('Test: Uhrzeit ' + day.clockAt(lastUp), 1.2); }
     const t = performance.now() / 1000;
     grassTime(t); vegetationTime(t); setCloudTime(t);
     stateFrame(dt, alpha);
+    if (game.state !== 'map') updateSky(day, dt);
+    if (inGame()) hud.setTime(day.clockAt(lastUp), day.hourAt(lastUp));
     padNav(dt);
     menuTick();                 // nach dem Spielzustand: ein „Weiter“ per Knopf löst nicht gleich einen Sprung aus
     hud.hudTick(dt);
@@ -354,13 +373,14 @@ function debugText() {
     `Zustand ${game.state}${game.paused ? ' (Pause)' : ''}`,
     `Welt-Position  x ${f.x.toFixed(2)}  y ${f.y.toFixed(2)}  z ${f.z.toFixed(2)}`,
     placeText(f),
+    `Uhrzeit ${day.clockAt(lastUp)} · Tag ${Math.floor(day.day) + 1} · Mond ${(day.moonPhase * 100).toFixed(0)} % · Belichtung ${renderer.toneMappingExposure.toFixed(2)}`,
     `Zeichen-Ursprung  ${origin.x} / ${origin.y} / ${origin.z}`,
     `Kamera lokal  ${camera.position.x.toFixed(1)} / ${camera.position.y.toFixed(1)} / ${camera.position.z.toFixed(1)}`,
     w ? `Welt „${w.name}“ · Seed ${w.seed}` : 'Keine Welt geladen',
-    inGame() ? '[F4] Test: 10 km weiter springen' + (game.state === 'ship' ? ' · [F6] Test: in den Orbit' : '') : '',
+    inGame() ? '[F4] Test: 10 km weiter springen · [F7] Uhrzeit +1 h' + (game.state === 'ship' ? ' · [F6] Test: in den Orbit' : '') : '',
   ].join('\n');
 }
 
-if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, teleport, stats, setPaused, setState, pauseGame, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy() };
+if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, teleport, stats, setPaused, setState, pauseGame, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy(), day, setRings };
 
 bus.on('saveError', () => hud.toast('Speichern fehlgeschlagen – Browser-Speicher voll?', 4));

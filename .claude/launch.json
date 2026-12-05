@@ -6,6 +6,13 @@
       "runtimeExecutable": "python",
       "runtimeArgs": ["tools/devserver.py", "8347"],
       "port": 8347
+    },
+    {
+      "name": "digosky-2",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["tools/devserver.py", "8349"],
+      "port": 8349,
+      "autoPort": false
     }
   ]
 }

@@ -1,11 +1,10 @@
-/* Renderer, Szene, Kamera, realistisches Licht, physikalischer Himmel mit Wolken, Umgebungslicht,
-   Dunst, Nachbearbeitung (Umgebungsverdeckung, Kantenglättung) und Qualitätsstufen.
+/* Renderer, Szene, Kamera, realistisches Licht, Himmel und Atmosphäre (js/render/atmosphere.js), Tag und Nacht,
+   Umgebungslicht, Nachbearbeitung (Umgebungsverdeckung, Kantenglättung) und Qualitätsstufen.
    Grafikstil: realistisch (Entscheidung Diego, 02.12.2026). */
 import * as THREE from 'three';
 import { bus } from '../core/bus.js';
 import { origin } from '../core/origin.js';
-import { Sky } from 'three/addons/objects/Sky.js';
-import { tangentBasis } from '../world/sphere.js';
+import { ATMO, createSky, lightTransmittance, dayLight } from './atmosphere.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -15,7 +14,7 @@ export const canvas = document.getElementById('game');
 export const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.55;
+renderer.toneMappingExposure = 0.33;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
@@ -26,51 +25,19 @@ export const camera = new THREE.PerspectiveCamera(62, 1, 0.2, 12000);
 // einer um 512 m falschen Kamera und zeigt kurz gröbere Kacheln – sichtbares Flackern)
 bus.on('originShift', (s) => { camera.position.x -= s.dx; camera.position.y -= s.dy; camera.position.z -= s.dz; });
 
-/* ---------- Sonne und Himmel ----------
-   Auf der Kugel ist „oben“ überall anders. Himmel, Sonne, Füllicht und Umgebungslicht rechnen in einem
-   Ortsrahmen (X = e1, Y = oben, Z = e2 aus sphere.js), der beim Reisen in kleinen Schritten nachgeführt wird
-   (setLocalUp). Bis Tag und Nacht kommen (Prompt 06a), steht die Sonne überall gleich hoch über dem Horizont. */
-const SUN = { elevation: 28, azimuth: 205 };       // Grad, im Ortsrahmen
-const SUN_LOCAL = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - SUN.elevation), THREE.MathUtils.degToRad(SUN.azimuth));
-export const SUN_DIR = SUN_LOCAL.clone();          // Richtung zur Sonne in Welt-Achsen
-const skyRot = { value: new THREE.Matrix3() };     // Welt → Ortsrahmen (für den Himmels-Shader)
-
-export const sky = new Sky();
-sky.scale.setScalar(5000);
-sky.frustumCulled = false;
-sky.material.depthTest = false;
-sky.material.depthWrite = false;
-sky.renderOrder = -1000;
-const su = sky.material.uniforms;
-su.turbidity.value = 2.2;
-su.rayleigh.value = 1.6;
-su.mieCoefficient.value = 0.0025;
-su.mieDirectionalG.value = 0.82;
-su.cloudCoverage.value = 0.42;
-su.cloudDensity.value = 0.55;
-su.cloudScale.value = 0.00018;
-su.cloudElevation.value = 0.55;
-su.sunPosition.value.copy(SUN_LOCAL);
+/* ---------- Himmel, Sonne, Mond ----------
+   Der Himmel ist eine Kugel um die Kamera mit dem Atmosphären-Shader. Die Luftperspektive für alle anderen
+   Materialien hängt am Nebel von three.js (USE_FOG): scene.fog muss gesetzt bleiben, seine Werte zählen nicht. */
+const skyObj = createSky();
+export const sky = skyObj.mesh;
 scene.add(sky);
+scene.fog = new THREE.FogExp2(0xffffff, 0);
 
-/* Weltall: der Himmel wird mit der Flughöhe dunkel (Luft wird dünner). Eingriff in den fertigen Himmels-
-   Shader von three.js über onBeforeCompile, die Datei selbst bleibt unverändert.
-   Das richtige Atmosphären-Leuchten von aussen kommt mit dem Planeten-Prompt 05b. */
-const spaceMix = { value: 0 };
-sky.material.onBeforeCompile = (sh) => {
-  sh.uniforms.uSpace = spaceMix; sh.uniforms.uSkyRot = skyRot;
-  sh.fragmentShader = sh.fragmentShader
-    .replace('void main() {', 'uniform float uSpace; uniform mat3 uSkyRot; void main() {')
-    .replace('vec3 direction = normalize( vWorldPosition - cameraPosition );', 'vec3 direction = uSkyRot * normalize( vWorldPosition - cameraPosition );')
-    .replace('gl_FragColor = vec4( texColor, 1.0 );', 'gl_FragColor = vec4( mix( texColor, vec3( 0.004, 0.006, 0.014 ), uSpace ), 1.0 );');
-};
-
-/* Dunst in der Ferne (Luftperspektive): Farbe des Himmels am Horizont */
-export const FOG_COLOR = new THREE.Color(0xa9bfd6);
-scene.fog = new THREE.FogExp2(FOG_COLOR, 0.00022);
-
-/* Licht: Sonne (warm, Schatten), Umgebungslicht kommt aus dem Himmel (IBL) */
-export const sun = new THREE.DirectionalLight(0xfff1dc, 3.4);
+/* Hauptlicht: tagsüber die Sonne, nachts der Mond (gleiche Lampe, damit es nur eine Schattenkarte gibt) */
+/* Stärke passt zur Sonne im Atmosphären-Shader: Boden und Luft sind gleich hell beleuchtet (sonst wirkt das Land aus dem All
+   blass unter einem zu hellen Dunst). Belichtung entsprechend niedriger. */
+const SUN_LIGHT = 6.5;
+export const sun = new THREE.DirectionalLight(0xfff1dc, SUN_LIGHT);
 sun.castShadow = true;
 sun.shadow.bias = -0.0003;
 sun.shadow.normalBias = 0.05;
@@ -78,25 +45,33 @@ sun.shadow.radius = 3;
 scene.add(sun, sun.target);
 export const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x5a6b3a, 0.35);   // leichtes Füllicht vom Boden
 scene.add(hemi);
+const SUN_TINT = new THREE.Color(1.0, 0.95, 0.88), MOON_TINT = new THREE.Color(0.6, 0.72, 1.0);
+const tmpC = new THREE.Color();
+const HEMI_DAY = new THREE.Color(0xcfe3ff), HEMI_NIGHT = new THREE.Color(0x40598f);
 
-/* Umgebungslicht aus dem Himmel berechnen (nur neu, wenn sich der Himmel ändert) */
+/* Umgebungslicht aus dem Himmel berechnen (nur neu, wenn sich der Himmel merklich ändert) */
 const pmrem = new THREE.PMREMGenerator(renderer);
+const envScene = new THREE.Scene();
+envScene.add(skyObj.envMesh);
 let envRT = null;
-export function updateEnvironment() {
-  const s = new THREE.Scene();
-  const sk = new Sky();
-  sk.scale.setScalar(1000);
-  for (const k in su) if (sk.material.uniforms[k]) sk.material.uniforms[k].value = su[k].value?.clone ? su[k].value.clone() : su[k].value;
-  sk.material.uniforms.showSunDisc.value = 0;
-  s.add(sk);
+function updateEnvironment() {
   const old = envRT;
-  envRT = pmrem.fromScene(s, 0, 0.1, 2000);
+  envRT = pmrem.fromScene(envScene, 0, 0.1, 2000);
   scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.4;      // nicht zu stark: sonst bleicht das blaue Himmelslicht warme Farben (Sand, Fels) zu Grau aus
+  scene.environmentIntensity = 0.75;     // nicht zu stark: sonst bleicht das blaue Himmelslicht warme Farben (Sand, Fels) zu Grau aus
   old?.dispose();
-  sk.geometry.dispose(); sk.material.dispose();
 }
-updateEnvironment();
+
+/* Planet, um den die Luft liegt (Welt-Koordinaten der Mitte, Radius in m, Drehachse = Ebene der Ringe) */
+const planetW = { x: 0, y: 0, z: 0 };
+export function setPlanet(center, radius, axis) {
+  if (axis) ATMO.axis.set(axis[0], axis[1], axis[2]).normalize();
+  planetW.x = center.x; planetW.y = center.y; planetW.z = center.z;
+  ATMO.radius = radius;
+  ATMO.top = radius + 80000;
+}
+/* Ringe des Planeten (Radien in m); 0 = keine */
+export function setRings(inner, outer, opacity = 0.8) { ATMO.ring.set(inner, outer, opacity, inner > 0 ? 1 : 0); }
 
 /* ---------- Qualitätsstufen ---------- */
 export const QUALITY = {
@@ -147,28 +122,74 @@ export function setQuality(name) {
   resize();
 }
 
-/* Pro Bild: Himmel und Schattenkamera an die Kamera hängen (alles in Zeichen-Koordinaten).
-   Die Schattenkamera rastet auf Texel-Schritte ein, damit Schattenkanten beim Laufen nicht flimmern. */
+/* ---------- Pro Bild: Himmel, Licht und Schattenkamera ----------
+   Die Schattenkamera blickt in Richtung des Hauptlichts und rastet auf Texel-Schritte ein, damit Schattenkanten
+   beim Laufen nicht flimmern. Die Lichtrichtung wird nur in kleinen Stufen nachgeführt (die Sonne wandert ständig). */
 const tmp = new THREE.Vector3(), lightRot = new THREE.Matrix4(), lightInv = new THREE.Matrix4();
-const localUp = new THREE.Vector3(0, 1, 0), frameM = new THREE.Matrix4(), frameQ = new THREE.Quaternion(), e1 = [0, 0, 0], e2 = [0, 0, 0];
-let frameSet = false;
-/* Ortsrahmen nachführen: erst wenn sich „oben“ um mehr als ~0,25° gedreht hat (etwa alle 11 km), damit die
-   Schatten nicht beim Laufen ständig ein wenig wandern */
-export function setLocalUp(up) {
-  if (frameSet && up.dot(localUp) > 0.99999) return;
-  frameSet = true;
-  localUp.copy(up).normalize();
-  tangentBasis(localUp.x, localUp.y, localUp.z, e1, e2);
-  frameM.makeBasis(tmp.set(e1[0], e1[1], e1[2]), localUp, new THREE.Vector3(e2[0], e2[1], e2[2]));
-  frameQ.setFromRotationMatrix(frameM);
-  SUN_DIR.copy(SUN_LOCAL).applyQuaternion(frameQ);
-  skyRot.value.setFromMatrix4(frameM).transpose();
-  hemi.position.copy(localUp);
-  scene.environmentRotation.setFromQuaternion(frameQ);
-  lightRot.lookAt(new THREE.Vector3(), tmp.copy(SUN_DIR).negate(), localUp);
+export const KEY_DIR = new THREE.Vector3();               // Richtung zum Hauptlicht (Sonne oder Mond), wird im ersten Bild gesetzt
+const localUp = new THREE.Vector3(0, 1, 0), camUp = new THREE.Vector3(), sunT = new THREE.Vector3(), moonT = new THREE.Vector3();
+const envSun = new THREE.Vector3(), envMoon = new THREE.Vector3(), envUp = new THREE.Vector3();
+let envAlt = -1, envTimer = 0, envFirst = true;
+
+/* „Oben“ am Ort des Spielers (für das Füllicht vom Boden) */
+export function setLocalUp(up) { localUp.copy(up).normalize(); hemi.position.copy(localUp); }
+
+function setKeyDir(dir) {
+  if (KEY_DIR.dot(dir) > 0.9999988) return;          // ~0,09°
+  KEY_DIR.copy(dir);
+  lightRot.lookAt(new THREE.Vector3(), tmp.copy(KEY_DIR).negate(), Math.abs(KEY_DIR.dot(localUp)) > 0.999 ? new THREE.Vector3(1, 0, 0) : localUp);
   lightInv.copy(lightRot).invert();
 }
-setLocalUp(localUp);
+
+/* Himmel und Licht für das aktuelle Bild: Tageszeit (Sonne, Mond, Sterne) aus dem Tageszyklus, Kamera in Welt-Koordinaten */
+export function updateSky(day, dt) {
+  const A = ATMO;
+  A.center.set(planetW.x - origin.x, planetW.y - origin.y, planetW.z - origin.z);
+  A.camRel.set(camera.position.x + origin.x - planetW.x, camera.position.y + origin.y - planetW.y, camera.position.z + origin.z - planetW.z);
+  A.sunDir.copy(day.sunDir); A.moonDir.copy(day.moonDir); A.toSky.copy(day.toSky);
+  const u = skyObj.uniforms;
+  u.uMoonR.value = day.moonRadius;
+  day.planets.forEach((p, i) => { u.uPlanetDir.value[i].copy(p.dir); u.uPlanetCol.value[i].set(...p.color).multiplyScalar(p.bright); });
+  // Mondlicht nach Phase (Vollmond hell, Neumond dunkel), deutlich stärker als echt: Nächte sollen spielbar sein
+  const phase = day.moonPhase;
+
+  // Licht am Ort der Kamera
+  const r = A.camRel.length(), alt = r - A.radius;
+  camUp.copy(A.camRel).divideScalar(r);
+  // Die einfache Wolkenschicht sieht man nur von unten: kurz vor ihrer Höhe ausblenden (Wolken mit Volumen in 06b)
+  A.cloud.w = 1 - THREE.MathUtils.smoothstep(alt, A.cloud.x * 0.72, A.cloud.x * 0.97);
+  const muS = camUp.dot(A.sunDir), muM = camUp.dot(A.moonDir);
+  const k = A.radius / r, muH = -Math.sqrt(Math.max(0, 1 - k * k));
+  lightTransmittance(r, muS, sunT); lightTransmittance(r, muM, moonT);
+  A.camDay = dayLight(muS - muH);
+  const dayness = THREE.MathUtils.smoothstep(muS - muH, -0.12, 0.06);
+  // Tagsüber trägt der Mond nichts zum Himmel bei: dann gar nicht rechnen (spart die Hälfte der Streuungs-Rechnung)
+  A.moonE.copy(A.sunE).multiplyScalar(0.014 * phase * phase * (1 - THREE.MathUtils.smoothstep(dayness, 0.5, 0.95))).multiply(tmp.set(0.75, 0.85, 1.0));
+  const night = THREE.MathUtils.smoothstep(-(muS - muH), 0.03, 0.12);   // Sonne sicher unter dem Horizont: Mond übernimmt
+  if (night <= 0) {
+    setKeyDir(A.sunDir);
+    sun.color.copy(SUN_TINT).multiply(tmpC.setRGB(sunT.x, sunT.y, sunT.z));
+    sun.intensity = SUN_LIGHT;
+  } else {
+    setKeyDir(A.moonDir);
+    sun.color.copy(MOON_TINT).multiply(tmpC.setRGB(moonT.x, moonT.y, moonT.z));
+    sun.intensity = 1.05 * phase * night;
+  }
+  hemi.color.copy(HEMI_NIGHT).lerp(HEMI_DAY, dayness);
+  hemi.intensity = 0.2 + 0.38 * dayness;
+  // Belichtung: nachts heller stellen (wie ein Auge, das sich an die Dunkelheit gewöhnt)
+  renderer.toneMappingExposure = THREE.MathUtils.lerp(1.5, 0.33, dayness);
+
+  // Umgebungslicht neu, wenn Sonne/Mond merklich gewandert sind, man weit gereist oder viel gestiegen ist
+  envTimer -= dt;
+  const altBucket = Math.round(Math.log2(Math.max(alt, 50)) * 2);
+  if (envFirst || (envTimer <= 0 && (envSun.dot(A.sunDir) < 0.99985 || envMoon.dot(A.moonDir) < 0.9994 || envUp.dot(camUp) < 0.99999 || altBucket !== envAlt))) {
+    envFirst = false; envTimer = 0.4;
+    envSun.copy(A.sunDir); envMoon.copy(A.moonDir); envUp.copy(camUp); envAlt = altBucket;
+    updateEnvironment();
+  }
+}
+
 export function followCamera(focusLocal) {
   sky.position.copy(camera.position);
   // Einrasten in WELT-Koordinaten: sonst verschiebt jeder Sprung des Ursprungs das Schatten-Raster um einen
@@ -179,10 +200,11 @@ export function followCamera(focusLocal) {
   tmp.applyMatrix4(lightRot);
   tmp.x -= origin.x; tmp.y -= origin.y; tmp.z -= origin.z;
   sun.target.position.copy(tmp);
-  sun.position.copy(tmp).addScaledVector(SUN_DIR, 400);
+  sun.position.copy(tmp).addScaledVector(KEY_DIR, 400);
 }
 
-export function setCloudTime(t) { su.time.value = t; }
+/* Zeit für ziehende Wolken (Sekunden) */
+export function setCloudTime(t) { ATMO.cloud.z = t; }
 
 function resize() {
   const w = innerWidth, h = innerHeight;
@@ -208,16 +230,13 @@ addEventListener('resize', resize);
 setQuality('hoch');
 
 /* Sichtweite an die Flughöhe anpassen (Prompt 05a: vom Orbit bis zum Boden ohne Ladebild).
-   Nah am Boden: Nahebene 0,2 m, Dunst wie gewohnt. Weit oben: Fernebene bis über den Horizont des Planeten,
-   Nahebene etwas weiter weg (genauere Tiefe), Dunst dünner (man schaut durch weniger Luft). */
+   Nah am Boden: Nahebene 0,2 m. Weit oben: Fernebene bis über den Horizont des Planeten, Nahebene etwas weiter weg
+   (genauere Tiefe). Dunst und Weltall-Himmel kommen seit 06a aus der Atmosphäre selbst. */
 let viewKey = '';
 export function setAltitude(alt, horizon) {
   const a = Math.max(0, alt);
   const near = Math.min(3, Math.max(0.2, a * 0.002));
   const far = Math.max(12000, horizon * 1.1 + 15000);
-  scene.fog.density = 0.00022 / (1 + a / 800);
-  const t = Math.min(1, Math.max(0, (a - 15000) / 85000));     // ab 15 km dunkler, ab 100 km Weltall
-  spaceMix.value = t * t * (3 - 2 * t);
   const key = near.toPrecision(2) + '/' + far.toPrecision(2);
   if (key === viewKey) return;
   viewKey = key;

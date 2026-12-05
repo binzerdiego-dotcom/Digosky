@@ -51,6 +51,7 @@ export const ACTIONS = [
   { id: 'debug', label: 'Leistungsanzeige', group: 'Allgemein', states: ANY, keys: ['F3'], pad: null, whilePaused: true },
   { id: 'teleport', label: 'Test: 10 km springen (mit F3)', group: 'Allgemein', states: PLAY, keys: ['F4'], pad: null },
   { id: 'orbit', label: 'Test: in den Orbit (mit F3, im Schiff)', group: 'Allgemein', states: SHIP, keys: ['F6'], pad: null },
+  { id: 'timeskip', label: 'Test: Uhrzeit +1 Stunde (mit F3)', group: 'Allgemein', states: PLAY, keys: ['F7'], pad: null },
 ];
 const byId = new Map(ACTIONS.map((a) => [a.id, a]));
 const DEFAULTS = new Map(ACTIONS.map((a) => [a.id, { keys: [...a.keys], pad: a.pad }]));
@@ -63,7 +64,7 @@ export const device = { last: 'kb', style: 'xbox' };       // zuletzt benutztes 
 const DEAD = 0.18;
 
 const typing = (e) => /INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '');
-const NO_DEFAULT = new Set(['Space', 'Tab', 'F3', 'F4', 'F6', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+const NO_DEFAULT = new Set(['Space', 'Tab', 'F3', 'F4', 'F6', 'F7', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
 export function initInput(cv) {
   canvas = cv;
