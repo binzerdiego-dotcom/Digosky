@@ -76,7 +76,7 @@ export function createShape(seed, radius) {
     // Hügel, Täler und Bergrücken der Gegend (wie bisher im Startgebiet)
     const big = fbm(nz, x / 1800, y / 1800, z / 1800, 4) * 60;
     const hills = fbm(nz, x / 360 + 11.3, y / 360, z / 360 - 4.1, 5) * 18;
-    const rr = 1 - Math.abs(fbm(nz3, x / 2600, y / 2600, z / 2600, 4));
+    const rv0 = fbm(nz3, x / 2600, y / 2600, z / 2600, 4), rr = 1 - Math.sqrt(rv0 * rv0 + 0.0016);   // runde Bergrücken
     const ridge = rr * rr * rr * 220 * sstep(0.1, 0.45, nz3.n3(x / 6000 + 3, y / 6000, z / 6000));
     const fine = detail ? fbm(nz2, x / 30, y / 30, z / 30, 3) * 0.9 : 0;
     const valley = Math.abs(fbm(nz2, x / 900, y / 900, z / 900, 3));
@@ -89,7 +89,9 @@ export function createShape(seed, radius) {
       let s = 0, a = 1, f = 1 / 42000, w = 1, norm = 0;
       const oct = detail ? 8 : 6;
       for (let o = 0; o < oct; o++) {
-        let n = 1 - Math.abs(nzM.n3(x * f + o * 7.1, y * f - o * 3.3, z * f));
+        // weicher Betrag (sqrt(n² + k)) statt |n|: runde Grate statt messerscharfer Kanten
+        const nv = nzM.n3(x * f + o * 7.1, y * f - o * 3.3, z * f);
+        let n = 1.05 - Math.sqrt(nv * nv + 0.0025);
         n *= n * w; w = Math.min(1, n * 1.7);
         s += n * a; norm += a; a *= 0.5; f *= 2.03;
       }
@@ -101,7 +103,7 @@ export function createShape(seed, radius) {
     if (pm > 0.001) {
       h += pm * 650;
       const st = 140, k = h / st, fl = Math.floor(k);
-      h += ((fl + sstep(0.42, 0.58, k - fl)) * st - h) * pm * 0.85;
+      h += ((fl + sstep(0.28, 0.72, k - fl)) * st - h) * pm * 0.7;     // Stufen mit gerundeter Kante und Hang statt Wand
     }
 
     // Flüsse: schmale Täler entlang der Null-Linien eines Rauschens; in der Ebene bis unter den Meeresspiegel (Wasser)
@@ -149,7 +151,8 @@ export function createShape(seed, radius) {
     const sand = (1 - sstep(2, 7 + wd * 0.02, h + nH * 2.5)) * (1 - sstep(0.12, 0.3, slope));
     grass *= 1 - sand; dirt *= 1 - sand; rock *= 1 - sand;
     // Schnee über der Schneegrenze (an steilen Wänden bleibt Fels), Meereis an den Polen
-    let snow = sstep(sl - 160, sl + 160 + wd, h + nH * 140) * (1 - sstep(0.5, 0.78, slope));
+    // Ab etwa 40° Neigung hält sich kaum noch Schnee – dort zeigen sich die Felswände (mit etwas Rauschen, damit die Kante nicht glatt verläuft)
+    let snow = sstep(sl - 160, sl + 160 + wd, h + nH * 140) * (1 - sstep(0.2, 0.36, slope + nH * 0.05));
     if (h < 0) snow = Math.max(snow, ice(dx, dy, dz));
     const k = 1 - snow;
     out[0] = grass * k; out[1] = dirt * k; out[2] = rock * k; out[3] = sand * k; out[4] = snow;

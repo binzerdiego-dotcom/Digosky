@@ -92,7 +92,7 @@ export function updateEnvironment() {
   const old = envRT;
   envRT = pmrem.fromScene(s, 0, 0.1, 2000);
   scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.6;
+  scene.environmentIntensity = 0.4;      // nicht zu stark: sonst bleicht das blaue Himmelslicht warme Farben (Sand, Fels) zu Grau aus
   old?.dispose();
   sk.geometry.dispose(); sk.material.dispose();
 }

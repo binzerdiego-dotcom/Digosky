@@ -92,7 +92,23 @@ function groundMaterial() {
         // Sand und Schnee: Farbe aus der Erd- bzw. Fels-Textur abgeleitet (Helligkeit), damit sie nicht flach wirken
         float lD = dot(cD, vec3(0.333)) / max(dot(avgOf(tDirt), vec3(0.333)), 1e-3);
         float lR = dot(cR, vec3(0.333)) / max(dot(avgOf(tRock), vec3(0.333)), 1e-3);
-        vec3 cSand = vec3(0.5, 0.41, 0.28) * (0.75 + 0.25 * lD);
+        // Sand eher dunkel und satt: helle Farben bleicht die Tonwert-Abbildung (ACES) in der Sonne zu Grau aus
+        vec3 cSand = vec3(0.46, 0.34, 0.19) * (0.8 + 0.2 * lD);
+        // Felswände: grosse Flecken und waagrechte Gesteinsschichten, damit sie auch von weitem nicht grau und flach wirken.
+        // Schichtabstand 35 m teilt 1050 m (Periode der Textur-Koordinaten) → kein Sprung beim Verschieben des Ursprungs.
+        // Die Schichten blenden in der Ferne aus (sonst feine Streifen / Moiré).
+        if (TW.z > 0.03 || (wSnow > 0.02 && wSnow < 0.98)) {
+          float macro = dot(tri(tRock, vTP, pw, 70.0).rgb, vec3(0.333)) / max(dot(avgOf(tRock), vec3(0.333)), 1e-3);
+          float sFade = 1.0 - smoothstep(600.0, 2200.0, length(vViewPosition));
+          float strata = sin(dot(vTP, normalize(vUp)) * 6.2832 / 35.0 + macro * 4.0) * sFade;
+          cR *= (0.72 + 0.32 * macro) * (0.9 + 0.12 * strata) * vec3(1.04, 1.0, 0.94);
+          // Schneerand: nicht weich verlaufend, sondern in Flecken, die den Felsen folgen (bricht auch die Dreiecksform auf)
+          if (wSnow > 0.02 && wSnow < 0.98) {
+            float ws = smoothstep(0.2, 0.8, wSnow + (macro - 1.0) * 0.9 + (lR - 1.0) * 0.35 * fd);
+            float k = (1.0 - ws) / max(1.0 - wSnow, 1e-3);
+            TW *= k; wSand *= k; wSnow = ws;
+          }
+        }
         vec3 cSnow = vec3(0.84, 0.87, 0.92) * (0.9 + 0.1 * lR);
         diffuseColor.rgb *= cG * TW.x + cD * TW.y + cR * TW.z + cSand * wSand + cSnow * wSnow;
         // Wasser (Meer, Flüsse in der Ebene): flach und glatt, Farbe nach Tiefe (Küste türkis, Tiefsee dunkelblau)
