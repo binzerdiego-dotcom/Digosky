@@ -20,7 +20,8 @@ Sprache des Spiels, der Code-Kommentare und der Commits ist **Deutsch**.
   - `js/models/` – fertige Modelle aus dem Baukasten (Schiff, Aussenposten); Formen in `js/render/shapes.js`, Materialien in `js/render/materials.js`, Regeln in `docs/STIL.md`
   - `js/player/` – Figur zu Fuss, Schiff
   - `js/ui/` – Menüs und HUD (HTML/CSS, Stil in `css/style.css`, Regeln in `docs/STIL.md` Abschnitt 9); Unterfenster über `screens.js`, Gamepad-Bedienung über `padnav.js`
-  - geplant: `js/npc/`, `js/net/`, `js/audio/` (erst anlegen, wenn sie gebraucht werden)
+  - `js/audio/` – Klänge, im Browser erzeugt (WebAudio, keine Dateien)
+  - geplant: `js/npc/`, `js/net/` (erst anlegen, wenn sie gebraucht werden)
 - **Regeln für neuen Code:** lesbar schreiben (sprechende Namen, normale Zeilenlängen, Kommentare auf Deutsch), jede Datei hat oben einen kurzen Kommentar, wozu sie da ist. Systeme reden über den Ereignis-Bus oder klare Exporte miteinander, nicht über globale Variablen.
 - **Zufall:** Alles, was zur Welt gehört, kommt aus dem Seed der Welt (`rng.js`, `noise.js`). Kein `Math.random()` für Welt-Inhalte.
 - **Grosse Welt:** Welt-Positionen sind normale JS-Zahlen (64 Bit). Gezeichnet wird relativ zum Floating Origin (`origin.js`): ruhende Objekte mit `anchor()`, bewegte jedes Bild mit `toLocal()`. Nie Welt-Koordinaten direkt in `mesh.position` schreiben. Geglättete Kamera-Werte als Abstand zum Ziel speichern, nicht als lokale Position.
@@ -57,6 +58,6 @@ Wenn Diego im Gespräch eine Regel, Vorliebe oder Arbeitsweise nennt, die erkenn
 ## Testen
 
 - **Nur über einen lokalen Server** (ES-Module laufen nicht per Doppelklick): `python tools/devserver.py` und http://localhost:8347/ öffnen. Der Server schaltet den Browser-Cache ab, damit geänderte Module sofort geladen werden. In Claude Code: Vorschau „digosky“ aus `.claude/launch.json`.
-- Mit **F3** blendet das Spiel die Leistungs- und Testanzeige ein (FPS, Zeichenaufrufe, Dreiecke, Kacheln, Welt-Position, Ursprung). Mit offener F3-Anzeige springt **F4** im Spiel 10 km weiter (Test für grosse Entfernungen), **F6** setzt das Schiff in den Orbit und **F7** stellt die Uhr eine Stunde vor (Test für Tag und Nacht).
+- Mit **F3** blendet das Spiel die Leistungs- und Testanzeige ein (FPS, Zeichenaufrufe, Dreiecke, Kacheln, Welt-Position, Ursprung). Mit offener F3-Anzeige springt **F4** im Spiel 10 km weiter (Test für grosse Entfernungen), **F6** setzt das Schiff in den Orbit, **F7** stellt die Uhr eine Stunde vor (Test für Tag und Nacht) und **F8** schaltet das Wetter durch (Test für Wolken, Regen, Gewitter usw.).
 - Auf flüssige Bildraten achten (Detailstufen, Instanzen statt Einzel-Meshes, Culling, keine unnötigen PointLights).
 - Nach Änderungen die Browser-Konsole auf Fehler prüfen.

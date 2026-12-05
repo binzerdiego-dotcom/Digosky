@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { bus } from '../core/bus.js';
 import { origin } from '../core/origin.js';
 import { ATMO, createSky, lightTransmittance, dayLight } from './atmosphere.js';
+import { createClouds } from './clouds.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -32,6 +33,10 @@ const skyObj = createSky();
 export const sky = skyObj.mesh;
 scene.add(sky);
 scene.fog = new THREE.FogExp2(0xffffff, 0);
+const clouds = createClouds(scene);
+/* Blitz (Gewitter): kurzes, helles Füllicht über allem, 0..1 (setzt js/world/weather.js) */
+let flash = 0;
+export function setFlash(v) { flash = v; ATMO.cloudW.w = v * 2.2; }
 
 /* Hauptlicht: tagsüber die Sonne, nachts der Mond (gleiche Lampe, damit es nur eine Schattenkarte gibt) */
 /* Stärke passt zur Sonne im Atmosphären-Shader: Boden und Luft sind gleich hell beleuchtet (sonst wirkt das Land aus dem All
@@ -58,7 +63,7 @@ function updateEnvironment() {
   const old = envRT;
   envRT = pmrem.fromScene(envScene, 0, 0.1, 2000);
   scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.75;     // nicht zu stark: sonst bleicht das blaue Himmelslicht warme Farben (Sand, Fels) zu Grau aus
+  // Stärke setzt updateSky (0,75 bei klarem Himmel: sonst bleicht das blaue Himmelslicht warme Farben zu Grau aus)
   old?.dispose();
 }
 
@@ -75,10 +80,10 @@ export function setRings(inner, outer, opacity = 0.8) { ATMO.ring.set(inner, out
 
 /* ---------- Qualitätsstufen ---------- */
 export const QUALITY = {
-  niedrig: { label: 'Niedrig', pr: 1, shadow: 1024, shadowArea: 70, post: false, ao: false, grass: 0.35, terrainK: 1.6, terrainLevels: 14, terrainTiles: 150 },
-  mittel: { label: 'Mittel', pr: 1, shadow: 2048, shadowArea: 90, post: false, ao: false, grass: 0.6, terrainK: 1.8, terrainLevels: 15, terrainTiles: 200 },
-  hoch: { label: 'Hoch', pr: 1, shadow: 2048, shadowArea: 110, post: false, ao: false, grass: 0.85, terrainK: 2.0, terrainLevels: 16, terrainTiles: 260 },
-  ultra: { label: 'Ultra', pr: 2, shadow: 4096, shadowArea: 130, post: true, ao: true, grass: 1, terrainK: 2.4, terrainLevels: 16, terrainTiles: 380 },
+  niedrig: { clouds: 0.25, label: 'Niedrig', pr: 1, shadow: 1024, shadowArea: 70, post: false, ao: false, grass: 0.35, terrainK: 1.6, terrainLevels: 14, terrainTiles: 150 },
+  mittel: { clouds: 0.33, label: 'Mittel', pr: 1, shadow: 2048, shadowArea: 90, post: false, ao: false, grass: 0.6, terrainK: 1.8, terrainLevels: 15, terrainTiles: 200 },
+  hoch: { clouds: 0.42, label: 'Hoch', pr: 1, shadow: 2048, shadowArea: 110, post: false, ao: false, grass: 0.85, terrainK: 2.0, terrainLevels: 16, terrainTiles: 260 },
+  ultra: { clouds: 0.5, label: 'Ultra', pr: 2, shadow: 4096, shadowArea: 130, post: true, ao: true, grass: 1, terrainK: 2.4, terrainLevels: 16, terrainTiles: 380 },
 };
 export const QUALITY_ORDER = ['niedrig', 'mittel', 'hoch', 'ultra'];
 export let quality = QUALITY.hoch;
@@ -115,6 +120,7 @@ export function setQuality(name) {
   if (!QUALITY[name]) name = 'hoch';
   quality = QUALITY[name]; qualityName = name;
   renderer.setPixelRatio(Math.min(devicePixelRatio, quality.pr));
+  clouds.setScale(quality.clouds);
   sun.shadow.mapSize.set(quality.shadow, quality.shadow);
   sun.shadow.map?.dispose(); sun.shadow.map = null;
   const c = sun.shadow.camera, a = quality.shadowArea;
@@ -156,8 +162,7 @@ export function updateSky(day, dt) {
   // Licht am Ort der Kamera
   const r = A.camRel.length(), alt = r - A.radius;
   camUp.copy(A.camRel).divideScalar(r);
-  // Die einfache Wolkenschicht sieht man nur von unten: kurz vor ihrer Höhe ausblenden (Wolken mit Volumen in 06b)
-  A.cloud.w = 1 - THREE.MathUtils.smoothstep(alt, A.cloud.x * 0.72, A.cloud.x * 0.97);
+  clouds.update(camera.position, alt);
   const muS = camUp.dot(A.sunDir), muM = camUp.dot(A.moonDir);
   const k = A.radius / r, muH = -Math.sqrt(Math.max(0, 1 - k * k));
   lightTransmittance(r, muS, sunT); lightTransmittance(r, muM, moonT);
@@ -175,10 +180,15 @@ export function updateSky(day, dt) {
     sun.color.copy(MOON_TINT).multiply(tmpC.setRGB(moonT.x, moonT.y, moonT.z));
     sun.intensity = 1.05 * phase * night;
   }
+  A.keyDir.copy(KEY_DIR);
+  // Bei dichten, dunklen Wolken weniger Himmelslicht; Blitze hellen kurz alles auf
+  const overcast = THREE.MathUtils.smoothstep(A.cloudP.z, 0.6, 1.0) * (1 - THREE.MathUtils.smoothstep(alt, A.cloudP.x, A.cloudP.y));
+  const gloom = 1 - 0.3 * overcast - 0.35 * A.cloudP.w;
   hemi.color.copy(HEMI_NIGHT).lerp(HEMI_DAY, dayness);
-  hemi.intensity = 0.2 + 0.38 * dayness;
-  // Belichtung: nachts heller stellen (wie ein Auge, das sich an die Dunkelheit gewöhnt)
-  renderer.toneMappingExposure = THREE.MathUtils.lerp(1.5, 0.33, dayness);
+  hemi.intensity = (0.2 + 0.38 * dayness) * gloom + flash * 2.5;
+  scene.environmentIntensity = 0.75 * gloom;
+  // Belichtung: nachts heller stellen (wie ein Auge, das sich an die Dunkelheit gewöhnt), unter dunklen Wolken etwas
+  renderer.toneMappingExposure = THREE.MathUtils.lerp(1.5, 0.33, dayness) * (1 + 0.35 * overcast + 0.25 * A.cloudP.w);
 
   // Umgebungslicht neu, wenn Sonne/Mond merklich gewandert sind, man weit gereist oder viel gestiegen ist
   envTimer -= dt;
@@ -203,8 +213,6 @@ export function followCamera(focusLocal) {
   sun.position.copy(tmp).addScaledVector(KEY_DIR, 400);
 }
 
-/* Zeit für ziehende Wolken (Sekunden) */
-export function setCloudTime(t) { ATMO.cloud.z = t; }
 
 function resize() {
   const w = innerWidth, h = innerHeight;
@@ -245,5 +253,6 @@ export function setAltitude(alt, horizon) {
 }
 
 export function render() {
+  clouds.render(renderer, camera);
   if (composer) composer.render(); else renderer.render(scene, camera);
 }

@@ -8,7 +8,7 @@
    „Oben“ ist überall die Richtung von der Planetenmitte weg (upAt). Abfragen für Physik und Pflanzen gehen
    über Richtungen (groundDir, heightDir, slopeDir, weightsDir); heightAt(x, z) gilt nur rund um den
    Startpunkt, wo „oben“ +Y ist (Aussenposten, Hauptmenü).
-   Über dem Meer zeigt die Kachel die Wasseroberfläche (Höhe 0); man läuft vorerst darauf (Wasser in 06b).
+   Über dem Meer zeigt die Kachel die Wasseroberfläche (Höhe 0) mit Wellen und Schaum (06b); zu Fuss schwimmt man darin.
    Alles kommt aus dem Seed der Welt (js/world/planetshape.js). */
 import * as THREE from 'three';
 import { anchor, release, origin } from '../core/origin.js';
@@ -28,6 +28,18 @@ let groundTex = null;
 const texOrigin = { value: new THREE.Vector3() };
 const planetCenter = { value: new THREE.Vector3() };     // Planetenmitte in Zeichen-Koordinaten
 const TEX_PERIOD = 1050;
+/* Wasser und Wetter (06b): Zeit für die Wellen, Wellenhöhe, Farbe flach/tief, Nässe des Bodens bei Regen */
+export const waterU = {
+  uWaterTime: { value: 0 }, uWaves: { value: 1 },
+  uWaterShallow: { value: new THREE.Color(0.045, 0.2, 0.22) }, uWaterDeep: { value: new THREE.Color(0.01, 0.045, 0.1) },
+  uWet: { value: 0 },
+};
+/* Wasserfarbe des Planeten (Farbe aus dem Steckbrief, z. B. '#2a7fb0'); flach heller und grünlicher, tief dunkel */
+export function setWaterColor(hex) {
+  const c = new THREE.Color(hex || '#2f86a8');
+  waterU.uWaterShallow.value.copy(c).multiplyScalar(0.42).add(new THREE.Color(0.0, 0.05, 0.035));
+  waterU.uWaterDeep.value.copy(c).multiplyScalar(0.1);
+}
 function groundMaterial() {
   groundTex ??= makeGroundTextures();
   const T = groundTex;
@@ -36,7 +48,7 @@ function groundMaterial() {
     Object.assign(sh.uniforms, {
       tGrass: { value: T.grass.map }, tDirt: { value: T.dirt.map }, tRock: { value: T.rock.map },
       nGrass: { value: T.grass.normal }, nDirt: { value: T.dirt.normal }, nRock: { value: T.rock.normal },
-      uTexOrigin: texOrigin, uCenter: planetCenter,
+      uTexOrigin: texOrigin, uCenter: planetCenter, ...waterU,
     });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
@@ -55,8 +67,25 @@ function groundMaterial() {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D tGrass, tDirt, tRock, nGrass, nDirt, nRock;
+        uniform float uWaterTime, uWaves, uWet; uniform vec3 uWaterShallow, uWaterDeep;
         varying vec3 vW; varying vec4 vW2; varying vec3 vTP; varying vec3 vTN; varying vec3 vUp;
-        vec3 TW; vec3 detN; float wSand; float wSnow; float wWater;
+        vec3 TW; vec3 detN; float wSand; float wSnow; float wWater; vec3 waterN; float foam; vec2 wDet;
+        // Wellen: Summe gerichteter Wellen (Tiefwasser: Geschwindigkeit nach Wellenlänge). Die Wellenzahlen sind
+        // ganze Vielfache von 2π/1050 m → nahtlos, wenn der Ursprung springt. Liefert die Steigung (dh/dx, dh/dy).
+        const vec2 WK[9] = vec2[9](vec2(37.0, 21.0), vec2(-29.0, 44.0), vec2(61.0, -18.0), vec2(-83.0, -57.0), vec2(120.0, 95.0),
+          vec2(-171.0, 140.0), vec2(260.0, -205.0), vec2(-380.0, -330.0), vec2(520.0, 410.0));
+        vec2 waveSlope(vec2 p, float dist) {
+          vec2 g = vec2(0.0);
+          for (int i = 0; i < 9; i++) {
+            vec2 k = WK[i] * (6.2831853 / 1050.0);
+            float kl = length(k);
+            float fade = 1.0 - smoothstep(12.0, 60.0, dist * kl * 0.25);     // kurze Wellen in der Ferne weglassen (Flimmern)
+            float amp = 0.055 / kl * fade;                                  // Steilheit je Welle
+            float ph = dot(k, p) - sqrt(9.81 * kl) * uWaterTime + float(i) * 1.7;
+            g += k * (amp * cos(ph));
+          }
+          return g * uWaves;
+        }
         // zwei Massstäbe mischen, damit man keine Wiederholung sieht
         vec4 two(sampler2D t, vec2 p, float s) { return mix(texture2D(t, p / s), texture2D(t, mat2(0.8, -0.6, 0.6, 0.8) * p / (s * 5.0)), 0.38); }
         // Projektion auf die drei Achsen-Ebenen; Ebenen ohne Gewicht werden gar nicht abgetastet
@@ -111,17 +140,47 @@ function groundMaterial() {
         }
         vec3 cSnow = vec3(0.84, 0.87, 0.92) * (0.9 + 0.1 * lR);
         diffuseColor.rgb *= cG * TW.x + cD * TW.y + cR * TW.z + cSand * wSand + cSnow * wSnow;
-        // Wasser (Meer, Flüsse in der Ebene): flach und glatt, Farbe nach Tiefe (Küste türkis, Tiefsee dunkelblau)
+        // Nasser Boden bei Regen: dunkler und glänzender (Fels und Erde mehr als Gras)
+        diffuseColor.rgb *= 1.0 - uWet * (0.18 + 0.2 * (TW.y + TW.z + wSand));
+        // Wasser (Meer, Flüsse in der Ebene): Farbe nach Tiefe (Küste hell, Tiefsee dunkel), Wellen, Schaum an der Küste
+        waterN = normalize(vUp); foam = 0.0; wDet = vec2(0.0);
         if (wWater > 0.0) {
-          vec3 wc = mix(vec3(0.045, 0.2, 0.22), vec3(0.01, 0.045, 0.1), smoothstep(0.0, 0.45, vW2.w));
+          float depth = vW2.w * 600.0;
+          vec3 wc = mix(uWaterShallow, uWaterDeep, smoothstep(0.0, 0.45, vW2.w));
+          float dist = length(vViewPosition);
+          // Steigung der Wellen auf den drei Achsen-Ebenen, gewichtet wie die Boden-Texturen, als Welt-Vektor
+          vec3 sl = vec3(0.0);
+          if (pw.y > 0.002) { vec2 g = waveSlope(vTP.xz, dist); sl += vec3(g.x, 0.0, g.y) * pw.y; }
+          if (pw.x > 0.002) { vec2 g = waveSlope(vTP.zy, dist); sl += vec3(0.0, g.y, g.x) * pw.x; }
+          if (pw.z > 0.002) { vec2 g = waveSlope(vTP.xy, dist); sl += vec3(g.x, g.y, 0.0) * pw.z; }
+          vec3 up = normalize(vUp);
+          sl -= up * dot(sl, up);
+          waterN = normalize(up - sl);
+          // Feine Kräuselung aus zwei gegeneinander ziehenden Rausch-Texturen (bricht das regelmässige Wellenmuster auf)
+          if (dist < 900.0) {
+            vec3 o1 = vec3(uWaterTime * 0.35, 0.0, uWaterTime * 0.22), o2 = vec3(-uWaterTime * 0.27, uWaterTime * 0.1, uWaterTime * 0.31);
+            wDet = ((tri(nDirt, vTP + o1, pw, 6.0).xy + tri(nDirt, vTP * 0.7 + o2, pw, 9.0).xy) - 1.0) * (1.0 - smoothstep(250.0, 900.0, dist)) * uWaves;
+          }
+          // Schaum: Brandung in Streifen, die zum Ufer laufen, aufgerissen von Rauschen; direkt an der Küstenlinie dichter
+          if (depth < 3.0 && dist < 2500.0) {
+            float brk = dot(tri(tDirt, vTP, pw, 9.0).rgb, vec3(0.333)) / max(dot(avgOf(tDirt), vec3(0.333)), 1e-3);
+            float shore = 1.0 - smoothstep(0.0, 2.5, depth);
+            float band = sin(depth * 3.0 - uWaterTime * 1.2 + brk * 3.0) * 0.5 + 0.5;
+            foam = shore * smoothstep(0.78, 1.0, band + (brk - 1.0) * 0.8);
+            foam = max(foam, (1.0 - smoothstep(0.05, 0.45, depth)) * smoothstep(0.75, 1.15, brk + 0.2));
+            foam *= 1.0 - smoothstep(1200.0, 2500.0, dist);
+          }
+          wc = mix(wc, vec3(0.72, 0.75, 0.74), foam * 0.8);
           diffuseColor.rgb = mix(diffuseColor.rgb, wc, wWater);
           detN *= 1.0 - wWater;
         }`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness * (0.98 * TW.x + 0.93 * TW.y + 0.78 * TW.z + 0.97 * wSand + 0.6 * wSnow), 0.06, wWater);')
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(roughness * (0.98 * TW.x + 0.93 * TW.y + 0.78 * TW.z + 0.97 * wSand + 0.6 * wSnow) * (1.0 - uWet * 0.45),
+          mix(0.05 + 0.05 * smoothstep(400.0, 4000.0, length(vViewPosition)), 0.7, foam), wWater);`)
       .replace('#include <normal_fragment_maps>', `
         { vec3 n0 = normalize(vTN); vec3 ta = normalize(vec3(pw.y + pw.z, 0.0, pw.x));
           vec3 t0 = normalize(ta - n0 * dot(n0, ta)); vec3 b0 = cross(t0, n0);
           vec3 nw = normalize(n0 + (t0 * detN.x - b0 * detN.y) * 0.9);
+          nw = normalize(mix(nw, waterN + (t0 * wDet.x - b0 * wDet.y) * 0.22, wWater));
           normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz); }`);
   };
   return mat;
@@ -173,6 +232,12 @@ export function createTerrain(scene, seed) {
   const heightDir = (dx, dy, dz) => shape.height(dx, dy, dz);          // echte Höhe (unter 0 = Meeresboden)
   const groundDir = (dx, dy, dz) => shape.ground(dx, dy, dz);          // begehbarer Boden (Wasser = 0)
   /* Höhe der Füsse über dem Boden (m) */
+  /* Wassertiefe unter einem Punkt (m), 0 = kein Wasser (Land oder Eis) */
+  function waterDepth(p) {
+    dirOf(p, d);
+    const h = shape.height(d[0], d[1], d[2]);
+    return h < 0 && shape.water(d[0], d[1], d[2], h) > 0.5 ? -h : 0;
+  }
   function altitude(p) { const l = dirOf(p, d); return l - R - shape.ground(d[0], d[1], d[2]); }
   /* Punkt auf dem Boden in Richtung (dx, dy, dz), optional angehoben; schreibt Welt-Koordinaten in out */
   function surfacePoint(dx, dy, dz, out = {}, lift = 0) {
@@ -383,7 +448,7 @@ export function createTerrain(scene, seed) {
 
   return {
     seed, radius: R, heightAt, update, prime, clear, shape,
-    dirOf, upAt, heightDir, groundDir, altitude, surfacePoint, slopeDir, weightsDir,
+    dirOf, upAt, heightDir, groundDir, altitude, waterDepth, surfacePoint, slopeDir, weightsDir,
     chunkCount: () => shown.length, tileTris: () => tris, tileTotal: () => tiles,
     workerInfo: () => { let pend = 0, nodes = 0, maxL = 0; const walk = (n) => { nodes++; if (n.pending) pend++; if (n.mesh && n.mesh.visible) maxL = Math.max(maxL, n.level); n.children?.forEach(walk); }; roots.forEach(walk); return { busy: workers.map((w) => w.busy), open: jobs.size, pend, nodes, maxL, lastWant, cam: [...cam] }; },
     nz: shape.nz, nz2: shape.nz2, nz3: shape.nz3,

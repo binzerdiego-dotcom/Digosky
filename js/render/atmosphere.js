@@ -1,8 +1,8 @@
 /* Atmosphäre (Prompt 06a): Lichtstreuung in der Lufthülle des Planeten, gleiche Rechnung vom Boden bis ins All.
    - Himmel: Kugel um die Kamera, der Shader verfolgt für jedes Pixel den Blickstrahl durch die Luft
      (Rayleigh-Streuung = blauer Himmel und rote Abende, Mie-Streuung = heller Dunst um die Sonne).
-     Darüber Sonne, Mond mit Phasen, Sterne, Milchstrasse, Nachbarplaneten, eine einfache Wolkenschicht
-     (richtige Wolken in 06b) und auf Wunsch Planetenringe.
+     Darüber Sonne, Mond mit Phasen, Sterne, Milchstrasse, Nachbarplaneten und auf Wunsch Planetenringe.
+     Die Wolken zeichnet js/render/clouds.js (06b), mit derselben Dichte-Rechnung wie die Wolkenschatten hier.
    - Luftperspektive: Für alle Materialien ersetzt dieser Baustein den Nebel von three.js. Jede Ecke rechnet
      Streulicht und Durchlässigkeit auf dem Weg zur Kamera – ferne Berge werden blau, Abends orange,
      und aus dem All leuchtet der Rand des Planeten.
@@ -10,6 +10,7 @@
    Alle Längen in Metern. Die Planetenmitte steht in Zeichen-Koordinaten (Floating Origin), die Kamera wird
    aus 64-Bit-Zahlen relativ zur Mitte übergeben (camRel), damit es auch am Boden genau bleibt. */
 import * as THREE from 'three';
+import { makeNoise3D } from './textures.js';
 
 /* Werte der Atmosphäre, gemeinsam für alle Shader. Ein normales Objekt (kein THREE-Typ): three.js kopiert es beim
    Übersetzen der Shader nicht, sondern übernimmt den Verweis – Änderungen gelten sofort überall. */
@@ -32,8 +33,19 @@ export const ATMO = {
   moonPhase: 1,
   ring: new THREE.Vector4(0, 0, 0, 0), // innen, aussen (m), Deckkraft, an/aus
   axis: new THREE.Vector3(0, 1, 0),    // Planetenachse (Ringebene)
-  cloud: new THREE.Vector4(3600, 0.45, 0, 1),   // Höhe über dem Meer, Bedeckung, Zeit, Sichtbarkeit
+  // Wolken (06b): Unter- und Oberkante über dem Meer (m), Bedeckung 0..1, Dunkelheit (Gewitter) 0..1
+  cloudP: new THREE.Vector4(2600, 5000, 0.45, 0),
+  cloudW: new THREE.Vector4(0, 0, 0, 0),     // Verschiebung durch den Wind (Rauschen-Einheiten), Blitz-Helligkeit
+  keyDir: new THREE.Vector3(0, 1, 0),        // Richtung zum Hauptlicht (für Wolkenschatten)
+  // Bodennebel / Sandsturm (06b): Dichte (1/m), Skalenhöhe (m), Bezugshöhe über dem Meer (m), –
+  fog: new THREE.Vector4(0, 200, 0, 0),
+  fogCol: new THREE.Vector3(1, 1, 1),        // Farbe des Nebels (Rückstrahlung je Farbe)
 };
+
+/* 3D-Rauschen für Wolken: eine Textur für alle Shader. clone() gibt dieselbe Textur zurück, weil three.js
+   Uniforms der eingebauten Materialien kopiert (sonst läge die Textur einmal je Material im Speicher). */
+export const NOISE3 = makeNoise3D(9137);
+NOISE3.clone = function () { return this; };
 
 /* Gemeinsamer GLSL-Teil: Daten der Atmosphäre und die Streuungs-Rechnung */
 const COMMON = /* glsl */`
@@ -41,8 +53,55 @@ struct AtmoP {
   vec3 center; vec3 camRel; float radius; float top;
   vec3 betaR; float betaM; float hR; float hM; float mieG;
   vec3 sunDir; vec3 sunE; vec3 moonDir; vec3 moonE; vec3 night; float camDay;
+  vec4 cloudP; vec4 cloudW; vec3 keyDir; vec4 fog; vec3 fogCol;
 };
 uniform AtmoP uAtmo;
+uniform highp sampler3D uNoise3;
+
+// 3D-Rauschen aus der Textur: 16 Gitterzellen je Wiederholung, Mittel 0,5, Streuung 0,15
+float apNoise(vec3 p) { return textureLod(uNoise3, p * 0.0625, 0.0).r; }
+
+// Bedeckung je Gegend: Grundwert des Wetters, dazu grosse Flecken (Wetterfronten, Lücken)
+float apCover(vec3 p) {
+  float c = uAtmo.cloudP.z;
+  float reg = apNoise(p * (1.0 / 60000.0) + vec3(3.7, 1.1, 8.3)) * 0.6 + apNoise(p * (1.0 / 21000.0) + vec3(9.1, 4.4, 2.2)) * 0.4;
+  return clamp(c + (reg - 0.5) * 4.0 * sqrt(c * (1.0 - c)), 0.0, 1.0);
+}
+
+// Wolkendichte am Punkt p (relativ zur Planetenmitte), 0 = klare Luft. oct = Feinheit (in der Ferne weniger Oktaven).
+// Das Rauschen wird auf seine Streuung bezogen: so bleibt die Bedeckung gleich, egal wie viele Oktaven gerechnet werden.
+// Aus grosser Ferne (All): Wolkenfelder und Wirbel aus grossen Rauschen, ohne die kleinen Formen
+float apCloudFar(vec3 p, float h) {
+  float n = apNoise(p * (1.0 / 150000.0) + vec3(2.1, 5.3, 0.7)) * 0.5 + apNoise(p * (1.0 / 55000.0) + vec3(3.7, 1.1, 8.3)) * 0.3
+    + apNoise(p * (1.0 / 24000.0) + vec3(6.2, 2.9, 4.4)) * 0.2;
+  float cf = uAtmo.cloudP.z + (n - 0.5) * 2.4;
+  return (smoothstep(0.42, 0.78, cf) * 1.3 + smoothstep(0.3, 0.5, cf) * 0.08) * smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.5, 1.0, h));
+}
+
+// cov: Bedeckung am Ort (apCover), kann für einen ganzen Strahl einmal gerechnet werden
+// far: 0 = nah (einzelne Wolken), 1 = aus grosser Ferne (nur noch Wolkenfelder, sonst flimmern die kleinen Formen)
+float apCloudC(vec3 p, float oct, float cov, float far) {
+  float h = (length(p) - uAtmo.radius - uAtmo.cloudP.x) / (uAtmo.cloudP.y - uAtmo.cloudP.x);
+  if (h <= 0.0 || h >= 1.0 || cov < 0.01) return 0.0;
+  if (far > 0.999) return apCloudFar(p, h);
+  vec3 q = p * (1.0 / 4200.0) + uAtmo.cloudW.xyz;
+  float n = 0.0, s = 0.0, v = 0.0, a = 1.0;
+  for (int i = 0; i < 5; i++) {
+    float w = clamp(oct - float(i), 0.0, 1.0);
+    if (w <= 0.0) break;
+    n += a * w * apNoise(q); s += a * w; v += a * a * w;
+    q = q * 2.13 + vec3(5.3, 1.7, 9.2); a *= 0.5;
+  }
+  float sd = 0.15 * sqrt(v) / s;
+  float z = (n / s - 0.5) / sd;                 // Abweichung in Streuungen
+  float th = (0.5 - cov) * 3.2;                 // Schwelle: Bedeckung 0,5 → halber Himmel
+  // Flache Unterseite, nach oben runde, schmaler werdende Kuppen
+  float e = z - th - h * h * 2.2;
+  float dn = max(e, 0.0) * 3.0 * smoothstep(0.0, 0.05, h) * (1.0 + uAtmo.cloudP.w * 1.5);
+  if (far > 0.001) dn = mix(dn, apCloudFar(p, h), far);
+  return dn;
+}
+float apCloud(vec3 p, float oct) { return apCloudC(p, oct, apCover(p), 0.0); }
 
 // Schnitt Strahl/Kugel um die Planetenmitte. Über den Lotfusspunkt gerechnet (genauer mit 32 Bit bei 2600 km).
 vec2 apSphere(vec3 o, vec3 d, float r) {
@@ -85,18 +144,25 @@ float apDay(float mu) { return smoothstep(-0.16, 0.12, mu); }
 
 // Streulicht L und Durchlässigkeit T auf dem Strahl o + d·t von t0 bis t1, n Abschnitte.
 // Ist die Kamera in der Luft, liegen die Abschnitte nahe der Kamera dichter (dort ist die Luft am dichtesten).
-// cutT: bis zu dieser Strecke wird zusätzlich ein Zwischenstand gemerkt (für Wolken).
+// cutT: bis zu dieser Strecke wird zusätzlich ein Zwischenstand gemerkt.
+// Dazu Bodennebel / Sandsturm (06b): eigene Dichte mit Skalenhöhe über einer Bezugshöhe, eigene Farbe.
 void apMarch(vec3 o, vec3 d, float t0, float t1, int n, float cutT, out vec3 L, out vec3 T, out vec3 Lc, out vec3 Tc) {
   float len = max(t1 - t0, 0.0);
   bool inside = length(o) < uAtmo.top;
-  float odR = 0.0, odM = 0.0;
-  vec3 sR = vec3(0.0), sM = vec3(0.0), mR = vec3(0.0), mM = vec3(0.0);
+  float odR = 0.0, odM = 0.0, odF = 0.0;
+  vec3 sR = vec3(0.0), sM = vec3(0.0), mR = vec3(0.0), mM = vec3(0.0), sF = vec3(0.0);
   bool moonOn = uAtmo.moonE.b > 1e-5;
+  bool fogOn = uAtmo.fog.x > 0.0;
   Lc = vec3(0.0); Tc = vec3(1.0);
   bool cut = false;
   float muS = dot(d, uAtmo.sunDir), muM = dot(d, uAtmo.moonDir);
   vec3 phS = uAtmo.betaR * apPhaseR(muS), phM = uAtmo.betaR * apPhaseR(muM);
   float pmS = uAtmo.betaM * apPhaseM(muS, uAtmo.mieG), pmM = uAtmo.betaM * apPhaseM(muM, uAtmo.mieG);
+  // Nebel: vorwärts streuend, dazu Licht von überall (Himmel, Mond) – sonst wäre er im Schatten schwarz
+  // Unter dichten, dunklen Wolken ist auch der Nebel grauer
+  float fogGloom = 1.0 - 0.5 * uAtmo.cloudP.z * uAtmo.cloudP.z - 0.3 * uAtmo.cloudP.w;
+  vec3 fogS = uAtmo.fogCol * uAtmo.fog.x * (apPhaseM(muS, 0.5) * 0.5 + 0.05) * fogGloom;
+  vec3 fogA = uAtmo.fogCol * (uAtmo.sunE * 0.03 * uAtmo.camDay + uAtmo.moonE * 0.08 + uAtmo.night * 3.0) * fogGloom;
   for (int i = 0; i < 24; i++) {
     if (i >= n) break;
     float s0 = float(i) / float(n), s1 = float(i + 1) / float(n);
@@ -104,33 +170,35 @@ void apMarch(vec3 o, vec3 d, float t0, float t1, int n, float cutT, out vec3 L, 
     float ta = t0 + len * s0, tb = t0 + len * s1, ds = tb - ta, t = 0.5 * (ta + tb);
     if (!cut && t > cutT) {
       cut = true;
-      Tc = exp(-(uAtmo.betaR * odR + uAtmo.betaM * 1.11 * odM));
-      Lc = uAtmo.sunE * (phS * sR + pmS * sM + (uAtmo.betaR * sR + uAtmo.betaM * sM) * 0.035) + uAtmo.moonE * (phM * mR + pmM * mM);
+      Tc = exp(-(uAtmo.betaR * odR + uAtmo.betaM * 1.11 * odM + uAtmo.fog.x * odF));
+      Lc = uAtmo.sunE * (phS * sR + pmS * sM + (uAtmo.betaR * sR + uAtmo.betaM * sM) * 0.035 + fogS * sF) + uAtmo.moonE * (phM * mR + pmM * mM)
+        + fogA * (1.0 - exp(-uAtmo.fog.x * odF));
     }
     vec3 p = o + d * t;
     // Höhe nach unten begrenzt: Schürzen der Gelände-Kacheln hängen bis viele km unter den Boden, dort wäre die Luft sonst extrem dicht
     float r = length(p), h = max(r - uAtmo.radius, -800.0);
     float dR = exp(-h / uAtmo.hR) * ds, dM = exp(-h / uAtmo.hM) * ds;
-    odR += dR * 0.5; odM += dM * 0.5;
-    vec3 vt = exp(-(uAtmo.betaR * odR + uAtmo.betaM * 1.11 * odM));
+    float dF = fogOn ? exp(-max(h - uAtmo.fog.z, 0.0) / uAtmo.fog.y) * ds : 0.0;
+    odR += dR * 0.5; odM += dM * 0.5; odF += dF * 0.5;
+    vec3 vt = exp(-(uAtmo.betaR * odR + uAtmo.betaM * 1.11 * odM + uAtmo.fog.x * odF));
     vec3 up = p / r;
     vec3 ls = apLightT(r, dot(up, uAtmo.sunDir)) * vt;
-    sR += ls * dR; sM += ls * dM;
+    sR += ls * dR; sM += ls * dM; sF += ls * dF;
     if (moonOn) { vec3 lm = apLightT(r, dot(up, uAtmo.moonDir)) * vt; mR += lm * dR; mM += lm * dM; }
-    odR += dR * 0.5; odM += dM * 0.5;
+    odR += dR * 0.5; odM += dM * 0.5; odF += dF * 0.5;
   }
-  T = exp(-(uAtmo.betaR * odR + uAtmo.betaM * 1.11 * odM));
+  T = exp(-(uAtmo.betaR * odR + uAtmo.betaM * 1.11 * odM + uAtmo.fog.x * odF));
   // Einfachstreuung + grobe Näherung für Mehrfachstreuung (Licht von überall her, hellt den Himmel in der Dämmerung auf)
-  L = uAtmo.sunE * (phS * sR + pmS * sM + (uAtmo.betaR * sR + uAtmo.betaM * sM) * 0.035)
+  L = uAtmo.sunE * (phS * sR + pmS * sM + (uAtmo.betaR * sR + uAtmo.betaM * sM) * 0.035 + fogS * sF)
     + uAtmo.moonE * (phM * mR + pmM * mM);
-  L += uAtmo.night * (1.0 - T);
+  L += uAtmo.night * (1.0 - T) + fogA * (1.0 - exp(-uAtmo.fog.x * odF));
   if (!cut) { Lc = L; Tc = T; }
 }
 `;
 
 /* ---------- Luftperspektive für alle Materialien (ersetzt den Nebel von three.js) ---------- */
 THREE.ShaderChunk.fog_pars_vertex = `#ifdef USE_FOG
-varying vec3 vApL; varying vec3 vApT; varying float vApAmb;
+varying vec3 vApL; varying vec3 vApT; varying float vApAmb; varying float vApCloud;
 ${COMMON}
 #endif`;
 THREE.ShaderChunk.fog_vertex = `#ifdef USE_FOG
@@ -151,10 +219,21 @@ THREE.ShaderChunk.fog_vertex = `#ifdef USE_FOG
   else { vApL = vec3(0.0); vApT = vec3(1.0); }
   vec3 up = normalize(apW - uAtmo.center);
   vApAmb = clamp((apDay(dot(up, uAtmo.sunDir)) + 0.03) / (uAtmo.camDay + 0.03), 0.0, 1.0);
+  // Wolkenschatten (06b): vom Punkt zum Hauptlicht bis in die Wolkenschicht, dort die Dichte nachsehen
+  vApCloud = 1.0;
+  if (uAtmo.cloudP.z > 0.01) {
+    vec3 pr = apW - uAtmo.center;
+    float mid = uAtmo.radius + mix(uAtmo.cloudP.x, uAtmo.cloudP.y, 0.3);
+    if (dot(pr, pr) < mid * mid) {
+      vec3 pc = pr + uAtmo.keyDir * apSphere(pr, uAtmo.keyDir, mid).y;
+      float dc = apCloudC(pc, 2.0, apCover(pc), smoothstep(60000.0, 350000.0, len));
+      vApCloud = mix(1.0, 0.16, 1.0 - exp(-dc * 1.8));
+    }
+  }
 }
 #endif`;
 THREE.ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG
-varying vec3 vApL; varying vec3 vApT; varying float vApAmb;
+varying vec3 vApL; varying vec3 vApT; varying float vApAmb; varying float vApCloud;
 #endif`;
 THREE.ShaderChunk.fog_fragment = '';
 // Vor der Tonwert-Abbildung anwenden (der three.js-Nebel käme erst danach)
@@ -174,16 +253,25 @@ THREE.ShaderChunk.lights_fragment_maps += `
     radiance *= vApAmb;
   #endif
 #endif`;
-// Alle eingebauten Materialien mit Nebel bekommen die Atmosphäre als Uniform
+// Wolkenschatten: nur das Hauptlicht (Sonne bzw. Mond) wird abgedunkelt
+for (const fn of ['getDirectionalLightInfo( directionalLight, directLight );', 'getSunLightInfo( sunLight, directLight );']) {
+  THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(fn, fn + `
+		#ifdef USE_FOG
+		directLight.color *= vApCloud;
+		#endif`);
+}
+// Alle eingebauten Materialien mit Nebel bekommen die Atmosphäre und das Wolken-Rauschen als Uniform
 for (const k in THREE.ShaderLib) {
   const u = THREE.ShaderLib[k].uniforms;
-  if (u && u.fogDensity) u.uAtmo = { value: ATMO };
+  if (u && u.fogDensity) { u.uAtmo = { value: ATMO }; u.uNoise3 = { value: NOISE3 }; }
 }
+/* GLSL-Teil für andere Shader (Wolken, Wetter) */
+export const ATMO_GLSL = COMMON;
 
 /* ---------- Himmel ---------- */
 const SKY_FRAG = /* glsl */`
 ${COMMON}
-uniform mat3 uToSky; uniform float uMoonR; uniform vec4 uRing; uniform vec3 uAxis; uniform vec4 uCloud;
+uniform mat3 uToSky; uniform float uMoonR; uniform vec4 uRing; uniform vec3 uAxis;
 uniform vec3 uPlanetDir[3]; uniform vec3 uPlanetCol[3];
 varying vec3 vDir;
 
@@ -218,40 +306,10 @@ void main() {
   float r0 = length(o);
   float camAlt = r0 - uAtmo.radius;
 
-  // Wolkenschicht (einfach, von unten gesehen): Schnitt mit der Kugel in Wolkenhöhe
-  float cloudA = 0.0; vec3 cloudC = vec3(0.0); float tCloud = 1e20;
-  #ifndef NO_CLOUDS
-  if (uCloud.w > 0.001 && camAlt < uCloud.x && !ground) {
-    tCloud = apSphere(o, d, uAtmo.radius + uCloud.x).y;
-    vec3 pc = o + d * tCloud;
-    vec3 q = pc / 3200.0 + vec3(uCloud.z * 0.004, 0.0, uCloud.z * 0.0015);
-    float n = fbm(q, 5);
-    float region = vnoise(pc / 21000.0 + 3.1);
-    float cov = clamp(uCloud.y + (region - 0.5) * 0.6, 0.0, 1.0);
-    // Wolken, wo das Rauschen über der Schwelle liegt: Bedeckung 0,45 ≈ ein gutes Drittel des Himmels
-    float th = 1.0 - cov * 0.85;
-    float dens = max(0.0, n - th) * 5.0;
-    float horizon = smoothstep(0.0, 0.08, dot(d, normalize(o)) + 0.02);
-    cloudA = (1.0 - exp(-dens * 5.0)) * uCloud.w * horizon;
-    if (cloudA > 0.003) {
-      vec3 up = normalize(pc);
-      float rc = length(pc);
-      vec3 sunL = uAtmo.sunE * apLightT(rc, dot(up, uAtmo.sunDir));
-      vec3 moonL = uAtmo.moonE * apLightT(rc, dot(up, uAtmo.moonDir));
-      float shade = mix(0.35, 1.0, exp(-dens * 3.0));
-      float mu = dot(d, uAtmo.sunDir);
-      float silver = 0.18 + 0.9 * pow(max(mu, 0.0), 8.0) * (1.0 - cloudA);
-      // Weisse Wolke ≈ Albedo/π; Himmelslicht von oben als Grundhelligkeit
-      vec3 ambient = (uAtmo.sunE * apLightT(rc, max(dot(up, uAtmo.sunDir), 0.0) * 0.5 + 0.5) * 0.026 * apDay(dot(up, uAtmo.sunDir))) + uAtmo.night * 1.5 + moonL * 0.02;
-      cloudC = (sunL + moonL) * 0.12 * (shade + silver) + ambient;
-    }
-  }
-  #endif
-
   if (ta.y > 0.0) {
     float t0 = max(ta.x, 0.0), t1 = ta.y;
     if (ground) t1 = min(t1, tg.x);
-    apMarch(o, d, t0, t1, 12, tCloud, L, T, Lc, Tc);
+    apMarch(o, d, t0, t1, 12, 1e20, L, T, Lc, Tc);
   }
 
   // Hinter der Luft: Weltall mit Sternen, Milchstrasse, Mond, Planeten, Sonne
@@ -326,8 +384,6 @@ void main() {
   }
 
   vec3 col = L + T * bg;
-  // Wolke einsetzen: vor ihr das Streulicht bis zur Wolke, hinter ihr verdeckt
-  if (cloudA > 0.0) col = mix(col, Lc + Tc * cloudC, cloudA);
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -350,7 +406,7 @@ function skyMaterial(defines) {
       uMoonR: { value: 0.0062 },
       uRing: { value: ATMO.ring },
       uAxis: { value: ATMO.axis },
-      uCloud: { value: ATMO.cloud },
+      uNoise3: { value: NOISE3 },
       uPlanetDir: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
       uPlanetCol: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
     },

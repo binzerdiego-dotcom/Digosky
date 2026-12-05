@@ -49,7 +49,8 @@ export function buildTile(shape, { face, u0, v0, s, segs, range, skirt, detail }
     shape.weights(dx, dy, dz, slope, hh, W, spacing);
     aw[o] = W[0]; aw[o + 1] = W[1]; aw[o + 2] = W[2];
     const o4 = v * 4;
-    aw2[o4] = W[3]; aw2[o4 + 1] = W[4]; aw2[o4 + 2] = hh < 0 && shape.water(dx, dy, dz, hh) < 0.5 ? 60 : Math.max(-2000, Math.min(2000, hh));   // Höhe: die Küste folgt der Null-Linie (Eis zählt als Land) aw2[o4 + 3] = Math.min(1, Math.max(0, -hh) / 600);
+    aw2[o4] = W[3]; aw2[o4 + 1] = W[4]; aw2[o4 + 2] = hh < 0 && shape.water(dx, dy, dz, hh) < 0.5 ? 60 : Math.max(-2000, Math.min(2000, hh));   // Höhe: die Küste folgt der Null-Linie (Eis zählt als Land)
+    aw2[o4 + 3] = Math.min(1, Math.max(0, -hh) / 600);     // Wassertiefe (für Farbe und Schaum)
     shape.tint(dx, dy, dz, T, spacing);
     col[o] = T[0]; col[o + 1] = T[1]; col[o + 2] = T[2];
     // Morph-Ziel: Lage in der Elternkachel (gerade Ecken liegen schon dort)

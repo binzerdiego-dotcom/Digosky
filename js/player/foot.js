@@ -58,7 +58,7 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     frame: new THREE.Quaternion(),
     yaw: 0,                       // Blickrichtung der Figur
     camYaw: 0, camPitch: 0.25, camDist: 6,
-    grounded: true, phase: 0, speed: 0,
+    grounded: true, phase: 0, speed: 0, swim: false,
     jet: false, jetOn: false,     // Jetpack aktiv (nach Doppelsprung) / schiebt gerade
     crouch: false, punchT: 0, hands: false,
   };
@@ -81,8 +81,13 @@ export function createFoot(scene, terrainRef, solids = () => []) {
   }
 
   /* Höhe der Füsse über dem Boden (m), Bauten am Aussenposten mitgerechnet. Schiebt die Figur aus Kästen. */
+  /* Abstand zum Boden. Im Wasser (06b) liegt der „Boden“ unter der Oberfläche: man sinkt bis zur Brust ein und schwimmt */
+  const SWIM_DEPTH = 1.25;
   function groundGap() {
     let gap = ter().altitude(p.wp);
+    const wd = gap < 2 ? ter().waterDepth(p.wp) : 0;
+    p.swim = wd > 0.6 && gap < 0.3;
+    if (wd > 0) gap += Math.min(SWIM_DEPTH, wd);
     if (outpostDist(ter(), p.wp) < 60) {
       // Rund um den Posten ist „oben“ +Y: Kästen arbeiten mit y als Höhe
       const top = collideSolids(solids(), p.wp);
@@ -99,7 +104,7 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     const sprint = held('sprint') && !p.crouch;
     let tx = 0, tz = 0;
     if (f || s) {
-      const L = Math.max(1, Math.hypot(f, s)), sp = (p.crouch ? CROUCH : sprint && f >= 0 ? SPRINT : WALK) / L;
+      const L = Math.max(1, Math.hypot(f, s)), sp = (p.swim ? (sprint ? 3.2 : 2.1) : p.crouch ? CROUCH : sprint && f >= 0 ? SPRINT : WALK) / L;
       // vorwärts = weg von der Kamera (-sin, -cos), rechts = (cos, -sin)
       const sy = Math.sin(p.camYaw), cy = Math.cos(p.camYaw);
       tx = (-sy * f + cy * s) * sp; tz = (-cy * f - sy * s) * sp;
@@ -107,7 +112,7 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     const k = Math.min(1, (p.grounded ? ACC : AIR_ACC) * dt);
     p.vx += (tx - p.vx) * k;
     p.vz += (tz - p.vz) * k;
-    if (p.grounded && held('jump') && !p.crouch && !p.hands) { p.vy = JUMP; p.grounded = false; }
+    if (p.grounded && held('jump') && !p.crouch && !p.hands) { p.vy = p.swim ? JUMP * 0.55 : JUMP; p.grounded = false; }
     // Jetpack: nach zweimal Springen, solange Springen gehalten wird
     p.jetOn = p.jet && !p.grounded && held('jump');
     if (p.jetOn) p.vy = Math.min(JET_MAX_UP, p.vy + JET * dt);

@@ -196,3 +196,43 @@ export function makeNeedleTexture(seed) {
   }
   return alphaTexture(c, [30, 52, 30]);
 }
+
+/* Kachelbares 3D-Rauschen (Gradienten-Rauschen) für Wolken und Wolkenschatten: size³ Werte, `cells` Gitterzellen
+   je Wiederholung. Mittelwert 0,5, Streuung 0,15 (die Shader rechnen damit). Einmal beim Start, ca. 0,1 s. */
+export function makeNoise3D(seed, size = 128, cells = 16) {
+  const r = rng(seed), G = new Float32Array(cells * cells * cells * 3);
+  for (let i = 0; i < G.length; i += 3) {
+    // zufällige Richtung auf der Kugel
+    const z = r() * 2 - 1, a = r() * Math.PI * 2, s = Math.sqrt(1 - z * z);
+    G[i] = s * Math.cos(a); G[i + 1] = s * Math.sin(a); G[i + 2] = z;
+  }
+  const V = new Float32Array(size * size * size), step = cells / size;
+  const fade = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+  let sum = 0, sum2 = 0;
+  for (let z = 0; z < size; z++) for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const px = x * step, py = y * step, pz = z * step;
+    const xi = Math.floor(px), yi = Math.floor(py), zi = Math.floor(pz);
+    const fx = px - xi, fy = py - yi, fz = pz - zi;
+    let v = 0;
+    for (let c = 0; c < 8; c++) {
+      const ox = c & 1, oy = (c >> 1) & 1, oz = c >> 2;
+      const g = ((((zi + oz) % cells) * cells + ((yi + oy) % cells)) * cells + ((xi + ox) % cells)) * 3;
+      const dx = fx - ox, dy = fy - oy, dz = fz - oz;
+      const w = (ox ? fade(fx) : 1 - fade(fx)) * (oy ? fade(fy) : 1 - fade(fy)) * (oz ? fade(fz) : 1 - fade(fz));
+      v += w * (G[g] * dx + G[g + 1] * dy + G[g + 2] * dz);
+    }
+    const k = (z * size + y) * size + x;
+    V[k] = v; sum += v; sum2 += v * v;
+  }
+  const n = V.length, mean = sum / n, sd = Math.sqrt(sum2 / n - mean * mean);
+  const data = new Uint8Array(n);
+  for (let i = 0; i < n; i++) data[i] = Math.max(0, Math.min(255, Math.round((0.5 + (V[i] - mean) / sd * 0.15) * 255)));
+  const tex = new THREE.Data3DTexture(data, size, size, size);
+  tex.format = THREE.RedFormat;
+  tex.minFilter = tex.magFilter = THREE.LinearFilter;
+  tex.wrapS = tex.wrapT = tex.wrapR = THREE.RepeatWrapping;
+  tex.generateMipmaps = false;
+  tex.unpackAlignment = 1;
+  tex.needsUpdate = true;
+  return tex;
+}
