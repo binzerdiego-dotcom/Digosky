@@ -4,11 +4,12 @@
    Mit dabei:
    - Normalen aus einem Rand-Ring von Höhen (keine Licht-Kanten zwischen Kacheln)
    - Bodenanteile (Gras/Erde/Fels, dazu Sand/Schnee/Höhe für die Küstenlinie/Wassertiefe) und Farbschwankung je Ecke
+   - Biom je Ecke (07a): Farbe des Bewuchses und Nässe des Bodens
    - Über dem Meer liegt die Ecke auf der Wasseroberfläche (Höhe 0), die Tiefe geht als Farbe mit
    - Morph-Ziel je Ecke: wo die Ecke in der gröberen Elternkachel läge. Der Shader blendet in der Ferne
      dorthin über, so passt die Kachel genau an gröbere Nachbarn und nichts ploppt beim Wechsel der Stufe.
    - Schürzen am Rand (nach innen gezogen) als zweite Sicherung gegen Ritzen. */
-import { cubeToSphere } from './planetshape.js';
+import { cubeToSphere, biomeTint } from './planetshape.js';
 
 export function buildTile(shape, { face, u0, v0, s, segs, range, skirt, detail }) {
   const R = shape.radius, n = segs + 1, g = n + 2;            // g: Gitter mit Rand-Ring
@@ -39,6 +40,7 @@ export function buildTile(shape, { face, u0, v0, s, segs, range, skirt, detail }
 
   const vN = n * n + 4 * n;
   const pos = new Float32Array(vN * 3), nor = new Float32Array(vN * 3), col = new Float32Array(vN * 3), aw = new Float32Array(vN * 3), aw2 = new Float32Array(vN * 4);
+  const bio = new Float32Array(vN * 4), BT = [0, 0, 0, 0];
   const mph = new Float32Array(vN * 3), mphN = new Float32Array(vN * 3), rng = new Float32Array(vN * 2);
   const W = [0, 0, 0, 0, 0], T = [0, 0, 0];
   const spacing = R * Math.PI / 4 * s / segs;     // ungefährer Eckenabstand (m)
@@ -52,6 +54,8 @@ export function buildTile(shape, { face, u0, v0, s, segs, range, skirt, detail }
     shape.weights(dx, dy, dz, slope, hh, W, spacing);
     aw[o] = W[0]; aw[o + 1] = W[1]; aw[o + 2] = W[2];
     const o4 = v * 4;
+    biomeTint(shape.bio, shape.profile.earth, BT);          // weights() hat die Biome dieser Ecke gerade gerechnet
+    bio[o4] = BT[0]; bio[o4 + 1] = BT[1]; bio[o4 + 2] = BT[2]; bio[o4 + 3] = BT[3];
     // Küsten-Wert: unter 0 = Flüssigkeit; die Küste folgt der Null-Linie der Höhe (Eis zählt als Land).
     // Lava in Kratern und Rinnen liegt über dem Meeresspiegel und wird eigens markiert.
     const liq = Lq[K(i, j)];
@@ -83,7 +87,7 @@ export function buildTile(shape, { face, u0, v0, s, segs, range, skirt, detail }
     const a = e * 3, b = sk * 3, i = e % n, j = (e / n) | 0, k = K(i, j) * 3;
     pos[b] = pos[a] - Dir[k] * skirt; pos[b + 1] = pos[a + 1] - Dir[k + 1] * skirt; pos[b + 2] = pos[a + 2] - Dir[k + 2] * skirt;
     for (let q = 0; q < 3; q++) { nor[b + q] = nor[a + q]; col[b + q] = col[a + q]; aw[b + q] = aw[a + q]; mph[b + q] = mph[a + q]; mphN[b + q] = mphN[a + q]; }
-    for (let q = 0; q < 4; q++) aw2[sk * 4 + q] = aw2[e * 4 + q];
+    for (let q = 0; q < 4; q++) { aw2[sk * 4 + q] = aw2[e * 4 + q]; bio[sk * 4 + q] = bio[e * 4 + q]; }
     rng[sk * 2] = range[0]; rng[sk * 2 + 1] = range[1];
     skIdx.set(e, sk++);
   }
@@ -95,5 +99,5 @@ export function buildTile(shape, { face, u0, v0, s, segs, range, skirt, detail }
   const strip = (list, flip) => { for (let q = 0; q < list.length - 1; q++) { const a = list[q], b = list[q + 1], A = skIdx.get(a), B = skIdx.get(b); if (flip) idx.push(a, b, A, b, B, A); else idx.push(a, A, b, b, A, B); } };
   const row = (j) => Array.from({ length: n }, (_, i) => j * n + i), colm = (i) => Array.from({ length: n }, (_, j) => j * n + i);
   strip(row(0), false); strip(row(n - 1), true); strip(colm(0), true); strip(colm(n - 1), false);
-  return { center: [cx, cy, cz], pos, nor, col, aw, aw2, mph, mphN, rng, index: new Uint16Array(idx) };
+  return { center: [cx, cy, cz], pos, nor, col, aw, aw2, bio, mph, mphN, rng, index: new Uint16Array(idx) };
 }

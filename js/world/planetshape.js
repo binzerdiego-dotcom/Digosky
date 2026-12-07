@@ -273,21 +273,67 @@ export function createShape(seed, radius, profile = null) {
     return sstep(0.968, 0.978, lat + nz.n3(dx * 40, dy * 40, dz * 40) * 0.008);
   }
 
+  /* ---------- Biome (Prompt 07a) ----------
+     Klima am Ort: Wärme aus Breite und Höhe, Feuchte aus grossräumigem Rauschen und der Nähe zu Küste und
+     Flüssen, dazu das Wald-Rauschen. Daraus die Anteile der Biome (Summe 1) in bio[0..6]:
+     0 Küste (Dünengras hinter dem Strand), 1 Wiese, 2 Wald, 3 Hochland (Heide an der Baumgrenze),
+     4 Steppe (trocken), 5 Tundra (kalt), 6 Sumpf (nass, flach, tief gelegen).
+     Grosse Massstäbe (Kilometer): von nahem ändert sich das Biom nicht plötzlich, aus dem All sieht man die
+     Flecken von Wald, Steppe und Heide. */
+  const nzB = makeNoise(mixSeed(seed, 61));
+  /* Grossräumige Feuchte (ohne Höhe) und Wald-Rauschen: dasselbe Rauschen wie bisher für die Bäume,
+     feuchte Gegenden haben mehr Wald. forestAt() braucht keine Höhe (schnell genug für jeden Baum-Versuch). */
+  const baseMoist = (x, y, z) => 0.5 + 0.62 * fbm(nzB, x / 160e3 + 3.1, y / 160e3, z / 160e3, 3) + 0.16 * nzB.n3(x / 11e3 - 2, y / 11e3, z / 11e3) + P.moist;
+  const forestOf = (x, y, z, m0) => fbm(nz3, x / 700 + 5, y / 700, z / 700, 4) + (m0 - 0.5) * 0.15;
+  function forestAt(dx, dy, dz) { const x = dx * R, y = dy * R, z = dz * R; return forestOf(x, y, z, baseMoist(x, y, z)); }
+  const bio = [0, 0, 0, 0, 0, 0, 0];
+  const climate = { temp: 0, moist: 0, forest: 0 };
+  function biome(dx, dy, dz, h, slope, out = bio) {
+    const x = dx * R, y = dy * R, z = dz * R;
+    const lat = Math.abs(dx * PLANET_AXIS[0] + dy * PLANET_AXIS[1] + dz * PLANET_AXIS[2]);
+    const lat2 = lat * lat, temp = 1 - 0.8 * lat2 * lat2 - Math.max(0, h) / 4200 + P.temp + 0.08 * nzB.n3(x / 300e3, y / 300e3, z / 300e3);
+    const moist0 = baseMoist(x, y, z);
+    let moist = moist0 + (1 - sstep(4, 90, h)) * 0.14;                     // nahe am Wasser feuchter
+    if (P.rivers) {
+      const rv = 1 - Math.abs(fbm(nzR, x / 160e3, y / 160e3, z / 160e3, 4));
+      moist += sstep(0.9, 0.985, rv) * 0.3;                                   // Flusstäler
+    }
+    const forest = forestOf(x, y, z, moist0);
+    climate.temp = temp; climate.moist = moist; climate.forest = forest;
+    const sl = snowLine(dx, dy, dz), tree = sl - 900;
+    const liquidSea = P.liquid === 'water' || P.liquid === 'acid';
+    let rem = 1;
+    const take = (v) => { const w = Math.max(0, Math.min(1, v)) * rem; rem -= w; return w; };
+    const tundra = take(1 - sstep(0.15, 0.35, temp));
+    const high = take(Number.isFinite(sl) ? sstep(tree - 700, tree - 120, h + nzB.n3(x / 900, y / 900, z / 900) * 160) : 0);
+    const coast = take(liquidSea && P.sandBand ? 1 - sstep(9 * P.sandBand, 26 * P.sandBand, h) : 0);
+    const swamp = take(sstep(0.7, 0.86, moist) * (1 - sstep(50, 180, h)) * (1 - sstep(0.03, 0.1, slope)));
+    const steppe = take(1 - sstep(0.2, 0.36, moist));
+    const wood = take(sstep(0.02, 0.2, forest));
+    out[0] = coast; out[1] = rem; out[2] = wood; out[3] = high; out[4] = steppe; out[5] = tundra; out[6] = swamp;
+    return out;
+  }
+
   /* Anteile Gras / Erde / Fels / Sand / Schnee (out[0..4]); slope 0 = flach, 1 = senkrecht.
      spacing: Eckenabstand der Kachel (m). Flecken, die kleiner sind als dieser Abstand, würden aus der
-     Höhe nur als Sprenkel flimmern – sie gehen in grobem Gitter in ihren Mittelwert über. */
+     Höhe nur als Sprenkel flimmern – sie gehen in grobem Gitter in ihren Mittelwert über.
+     Rechnet nebenbei die Biome (in bio, siehe oben). */
   function weights(dx, dy, dz, slope, h, out = [0, 0, 0, 0, 0], spacing = 0) {
     const x = dx * R, y = dy * R, z = dz * R;
     const f = 1 - sstep(25, 220, spacing), fp = 1 - sstep(120, 900, spacing);
     const sl = snowLine(dx, dy, dz), tree = sl - 900;
     const wd = Math.min(spacing * 0.6, 1200);          // grobe Kacheln: weiche Übergänge (sonst Treppen zwischen den Ecken)
     const nH = nz.n3(x / 80, y / 80, z / 80) * f + nz2.n3(x / 2000, y / 2000, z / 2000) * (1 - f) * 0.6;
-    let rock = sstep(0.42, 0.72, slope + nz2.n3(x / 40, y / 40, z / 40) * 0.12 * f) + sstep(tree - 300, tree + 500 + wd, h + nH * 120) * 0.75;
-    rock = Math.min(1, rock);
+    const B = biome(dx, dy, dz, h, slope);
+    // Hochland: mehr Fels zwischen der Heide
+    let rock = sstep(0.42 - B[3] * 0.1, 0.72, slope + nz2.n3(x / 40, y / 40, z / 40) * 0.12 * f) + sstep(tree - 300, tree + 500 + wd, h + nH * 120) * 0.75;
+    rock = Math.min(1, rock + B[3] * sstep(0.5, 0.85, nz2.n3(x / 25, y / 25, z / 25) * f + 0.3) * 0.3);
     const patch = f ? sstep(0.35, 0.75, fbm(nz3, x / 70, y / 70, z / 70, 3) + 0.1 * nz2.n3(x / 9, y / 9, z / 9)) * f + 0.22 * (1 - f) : 0.22;
     const path = fp ? sstep(0.93, 0.985, 1 - Math.abs(nz.n3(x / 520, y / 520, z / 520))) * fp : 0;    // Trampelpfade
     const alpine = sstep(tree - 400, sl, h) * 0.5;
-    let dirt = Math.min(1, Math.max(patch * 0.85, path) + alpine) * (1 - rock);
+    // Waldboden (Laub und Nadeln), Tundra und Sumpf (Schlamm) zeigen mehr offenen Boden
+    const litter = (B[2] * 0.45 + B[5] * 0.3 + B[6] * 0.35) * (f ? sstep(0.1, 0.6, nz3.n3(x / 14, y / 14, z / 14) + 0.45) : 0.55);
+    let dirt = Math.min(1, Math.max(patch * 0.85, path, litter) + alpine) * (1 - rock);
     let grass = Math.max(0, 1 - dirt - rock);
     // Karge Welten: statt Bewuchs nackter Boden (bei teilweise kargen bleiben Flecken mit Bewuchs)
     if (P.barren) {
@@ -328,7 +374,33 @@ export function createShape(seed, radius, profile = null) {
     return out;
   }
 
-  return { seed, radius, profile: P, info, height, ground, surface, weights, water, ice, tint, snowLine, nz, nz2, nz3 };
+  return { seed, radius, profile: P, info, height, ground, surface, weights, biome, bio, climate, forestAt, water, ice, tint, snowLine, nz, nz2, nz3, nzB };
+}
+
+/* ---------- Farbe des Bewuchses je Biom ----------
+   Faktor auf die Bewuchs-Farbe (Boden und Gras gleich, damit das Gras in den Boden übergeht) und Nässe
+   des Bodens. Reihenfolge wie bio[]: Küste, Wiese, Wald, Hochland, Steppe, Tundra, Sumpf. */
+const BIOME_TINT = [
+  [1.3, 1.18, 0.9],     // Küste: helles, graugrünes Dünengras
+  [1.1, 1.12, 0.95],    // Wiese: sattes, helles Grün (passt zum Gras am Rand der Gras-Fläche)
+  [0.66, 0.8, 0.7],     // Wald: dunkler, kühler Waldboden
+  [1.12, 0.84, 0.78],   // Hochland: olivbraune Heide
+  [1.95, 1.3, 0.52],    // Steppe: trockenes, strohiges Gelbgrün
+  [1.25, 1.02, 0.9],    // Tundra: blasses Braungrün
+  [0.68, 0.86, 0.5],    // Sumpf: dunkles, sattes Grün
+];
+const BIOME_WET = [0.15, 0, 0.25, 0, 0, 0.2, 0.85];
+/* Biom-Anteile → Farb-Faktor (out[0..2]) und Nässe (out[3]). Auf fremden Planeten nur halb so stark umgefärbt
+   (deren Bewuchs hat eine eigene Farbe; die Biome ändern dort vor allem die Helligkeit). */
+export function biomeTint(B, earth, out) {
+  let r = 0, g = 0, b = 0, w = 0;
+  for (let i = 0; i < 7; i++) { const t = BIOME_TINT[i], k = B[i]; r += t[0] * k; g += t[1] * k; b += t[2] * k; w += BIOME_WET[i] * k; }
+  if (!earth) {
+    const l = r * 0.2126 + g * 0.7152 + b * 0.0722;
+    r = (r + l) / 2; g = (g + l) / 2; b = (b + l) / 2;
+  }
+  out[0] = r; out[1] = g; out[2] = b; out[3] = w;
+  return out;
 }
 
 /* ---------- Würfel-Kugel ----------

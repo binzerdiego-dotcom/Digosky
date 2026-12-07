@@ -86,15 +86,15 @@ function groundMaterial() {
     });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-        attribute vec3 aW; attribute vec4 aW2; attribute vec3 aMorph; attribute vec3 aMorphN; attribute vec2 aRange;
-        uniform vec3 uTexOrigin; uniform vec3 uCenter; varying vec3 vW; varying vec4 vW2; varying vec3 vTP; varying vec3 vTN; varying vec3 vUp;`)
+        attribute vec3 aW; attribute vec4 aW2; attribute vec4 aBio; attribute vec3 aMorph; attribute vec3 aMorphN; attribute vec2 aRange;
+        uniform vec3 uTexOrigin; uniform vec3 uCenter; varying vec3 vW; varying vec4 vW2; varying vec4 vBio; varying vec3 vTP; varying vec3 vTN; varying vec3 vUp;`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         // Morph: mit der Entfernung weich in die Lage der gröberen Stufe übergehen
         float mk = smoothstep(aRange.x, aRange.y, distance((modelMatrix * vec4(position, 1.0)).xyz, cameraPosition));
         objectNormal = normalize(objectNormal + aMorphN * mk);`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         transformed += aMorph * mk;
-        vW = aW; vW2 = aW2; vTN = objectNormal;
+        vW = aW; vW2 = aW2; vBio = aBio; vTN = objectNormal;
         vec3 wpos = (modelMatrix * vec4(transformed, 1.0)).xyz;
         vTP = wpos + uTexOrigin;
         vUp = normalize(wpos - uCenter);`);
@@ -104,7 +104,7 @@ function groundMaterial() {
         uniform float uWaterTime, uWaves, uWet; uniform vec3 uWaterShallow, uWaterDeep;
         uniform vec3 uMulG, uMulD, uMulR, uSand, uSnow, uLavaCol; uniform float uRoughR, uLava;
         float lavaGlow = 0.0;
-        varying vec3 vW; varying vec4 vW2; varying vec3 vTP; varying vec3 vTN; varying vec3 vUp;
+        varying vec3 vW; varying vec4 vW2; varying vec4 vBio; varying vec3 vTP; varying vec3 vTN; varying vec3 vUp;
         vec3 TW; vec3 detN; float wSand; float wSnow; float wWater; vec3 waterN; float foam; vec2 wDet;
         // Wellen: Summe gerichteter Wellen (Tiefwasser: Geschwindigkeit nach Wellenlänge). Die Wellenzahlen sind
         // ganze Vielfache von 2π/1050 m → nahtlos, wenn der Ursprung springt. Liefert die Steigung (dh/dx, dh/dy).
@@ -154,7 +154,9 @@ function groundMaterial() {
           TW = mix(wgt, w2, fd);
           detN = (nG * TW.x * 0.6 + nD * (TW.y + wSand * 0.5) + nRk * (TW.z * 1.3 + wSnow * 0.35)) * fd;
         }
-        cG *= uMulG; cD *= uMulD; cR *= uMulR;          // Farben des Planeten (Erde: 1)
+        cG *= uMulG * vBio.rgb; cD *= uMulD; cR *= uMulR;          // Farben des Planeten (Erde: 1), Bewuchs je Biom (07a)
+        // Sumpf und Waldboden: dunkle, nasse Erde
+        cD *= 1.0 - vBio.a * 0.35;
         // Sand und Schnee: Farbe aus der Erd- bzw. Fels-Textur abgeleitet (Helligkeit), damit sie nicht flach wirken
         float lD = dot(cD, vec3(0.333)) / max(dot(avgOf(tDirt), vec3(0.333)), 1e-3);
         float lR = dot(cR, vec3(0.333)) / max(dot(avgOf(tRock), vec3(0.333)), 1e-3);
@@ -179,6 +181,7 @@ function groundMaterial() {
         diffuseColor.rgb *= cG * TW.x + cD * TW.y + cR * TW.z + cSand * wSand + cSnow * wSnow;
         // Nasser Boden bei Regen: dunkler und glänzender (Fels und Erde mehr als Gras)
         diffuseColor.rgb *= 1.0 - uWet * (0.18 + 0.2 * (TW.y + TW.z + wSand));
+        float wetSoil = max(uWet, vBio.a * 0.6 * TW.y);      // Sumpf: Schlamm glänzt
         // Wasser (Meer, Flüsse in der Ebene): Farbe nach Tiefe (Küste hell, Tiefsee dunkel), Wellen, Schaum an der Küste
         waterN = normalize(vUp); foam = 0.0; wDet = vec2(0.0);
         if (wWater > 0.0 && uLava > 0.5) {
@@ -223,7 +226,7 @@ function groundMaterial() {
           diffuseColor.rgb = mix(diffuseColor.rgb, wc, wWater);
           detN *= 1.0 - wWater;
         }`)
-      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(roughness * (0.98 * TW.x + 0.93 * TW.y + 0.78 * TW.z * uRoughR + 0.97 * wSand + 0.6 * wSnow) * (1.0 - uWet * 0.45),
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(roughness * (0.98 * TW.x + 0.93 * TW.y + 0.78 * TW.z * uRoughR + 0.97 * wSand + 0.6 * wSnow) * (1.0 - wetSoil * 0.45),
           uLava > 0.5 ? 0.8 : mix(0.05 + 0.05 * smoothstep(400.0, 4000.0, length(vViewPosition)), 0.7, foam), wWater);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += uLavaCol * lavaGlow * 6.0;`)
@@ -364,6 +367,7 @@ export function createTerrain(scene, seed, opts = {}) {
     g.setAttribute('color', new THREE.BufferAttribute(t.col, 3));
     g.setAttribute('aW', new THREE.BufferAttribute(t.aw, 3));
     g.setAttribute('aW2', new THREE.BufferAttribute(t.aw2, 4));
+    g.setAttribute('aBio', new THREE.BufferAttribute(t.bio, 4));
     g.setAttribute('aMorph', new THREE.BufferAttribute(t.mph, 3));
     g.setAttribute('aMorphN', new THREE.BufferAttribute(t.mphN, 3));
     g.setAttribute('aRange', new THREE.BufferAttribute(t.rng, 2));

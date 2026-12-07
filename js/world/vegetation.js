@@ -1,9 +1,11 @@
-/* Bäume (Laub- und Nadelbäume) und Felsbrocken – prozedural gebaut, als Instanzen gezeichnet.
+/* Bäume (Laub- und Nadelbäume), Büsche (07a) und Felsbrocken – prozedural gebaut, als Instanzen gezeichnet.
    Pro Art ein InstancedMesh für die ganze Umgebung (wenige Zeichenaufrufe). Nahe Bäume volles Modell,
    ferne Bäume vereinfacht. Lage und Grösse kommen aus dem Seed der Welt.
    Verteilt wird auf dem Kugel-Raster (js/world/sphere.js, Zellen von ~256 m): jeder Baum steht an einer
    festen Stelle des Planeten und senkrecht zur Planetenmitte. Die Instanzen hängen an einem Anker nahe der
-   Kamera (Floating Origin), der bei jedem Neuverteilen mitwandert. */
+   Kamera (Floating Origin), der bei jedem Neuverteilen mitwandert.
+   Prompt 07a: Wald und Büsche folgen den Biomen (js/world/planetshape.js): dichter Wald mit Unterholz,
+   einzelne Büsche auf Wiesen, dichtes Gesträuch im Hochland und im Sumpf, kaum etwas in Steppe und Tundra. */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, mixSeed } from '../core/rng.js';
@@ -20,6 +22,7 @@ import { rockTint } from './terrain.js';
 const CLOSE = 160;         // bis hier volle Bäume mit Schatten (Schattenbereich ist kleiner)
 const NEAR = 380;          // bis hier volle Bäume ohne Schatten
 const FAR = 1500;          // bis hier vereinfachte Bäume
+const BUSH_FAR = 700;      // Büsche (07a) nur bis hier
 const MAX_CLOSE = 900, MAX_MID = 1100, MAX_FAR = 3600, MAX_ROCKS = 2000;   // je Art und Sektor
 
 /* ---------- Bausteine ---------- */
@@ -149,6 +152,29 @@ function conifer(seed, lod) {
   return { bark: mergeGeometries(bark), leaf: mergeGeometries(leaf), core, h: H };
 }
 
+/* Busch: kurze Zweige aus dem Boden, rundliche, unten abgeflachte Laubmasse aus Blatt-Karten mit dichtem Kern */
+function bush(seed, lod) {
+  const r = rng(seed), H = r.range(1.1, 1.7), CR = r.range(0.95, 1.35), bark = [], leaf = [];
+  const c = new THREE.Vector3(r.range(-0.1, 0.1), H * 0.5, r.range(-0.1, 0.1));
+  if (lod) {
+    leaf.push(crownBlob(c, CR * 0.95, H * 0.5, CR * 0.95, r, 1));
+    bark.push(farTrunk(0.06, 0.4, null));
+    return { bark: mergeGeometries(bark.map((g) => { g.deleteAttribute('uv'); return g; })), leaf: mergeGeometries(leaf), h: H };
+  }
+  for (let i = 0; i < 4; i++) {
+    const a = i / 4 * 6.283 + r() * 0.5;
+    const e = new THREE.Vector3(Math.cos(a) * CR * 0.6, H * r.range(0.5, 0.8), Math.sin(a) * CR * 0.6);
+    bark.push(tube([new THREE.Vector3(0, -0.1, 0), new THREE.Vector3(e.x * 0.3, e.y * 0.45, e.z * 0.3), e], 0.045, 0.012, 3));
+  }
+  for (let i = 0; i < 40; i++) {
+    const u = r() * 1.6 - 0.6, a = r() * 6.283, rr = Math.cbrt(r()) * 0.85, s = Math.sqrt(1 - u * u);
+    const p = c.clone().add(new THREE.Vector3(s * Math.cos(a) * CR * rr, u * H * 0.45 * rr, s * Math.sin(a) * CR * rr));
+    leaf.push(card(p, 0.95 * r.range(0.8, 1.2), r() * 6.283, r.range(-1.2, 1.2), c, 0.12));
+  }
+  const core = crownBlob(c, CR * 0.7, H * 0.36, CR * 0.7, r, 1);
+  return { bark: mergeGeometries(bark), leaf: mergeGeometries(leaf), core, h: H };
+}
+
 function boulder(seed, nz) {
   const r = rng(seed), g = new THREE.IcosahedronGeometry(1, 4), p = g.attributes.position, v = new THREE.Vector3();
   const o = r.range(0, 100), sx = r.range(0.9, 1.5), sy = r.range(0.5, 0.85), sz = r.range(0.8, 1.3);
@@ -228,6 +254,7 @@ export function createVegetation(scene, terrain) {
   addKind(broadleaf, leafMats[0], mixSeed(seed, 103), farLeafMats[0]);
   addKind(conifer, leafMats[2], mixSeed(seed, 104), farLeafMats[2]);
   addKind(conifer, leafMats[2], mixSeed(seed, 105), farLeafMats[2]);
+  addKind(bush, leafMats[1], mixSeed(seed, 106), farLeafMats[1]);         // Art 5: Büsche
   const rockGeos = [0, 1, 2].map((i) => boulder(mixSeed(seed, 200 + i), terrain.nz));
   const rockKinds = rockGeos.map((geo) => createSectored(group, [{ geo, mat: rockMat }], { sectors: 4, perSector: MAX_ROCKS, castShadow: true }));
   const allSets = () => [...kinds.flatMap((k) => [k.close, k.mid, k.far]), ...rockKinds];
@@ -236,7 +263,12 @@ export function createVegetation(scene, terrain) {
      Je Eintrag 9 Zahlen: Welt-Position (x, y, z), oben (x, y, z), Grösse, Drehung, Art. */
   const R = terrain.radius, N = cellN(terrain), cache = new Map();
   const W = [0, 0, 0, 0, 0], D = [0, 0, 0], P = {};
-  const fbm3 = (n, x, y, z, oct) => { let a = 1, f = 1, s = 0, norm = 0; for (let o = 0; o < oct; o++) { s += a * n.n3(x * f, y * f, z * f); norm += a; a *= 0.5; f *= 2; } return s / norm; };
+  const shape = terrain.shape;
+  const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  // Büsche: wo Bäume wachsen, sonst ein paar auf grasigen Welten
+  const bushAmt = flora.trees ? Math.min(1.3, flora.trees) : flora.grass * 0.5;
+  const gt = terrain.profile.grassTint, gl = gt[0] * 0.2126 + gt[1] * 0.7152 + gt[2] * 0.0722 || 1;
+  const bushTint = new THREE.Color(gt[0] / gl, gt[1] / gl, gt[2] / gl);
   let useNo = 0;
   /* Bodenpunkt in Richtung D aus der schon bekannten Höhe (spart eine Höhenabfrage) */
   const onGround = (h, lift) => { const r = R + Math.max(0, h) + lift; P.x = D[0] * r; P.y = D[1] * r - R; P.z = D[2] * r; };
@@ -247,11 +279,12 @@ export function createVegetation(scene, terrain) {
     const ruin = ruinSite(terrain, c.face, c.i, c.j);           // in Ruinen wachsen keine Bäume
     const blocked = (p) => (ruin && Math.hypot(p.x - ruin.p.x, p.y - ruin.p.y, p.z - ruin.p.z) < RUIN_RADIUS) || inOutpost(terrain, p, 3);
     for (let i = 0; i < (flora.trees ? 420 : 0); i++) {
-      const fu = r(), fv = r(), roll = r(), sc = r(), rot = r() * 6.283, pick = r();
+      const fu = r(), fv = r(), roll = r(), sc = r(), rot = r() * 6.283, pick = r(), open = r();
       cellDir(c.face, c.i, c.j, N, fu, fv, D);
       const x = D[0] * R, y = D[1] * R, z = D[2] * R;
-      const forest = fbm3(terrain.nz3, x / 700 + 5, y / 700, z / 700, 4);
-      const dens = Math.min(0.85, (forest > 0.12 ? 0.55 : forest > 0 ? 0.12 : 0.012) * flora.trees);
+      // Wald-Rauschen wie das Biom „Wald“ am Boden (dichter Kern, lichter Rand, einzelne Bäume auf Wiesen)
+      const forest = shape.forestAt(D[0], D[1], D[2]);
+      const dens = Math.min(0.85, (0.012 + 0.1 * sstep(-0.12, 0.02, forest) + 0.45 * sstep(0.02, 0.2, forest)) * flora.trees);
       if (roll > dens) continue;
       const h = terrain.heightDir(D[0], D[1], D[2]);
       if (h < 1.5) continue;                                   // nicht im Wasser und nicht direkt am Ufer
@@ -259,12 +292,35 @@ export function createVegetation(scene, terrain) {
       if (h > tree) continue;
       const sl = terrain.slopeDir(D[0], D[1], D[2], h);
       terrain.weightsDir(D[0], D[1], D[2], sl, h, W);
-      if (W[2] > 0.3 || W[1] > 0.6 || W[3] > 0.3 || W[4] > 0.05 || sl > 0.45) continue;
+      if (W[2] > 0.3 || W[1] > 0.75 || W[3] > 0.3 || W[4] > 0.05 || sl > 0.45) continue;
+      const B = shape.bio;                                     // Steppe, Tundra, Küste und Hochland: kaum Bäume
+      if (open < B[4] * 0.85 + B[5] * 0.9 + B[0] * 0.75 + B[3] * 0.6) continue;
       onGround(h, -0.15);
       if (blocked(P)) continue;
       const con = terrain.nz2.n3(x / 900, y / 900, z / 900) + (h - (tree - 1300)) / 500 > 0.1;   // höher und in manchen Gegenden Nadelwald
       const kind = con ? 3 + (pick < 0.5 ? 0 : 1) : Math.floor(pick * 3);
       trees.push(P.x, P.y, P.z, D[0], D[1], D[2], 0.75 + sc * 0.6, rot, kind);
+    }
+    // Büsche: Menge nach Biom (Unterholz im Wald, Gesträuch in Hochland und Sumpf, einzeln auf Wiesen)
+    const br = rng(mixSeed(seed, c.face, c.i, c.j, 5));
+    for (let i = 0; i < (bushAmt ? 260 : 0); i++) {
+      const fu = br(), fv = br(), roll = br(), sc = br(), rot = br() * 6.283, pick = br();
+      if (roll > 0.5 * bushAmt) continue;
+      cellDir(c.face, c.i, c.j, N, fu, fv, D);
+      const h = terrain.heightDir(D[0], D[1], D[2]);
+      if (h < 1.2) continue;
+      terrain.weightsDir(D[0], D[1], D[2], 0.1, h, W);
+      const B = shape.bio;
+      const want = (B[0] * 0.06 + B[1] * 0.035 + B[2] * 0.22 + B[3] * 0.24 + B[4] * 0.02 + B[5] * 0.08 + B[6] * 0.28) * bushAmt
+        * (0.5 + sstep(-0.3, 0.3, terrain.nz2.n3(D[0] * R / 60, D[1] * R / 60, D[2] * R / 60)));       // in Gruppen
+      if (roll > want || W[0] + W[1] < 0.5 || W[4] > 0.1) continue;
+      const sl = terrain.slopeDir(D[0], D[1], D[2], h);
+      if (sl > 0.4) continue;
+      onGround(h, -0.1);
+      if (blocked(P)) continue;
+      // Hochland und Tundra: niedriges, breites Gesträuch
+      const low = B[3] + B[5], s = (0.6 + sc * 0.75) * (1 - low * 0.3);
+      trees.push(P.x, P.y, P.z, D[0], D[1], D[2], s * (0.9 + pick * 0.25), rot, 5);
     }
     for (let i = 0; i < 60; i++) {
       const fu = r(), fv = r(), roll = r(), sc = r(), rot = r() * 6.283, kind = r.int(0, 2);
@@ -328,6 +384,7 @@ export function createVegetation(scene, terrain) {
     if (color) {
       const v = ((t[i] * 13.1 + t[i + 2] * 7.7 + t[i + 1] * 3.3) % 1 + 1) % 1;
       col.setRGB(0.85 + v * 0.3, 0.88 + v * 0.22, 0.8 + v * 0.15);
+      if (t[i + 8] >= 5) col.multiply(bushTint);         // Büsche in der Farbe des Bewuchses (fremde Planeten)
     }
     set.add(tx, tz, m4, color ? col : undefined);
   }
@@ -358,7 +415,8 @@ export function createVegetation(scene, terrain) {
       const t = it.trees;
       for (let i = 0; i < t.length; i += 9) {
         const dd = dist(t, i, F);
-        if (dd >= NEAR - FAR_STEP && dd <= FAR) place(t, i, kinds[t[i + 8]].far, true);
+        // Büsche sind klein: in der Ferne nicht mehr zu sehen, nur bis BUSH_FAR
+        if (dd >= NEAR - FAR_STEP && dd <= (t[i + 8] === 5 ? BUSH_FAR : FAR)) place(t, i, kinds[t[i + 8]].far, true);
       }
       const ro = it.rocks;
       for (let i = 0; i < ro.length; i += 9) if (dist(ro, i, F) <= FAR * 0.6) place(ro, i, rockKinds[ro[i + 8]]);

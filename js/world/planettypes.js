@@ -54,21 +54,23 @@ const BASE = {
   liquid: 'water',    // water | lava | acid | none
   barren: 0,          // 1 = kein Bewuchs (die Bewuchs-Schicht wird zu nacktem Boden)
   sandBand: 1,        // Breite der Sandstrände (Faktor)
+  temp: 0,            // Biome (07a): wärmer (+) oder kälter (-) als die Erde
+  moist: 0,           // Biome (07a): feuchter (+) oder trockener (-) als die Erde
 };
 
 /* Typ-Regeln: Form, Flüssigkeit, Schnee */
 const SHAPES = {
   gemaessigt: {},
-  ozean: { landH: 520, chains: 0.25, plateaus: 0.2, rivers: 0.6, craters: 0, islands: 1, startLand: [6e3, 40e3], snow: 3600, sandBand: 2.2 },
-  dschungel: { landH: 900, chains: 0.7, plateaus: 0.3, rivers: 1.4, craters: 0.3, karst: 1, snow: 4800, polarIce: 0 },
-  wueste: { landH: 900, hills: 0.7, chains: 0.6, plateaus: 1.6, rivers: 0, craters: 0.6, dunes: 1, canyons: 1, snow: 5200, polarIce: 0, barren: 0.85, step: 90 },
-  eis: { landH: 700, hills: 0.8, chains: 0.9, plateaus: 0.4, rivers: 0, craters: 0.5, floes: 1, snow: -3000, sandBand: 0 },
+  ozean: { moist: 0.08, temp: 0.12, landH: 520, chains: 0.25, plateaus: 0.2, rivers: 0.6, craters: 0, islands: 1, startLand: [6e3, 40e3], snow: 3600, sandBand: 2.2 },
+  dschungel: { moist: 0.28, temp: 0.3, landH: 900, chains: 0.7, plateaus: 0.3, rivers: 1.4, craters: 0.3, karst: 1, snow: 4800, polarIce: 0 },
+  wueste: { moist: -0.4, temp: 0.3, landH: 900, hills: 0.7, chains: 0.6, plateaus: 1.6, rivers: 0, craters: 0.6, dunes: 1, canyons: 1, snow: 5200, polarIce: 0, barren: 0.85, step: 90 },
+  eis: { temp: -0.8, landH: 700, hills: 0.8, chains: 0.9, plateaus: 0.4, rivers: 0, craters: 0.5, floes: 1, snow: -3000, sandBand: 0 },
   vulkan: { sea: -0.33, landH: 900, hills: 0.9, chains: 0.7, plateaus: 0.3, rivers: 0, craters: 0.2, volcanoes: 1, lavaRivers: 1, snow: Infinity, polarIce: 0, liquid: 'lava', barren: 1, sandBand: 0.6 },
-  giftig: { landH: 700, hills: 1.1, chains: 0.5, plateaus: 0.6, rivers: 0.4, craters: 0.4, snow: Infinity, polarIce: 0, liquid: 'acid', sandBand: 1.6 },
-  kristall: { landH: 800, hills: 0.6, chains: 1.1, plateaus: 0.5, rivers: 0, craters: 0.5, spikes: 1, snow: Infinity, polarIce: 0, barren: 0.7, sandBand: 1.4 },
-  pilz: { landH: 800, hills: 1.2, chains: 0.4, plateaus: 0.2, rivers: 0.8, craters: 0.2, domes: 1, snow: 4500, polarIce: 0 },
+  giftig: { moist: 0.12, temp: 0.2, landH: 700, hills: 1.1, chains: 0.5, plateaus: 0.6, rivers: 0.4, craters: 0.4, snow: Infinity, polarIce: 0, liquid: 'acid', sandBand: 1.6 },
+  kristall: { moist: -0.15, landH: 800, hills: 0.6, chains: 1.1, plateaus: 0.5, rivers: 0, craters: 0.5, spikes: 1, snow: Infinity, polarIce: 0, barren: 0.7, sandBand: 1.4 },
+  pilz: { moist: 0.2, landH: 800, hills: 1.2, chains: 0.4, plateaus: 0.2, rivers: 0.8, craters: 0.2, domes: 1, snow: 4500, polarIce: 0 },
   tot: { sea: -0.15, landH: 500, deepH: 1800, hills: 0.6, chains: 0.4, plateaus: 0.4, rivers: 0, craters: 2.2, smallCraters: 1, canyons: 0.6, snow: Infinity, polarIce: 0, liquid: 'none', barren: 1, sandBand: 0 },
-  exotisch: { landH: 900, chains: 0.8, plateaus: 0.4, rivers: 0.7, craters: 0.3, terraces: 1, snow: 3800, polarIce: 0 },
+  exotisch: { moist: 0.05, landH: 900, chains: 0.8, plateaus: 0.4, rivers: 0.7, craters: 0.3, terraces: 1, snow: 3800, polarIce: 0 },
 };
 
 /* Bodenfarben je Typ: Bewuchs (Gras-Schicht), Erde, Fels, Sand, Schnee/Eis – lineare Albedo-Werte.
@@ -122,6 +124,16 @@ const FLORA = {
   exotisch: { trees: 0, grass: 0.9, flowers: 0.5, moss: 0.6, floaters: 1 },
 };
 
+/* Blütenfarben (07a): Erde mit eigenen Wiesenblumen (null), sonst aus der Akzentfarbe des Steckbriefs –
+   die Akzentfarbe selbst, heller, zur Pflanzenfarbe hin und um gut ein Drittel im Farbkreis gedreht */
+function bloomColors(pal, earth) {
+  if (earth || !pal) return null;
+  const a = hexToLinear(pal.accent), f = hexToLinear(pal.flora[1] || pal.accent);
+  const turn = [a[1] * 0.6 + a[0] * 0.4, a[2] * 0.6 + a[1] * 0.4, a[0] * 0.6 + a[2] * 0.4];
+  const norm = (c) => { const m = Math.max(c[0], c[1], c[2]) || 1; return mul(c, 0.92 / m); };
+  return [norm(a), norm(lerp3(a, [1, 1, 1], 0.55)), norm(lerp3(a, f, 0.45)), norm(turn), [0.9, 0.88, 0.84]];
+}
+
 /* Himmel: Rayleigh-Streuung so, dass der Himmel die Farbe des Steckbriefs bekommt (Erde bleibt blau) */
 const EARTH_BETA = [5.8e-6, 13.6e-6, 33.1e-6];
 const EARTH_SKY = hexToLinear('#3d8fd1');
@@ -167,7 +179,7 @@ export function terrainProfile(planet, { home = false } = {}) {
     key: type + ':' + (planet?.name || 'Erde') + ':' + (planet ? hashSeed(planet.name + planet.radiusKm) : 0),
     type, earth, ...S,
     maria: type === 'tot' && (planet?.radiusKm ?? 0) >= 500 ? 1 : 0,     // grosse Monde: dunkle Basalt-Ebenen
-    colors, grassTint, flora: fl, air, clouds, cloudCol, liquidCol,
+    colors, grassTint, flora: fl, bloom: bloomColors(planet?.colors, earth), air, clouds, cloudCol, liquidCol,
     roughRock: type === 'kristall' ? 0.42 : type === 'vulkan' ? 0.6 : type === 'eis' ? 0.75 : 1,
   };
 }

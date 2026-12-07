@@ -1,71 +1,188 @@
-/* Dichtes Gras und Wildblumen rund um die Kamera: Büschel aus einzelnen Halmen und kleine Blumengruppen,
-   als Instanzen gezeichnet, mit Wind im Vertex-Shader und weichem Ausblenden am Rand. Lage pro 8-m-Zelle
-   des Kugel-Rasters (js/world/sphere.js) aus dem Seed – überall auf dem Planeten, senkrecht zur
-   Planetenmitte, und beim Zurückkommen wieder genauso. Blumen wachsen in Flecken,
-   je Fleck meist eine Art (weisse Margeriten, gelber Hahnenfuss, violette und blaue Glockenblumen). */
+/* Bodenpflanzen rund um die Kamera (Prompt 07a): dichtes Gras, Schilf, Blumen in Gruppen (Körbchen und Ähren),
+   Farne, Bodendecker und Moospolster – je nach Biom am Ort (js/world/planetshape.js, biome()).
+   Gezeichnet als Instanzen, mit Wind im Vertex-Shader, Farbverlauf von der Wurzel zur Spitze und weichem
+   Ausblenden am Rand. Die Lage kommt pro 8-m-Zelle des Kugel-Rasters (js/world/sphere.js) aus dem Seed und
+   wird im Web Worker gerechnet (js/world/floraworker.js → florabuild.js); hier werden die fertigen
+   Matrizen nur noch in die Instanz-Puffer kopiert. */
 import * as THREE from 'three';
-import { inOutpost } from './outpost.js';
-import { rng, mixSeed } from '../core/rng.js';
+import { outpostSite } from './outpost.js';
 import { anchor } from '../core/origin.js';
-import { cellsPerFace, cellsAround, cellDir, cellOf, tangentBasis } from './sphere.js';
+import { rng } from '../core/rng.js';
+import { cellsPerFace, cellsAround, cellOf, tangentBasis } from './sphere.js';
+import { buildFloraCell, FLORA_KINDS } from './florabuild.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { matteFoliage } from '../render/foliage.js';
 import { createSectored } from '../render/sectors.js';
 
-const CELL = 8, MAX = 60000, MAX_FLOWERS = 16000, BUILD_PER_FRAME = 3;
+const CELL = 8, BATCH = 10, MAX_JOBS = 2;
 const time = { value: 0 };
 export function grassTime(t) { time.value = t; }
 
-/* Ein Grasbüschel: 9 gebogene, spitz zulaufende Halme */
-function clumpGeometry() {
-  const r = rng(77), pos = [], col = [], idx = [];
-  for (let b = 0; b < 9; b++) {
-    const a = r() * 6.283, d = Math.sqrt(r()) * 0.22, bx = Math.cos(a) * d, bz = Math.sin(a) * d;
-    const H = r.range(0.24, 0.52), w = r.range(0.022, 0.04), rot = r() * 6.283, bend = r.range(0.08, 0.3);
-    const cx = Math.cos(rot), sz = Math.sin(rot), fx = Math.cos(rot + 1.57), fz = Math.sin(rot + 1.57);
-    const base = pos.length / 3, S = 4;
-    for (let s = 0; s <= S; s++) {
-      const t = s / S, y = t * H, ww = w * (1 - t * 0.92), off = bend * t * t;
-      for (const side of [-1, 1]) {
-        pos.push(bx + cx * ww * side + fx * off, y, bz + sz * ww * side + fz * off);
-        const c = 0.35 + t * 0.65;            // dunkler Grund, helle Spitze
-        col.push(c, c, c);
-      }
-    }
-    for (let s = 0; s < S; s++) { const a0 = base + s * 2; idx.push(a0, a0 + 1, a0 + 2, a0 + 1, a0 + 3, a0 + 2); }
-  }
+/* ---------- Formen ---------- */
+/* Geometrie aus Listen bauen; Farbe je Ecke (Verlauf), aHead = 1, wo die Farbe der Instanz wirkt (Blüte) */
+function geo(pos, col, idx, head) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  const n = new Float32Array(pos.length); for (let i = 1; i < n.length; i += 3) n[i] = 1;
+  if (head) g.setAttribute('aHead', new THREE.Float32BufferAttribute(head, 1));
+  const n = new Float32Array(pos.length); for (let i = 1; i < n.length; i += 3) n[i] = 1;   // Licht wie eine Wiese von oben
   g.setAttribute('normal', new THREE.BufferAttribute(n, 3));
   g.setIndex(idx);
   return g;
 }
+/* Verlauf Wurzel → Spitze: unten dunkel und kühl, oben hell und warm (Spitzen leicht gelblich) */
+const ROOT = [0.58, 0.64, 0.55], TIP = [1.12, 1.07, 0.82];
+const grad = (t) => [ROOT[0] + (TIP[0] - ROOT[0]) * t, ROOT[1] + (TIP[1] - ROOT[1]) * t, ROOT[2] + (TIP[2] - ROOT[2]) * t];
 
-/* Eine Blumengruppe: 3 Stängel mit kleiner Blüte. aHead = 1 an der Blüte (nur dort wirkt die Blütenfarbe) */
-function flowerGeometry() {
+/* Halme als spitz zulaufende, gebogene Streifen. h: [min, max] Höhe, w: [min, max] Breite */
+function bladesGeometry(seed, count, h, w, spread, bendMax, segs = 4) {
+  const r = rng(seed), pos = [], col = [], idx = [];
+  for (let b = 0; b < count; b++) {
+    const a = r() * 6.283, d = Math.sqrt(r()) * spread, bx = Math.cos(a) * d, bz = Math.sin(a) * d;
+    const H = r.range(h[0], h[1]), W = r.range(w[0], w[1]), rot = r() * 6.283, bend = r.range(0.05, bendMax);
+    const cx = Math.cos(rot), sz = Math.sin(rot), fx = Math.cos(rot + 1.57), fz = Math.sin(rot + 1.57);
+    // äussere Halme neigen sich nach aussen
+    const ox = bx / Math.max(spread, 1e-3) * 0.08 * H, oz = bz / Math.max(spread, 1e-3) * 0.08 * H;
+    const base = pos.length / 3, shade = r.range(0.85, 1.12);
+    for (let s = 0; s <= segs; s++) {
+      const t = s / segs, y = t * H, ww = W * (1 - t * 0.92), off = bend * t * t;
+      const c = grad(t);
+      for (const side of [-1, 1]) {
+        pos.push(bx + cx * ww * side + fx * off + ox * t, y, bz + sz * ww * side + fz * off + oz * t);
+        col.push(c[0] * shade, c[1] * shade, c[2] * shade);
+      }
+    }
+    for (let s = 0; s < segs; s++) { const a0 = base + s * 2; idx.push(a0, a0 + 1, a0 + 2, a0 + 1, a0 + 3, a0 + 2); }
+  }
+  return geo(pos, col, idx);
+}
+
+/* Teile mit Farbe je Ecke und aHead (0 Stängel/Blatt, 1 Blüte) zusammenführen */
+function part(g, color, head) {
+  const ng = g.index ? g.toNonIndexed() : g;
+  ng.deleteAttribute('uv');
+  const n = ng.attributes.position.count, c = [], hd = [];
+  for (let i = 0; i < n; i++) { c.push(color[0], color[1], color[2]); hd.push(head); }
+  ng.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+  ng.setAttribute('aHead', new THREE.Float32BufferAttribute(hd, 1));
+  return ng;
+}
+const STEM = [0.07, 0.16, 0.035], LEAF = [0.06, 0.15, 0.03];
+
+/* Körbchenblumen (Margerite, Hahnenfuss …): 3 Stängel, Blütenblätter im Kranz, Mitte gelblich */
+function daisyGeometry() {
   const r = rng(91), parts = [];
   for (let k = 0; k < 3; k++) {
     const a = k / 3 * 6.283 + r() * 0.8, d = 0.05 + r() * 0.1, x = Math.cos(a) * d, z = Math.sin(a) * d, H = r.range(0.26, 0.46);
-    const stem = new THREE.CylinderGeometry(0.006, 0.009, H, 3, 1, true).translate(x, H / 2, z);
-    const head = new THREE.IcosahedronGeometry(0.026, 1).scale(1, 0.7, 1).translate(x, H, z);
-    const petals = new THREE.CircleGeometry(0.034, 7).rotateX(-Math.PI / 2 + 0.35).translate(x, H - 0.006, z);
-    for (const [g, isHead] of [[stem, 0], [head, 1], [petals, 1]]) {
-      const ng = g.index ? g.toNonIndexed() : g;
-      const n = ng.attributes.position.count;
-      ng.deleteAttribute('uv');
-      ng.setAttribute('color', new THREE.Float32BufferAttribute(new Array(n * 3).fill(0).map((_, i) => (isHead ? 1 : [0.07, 0.16, 0.03][i % 3])), 3));
-      ng.setAttribute('aHead', new THREE.Float32BufferAttribute(new Array(n).fill(isHead), 1));
-      parts.push(ng);
+    parts.push(part(new THREE.CylinderGeometry(0.005, 0.008, H, 3, 1, true).translate(x, H / 2, z), STEM, 0));
+    const tilt = r.range(0.2, 0.5);
+    for (let p = 0; p < 8; p++) {
+      const pa = p / 8 * 6.283;
+      const petal = new THREE.PlaneGeometry(0.024, 0.062).translate(0, 0.034, 0).rotateX(-Math.PI / 2 + 0.25).rotateY(pa)
+        .rotateX(tilt).translate(x, H, z);
+      parts.push(part(petal, [1, 1, 1], 1));
     }
+    parts.push(part(new THREE.IcosahedronGeometry(0.018, 0).scale(1, 0.6, 1).rotateX(tilt).translate(x, H + 0.004, z), [1, 0.78, 0.22], 1));
+    // zwei Blätter am Grund
+    for (let l = 0; l < 2; l++) parts.push(part(new THREE.PlaneGeometry(0.03, 0.12).translate(0, 0.06, 0).rotateX(0.7).rotateY(r() * 6.283).translate(x, 0, z), LEAF, 0));
   }
   return mergeGeometries(parts);
 }
-const FLOWER_COLORS = [[0.92, 0.9, 0.82], [0.95, 0.76, 0.08], [0.48, 0.3, 0.78], [0.3, 0.42, 0.88], [0.9, 0.45, 0.6]];
 
-/* Gemeinsamer Wind- und Ausblend-Shader für Gras und Blumen */
-function windShader(mat, fade, flowers) {
+/* Ährenblumen (Lupine, Heide, Iris-Ähre): 2 Stängel, oben viele kleine Blüten übereinander */
+function spikeGeometry() {
+  const r = rng(117), parts = [];
+  for (let k = 0; k < 2; k++) {
+    const a = k * 3.1 + r(), d = 0.04 + r() * 0.06, x = Math.cos(a) * d, z = Math.sin(a) * d, H = r.range(0.34, 0.55);
+    parts.push(part(new THREE.CylinderGeometry(0.005, 0.009, H, 3, 1, true).translate(x, H / 2, z), STEM, 0));
+    const n = 11;
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1), y = H * (0.58 + t * 0.44), rad = 0.019 * (1 - t * 0.5), ang = i * 2.4;
+      const bud = new THREE.OctahedronGeometry(rad, 0).translate(x + Math.cos(ang) * rad * 0.8, y, z + Math.sin(ang) * rad * 0.8);
+      parts.push(part(bud, [1 - t * 0.15, 1 - t * 0.1, 1], 1));
+    }
+    for (let l = 0; l < 3; l++) parts.push(part(new THREE.PlaneGeometry(0.035, 0.16).translate(0, 0.08, 0).rotateX(0.55).rotateY(l * 2.1 + r()).translate(x, 0, z), LEAF, 0));
+  }
+  return mergeGeometries(parts);
+}
+
+/* Farn: Wedel im Kreis, jeder ein gebogener Mittelstrang mit Fiederblättchen, die zur Spitze kleiner werden */
+function fernGeometry() {
+  const r = rng(133), pos = [], col = [], idx = [];
+  const fronds = 7;
+  for (let f = 0; f < fronds; f++) {
+    const a = f / fronds * 6.283 + r() * 0.4, len = r.range(0.45, 0.75), lift = r.range(0.7, 1.05);
+    const ca = Math.cos(a), sa = Math.sin(a), px = -sa, pz = ca;           // Richtung des Wedels und quer dazu
+    const S = 13;
+    const spine = (t) => {
+      const out = t * len, y = Math.sin(t * 1.9) * len * 0.55 * lift - t * t * len * 0.25;
+      return [ca * out, Math.max(0.01, y), sa * out];
+    };
+    // Fiederblättchen: schmale, abgerundete Blätter (Raute aus zwei Dreiecken), leicht nach vorn gerichtet
+    for (let s = 1; s < S; s++) {
+      const t0 = s / S, p0 = spine(t0), p1 = spine(Math.min(1, t0 + 0.6 / S));
+      const lw = 0.13 * Math.sin(Math.PI * Math.min(1, t0 * 1.15)) + 0.015, c = grad(0.3 + t0 * 0.55);
+      for (const side of [-1, 1]) {
+        const tip = [p0[0] + px * lw * side + ca * lw * 0.35, p0[1] - lw * 0.25, p0[2] + pz * lw * side + sa * lw * 0.35];
+        const mid = [(p0[0] + tip[0]) / 2 + ca * 0.014, (p0[1] + tip[1]) / 2 + 0.006, (p0[2] + tip[2]) / 2 + sa * 0.014];
+        const back = [(p0[0] + tip[0]) / 2 - ca * 0.012, (p0[1] + tip[1]) / 2 + 0.004, (p0[2] + tip[2]) / 2 - sa * 0.012];
+        const b = pos.length / 3;
+        pos.push(...p0, ...mid, ...tip, ...back);
+        col.push(...c, ...c, c[0] * 1.1, c[1] * 1.1, c[2] * 1.02, ...c);
+        idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+      }
+      // Mittelrippe als schmaler Streifen
+      const b = pos.length / 3, w = 0.004;
+      pos.push(p0[0] - px * w, p0[1], p0[2] - pz * w, p0[0] + px * w, p0[1], p0[2] + pz * w, p1[0] - px * w, p1[1], p1[2] - pz * w, p1[0] + px * w, p1[1], p1[2] + pz * w);
+      col.push(...c, ...c, ...c, ...c);
+      idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+    }
+  }
+  return geo(pos, col, idx);
+}
+
+/* Bodendecker: flache Rosette aus runden Blättern in zwei Lagen (Klee, Wegerich, Frauenmantel) */
+function coverGeometry() {
+  const r = rng(151), pos = [], col = [], idx = [];
+  for (const [n, len, lift, sh] of [[7, 0.13, 0.03, 0.8], [5, 0.08, 0.05, 1.05]]) {
+    for (let l = 0; l < n; l++) {
+      const a = l / n * 6.283 + r() * 0.5, ca = Math.cos(a), sa = Math.sin(a), wd = len * 0.45;
+      const b = pos.length / 3, c = grad(0.35 + sh * 0.4);
+      pos.push(0, 0.01, 0);
+      col.push(c[0] * 0.8, c[1] * 0.8, c[2] * 0.8);
+      const seg = 6;
+      for (let s = 0; s <= seg; s++) {
+        const t = s / seg * Math.PI, u = (1 - Math.cos(t)) / 2, w = Math.sin(t) * wd;
+        const along = u * len;
+        pos.push(ca * along - sa * w, lift * Math.sin(u * 3.0) + 0.01, sa * along + ca * w);
+        col.push(c[0] * sh, c[1] * sh, c[2] * sh);
+      }
+      for (let s = 0; s < seg; s++) idx.push(b, b + 1 + s, b + 2 + s);
+    }
+  }
+  return geo(pos, col, idx);
+}
+
+/* Moospolster: weiche, flache Kuppe mit Buckeln */
+function mossGeometry() {
+  const g = new THREE.IcosahedronGeometry(0.32, 2), p = g.attributes.position, v = new THREE.Vector3(), col = [];
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const bump = 1 + Math.sin(v.x * 21) * Math.sin(v.z * 19) * 0.1 + Math.sin(v.y * 30 + v.x * 9) * 0.05;
+    v.multiplyScalar(bump);
+    if (v.y < 0) v.y *= 0.2;
+    p.setXYZ(i, v.x, v.y, v.z);
+    const t = Math.max(0, v.y / 0.32);
+    col.push(0.6 + t * 0.5, 0.65 + t * 0.45, 0.6 + t * 0.3);
+  }
+  g.deleteAttribute('uv');
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/* ---------- Shader: Wind und Ausblenden ---------- */
+function windShader(mat, fade, strength, flowers) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = time; sh.uniforms.uFade = fade;
     matteFoliage(sh, 0.3);
@@ -78,143 +195,116 @@ function windShader(mat, fade, flowers) {
           transformed.y *= f;
           float h = position.y * position.y * f;
           vec3 wp = ip + position;
-          float wind = sin(uTime * 1.6 + wp.x * 0.32 + wp.z * 0.21) * 0.6 + sin(uTime * 3.7 + wp.x * 1.3 - wp.z * 0.9) * 0.25 + 0.35;
-          transformed.x += wind * h * 0.55; transformed.z += wind * h * 0.25; }`);
+          // Böen ziehen als breite Wellen über die Wiese, dazu schnelles Zittern
+          float gust = sin(uTime * 0.7 + wp.x * 0.05 + wp.z * 0.035) * 0.5 + 0.5;
+          float wind = (sin(uTime * 1.6 + wp.x * 0.32 + wp.z * 0.21) * 0.6 + sin(uTime * 3.7 + wp.x * 1.3 - wp.z * 0.9) * 0.25 + 0.35) * (0.6 + gust * 0.7);
+          transformed.x += wind * h * ${strength.toFixed(3)}; transformed.z += wind * h * ${(strength * 0.45).toFixed(3)}; }`);
+    // am Rand der Gras-Fläche etwas dunkler: geht weicher in den Boden dahinter über
+    sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
+        { float fd = distance((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz, cameraPosition);
+          vColor.rgb *= mix(0.82, 1.0, smoothstep(uFade, uFade * 0.55, fd)); }`);
     if (flowers) sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
         #ifdef USE_INSTANCING_COLOR
-          vColor.rgb = mix(color.rgb, vColor.rgb, aHead);   // Stängel bleiben grün
+          vColor.rgb = mix(color.rgb, vColor.rgb, aHead);   // Stängel und Blätter bleiben grün
         #endif`);
   };
 }
 
+/* ---------- Worker (für alle Planeten gemeinsam) ---------- */
+let worker = null, jobNo = 0;
+const jobs = new Map();
+function floraWorker() {
+  if (worker) return worker;
+  worker = new Worker(new URL('./floraworker.js', import.meta.url), { type: 'module' });
+  worker.onmessage = (e) => { const cb = jobs.get(e.data.id); jobs.delete(e.data.id); cb?.(e.data.cells); };
+  worker.onerror = (e) => console.error('Pflanzen-Worker:', e.message);
+  return worker;
+}
+
+/* Arten: Form, Material-Eigenschaften, Wind, Puffergrössen (je Sektor / Kern) */
+const SPECS = {
+  grass: { geo: () => bladesGeometry(77, 12, [0.22, 0.55], [0.022, 0.042], 0.26, 0.3, 3), wind: 0.55, per: 15000, core: 9000, rough: 1 },
+  reed: { geo: () => bladesGeometry(83, 9, [1.0, 1.65], [0.012, 0.022], 0.16, 0.25, 5), wind: 0.16, per: 2500, core: 1200, rough: 1 },
+  daisy: { geo: daisyGeometry, wind: 0.5, per: 2500, core: 900, rough: 0.9, flowers: true },
+  spike: { geo: spikeGeometry, wind: 0.45, per: 2500, core: 900, rough: 0.9, flowers: true },
+  fern: { geo: fernGeometry, wind: 0.22, per: 1600, core: 600, rough: 1 },
+  cover: { geo: coverGeometry, wind: 0.1, per: 2200, core: 900, rough: 0.95 },
+  moss: { geo: mossGeometry, wind: 0, per: 1200, core: 500, rough: 1, single: true },
+};
+
 export function createGrass(scene, terrain) {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1, metalness: 0, envMapIntensity: 0.6 });
   const fade = { value: 30 };
-  windShader(mat, fade, false);
-  const geo = clumpGeometry();
-  const fmat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, envMapIntensity: 0.6 });
-  windShader(fmat, fade, true);
-  const fgeo = flowerGeometry();
-  /* 6 Tortenstücke + Kern um den Fokus: Gras hinter der Kamera wird nicht gezeichnet */
   const group = new THREE.Group();
   scene.add(group);
-  const blades = createSectored(group, [{ geo, mat, color: true }], { sectors: 6, perSector: Math.ceil(MAX / 4), core: 10, coreMax: 9000 });
-  const blooms = createSectored(group, [{ geo: fgeo, mat: fmat, color: true }], { sectors: 6, perSector: Math.ceil(MAX_FLOWERS / 4), core: 10, coreMax: 2500 });
+  const geos = [];
+  // 6 Tortenstücke + Kern um den Fokus: was hinter der Kamera liegt, wird nicht gezeichnet
+  const sets = FLORA_KINDS.map((name) => {
+    const S = SPECS[name], g = S.geo();
+    geos.push(g);
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: S.single ? THREE.FrontSide : THREE.DoubleSide, roughness: S.rough, metalness: 0, envMapIntensity: 0.6 });
+    windShader(mat, fade, S.wind, S.flowers);
+    return createSectored(group, [{ geo: g, mat, color: true }], { sectors: 6, perSector: S.per, core: 10, coreMax: S.core });
+  });
 
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), qUp = new THREE.Quaternion(), pv = new THREE.Vector3(), sv = new THREE.Vector3();
-  const Y = new THREE.Vector3(0, 1, 0), upv = new THREE.Vector3();
   const R = terrain.radius, N = cellsPerFace(R, CELL);
-  const cells = new Map();     // Zellen-Schlüssel → vorberechnete Matrizen relativ zur Zellmitte
-  const W = [0, 0, 0, 0, 0], D = [0, 0, 0], P = {};
-  let density = 6, radius = 30;
-  // Planetentyp (05c): Menge von Gras und Blumen, Farbe des Grases wie der Bewuchs am Boden
-  const flora = terrain.profile.flora, tint = terrain.profile.grassTint;
-
-  function buildCell(c) {
-    // 5 × 5 Bodenpunkte über die Zelle (Welt-Positionen); Mitte = Bezugspunkt der Zelle
-    const n = 5, G = new Float64Array(n * n * 3), H = new Float64Array(n * n), WG = new Float32Array(n * n);
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const k = j * n + i;
-      cellDir(c.face, c.i, c.j, N, i / (n - 1), j / (n - 1), D);
-      H[k] = terrain.heightDir(D[0], D[1], D[2]);
-      const rr = R + Math.max(0, H[k]);           // Boden (Wasser = 0), ohne zweite Höhenabfrage
-      G[k * 3] = D[0] * rr; G[k * 3 + 1] = D[1] * rr - R; G[k * 3 + 2] = D[2] * rr;
-    }
-    cellDir(c.face, c.i, c.j, N, 0.5, 0.5, D);
-    const up = [D[0], D[1], D[2]], O = { x: G[36], y: G[37], z: G[38] };
-    const g = (k) => Math.max(0, H[k]);
-    const rise = Math.max(Math.abs(g(n - 1) - g(0)), Math.abs(g(n * (n - 1)) - g(0))) / CELL, sl = 1 - 1 / Math.hypot(1, rise);
-    // Gras-Anteil auf dem 2-m-Raster der Zelle, für jedes Büschel nur interpoliert (die Flecken sind viel
-    // grösser als 2 m; einzeln abgefragt kostete das beim Laufen mehrere Millisekunden pro Bild)
-    for (let k = 0; k < n * n; k++) {
-      cellDir(c.face, c.i, c.j, N, (k % n) / (n - 1), ((k / n) | 0) / (n - 1), D);
-      terrain.weightsDir(D[0], D[1], D[2], sl, H[k], W);
-      WG[k] = H[k] < 0.4 ? 0 : W[0];               // kein Gras im Wasser
-    }
-    const at = (u, v, out) => {     // bilinear: Position (relativ zur Zellmitte) und Gras-Anteil
-      const gi = Math.min(n - 1.001, u * (n - 1)), gj = Math.min(n - 1.001, v * (n - 1)), i = gi | 0, j = gj | 0, a = gi - i, b = gj - j;
-      const k00 = j * n + i, k10 = k00 + 1, k01 = k00 + n, k11 = k01 + 1;
-      const w00 = (1 - a) * (1 - b), w10 = a * (1 - b), w01 = (1 - a) * b, w11 = a * b;
-      out.x = G[k00 * 3] * w00 + G[k10 * 3] * w10 + G[k01 * 3] * w01 + G[k11 * 3] * w11 - O.x;
-      out.y = G[k00 * 3 + 1] * w00 + G[k10 * 3 + 1] * w10 + G[k01 * 3 + 1] * w01 + G[k11 * 3 + 1] * w11 - O.y;
-      out.z = G[k00 * 3 + 2] * w00 + G[k10 * 3 + 2] * w10 + G[k01 * 3 + 2] * w01 + G[k11 * 3 + 2] * w11 - O.z;
-      return WG[k00] * w00 + WG[k10] * w10 + WG[k01] * w01 + WG[k11] * w11;
-    };
-    upv.set(up[0], up[1], up[2]);
-    qUp.setFromUnitVectors(Y, upv);
-    const L = {}, wp = {};
-    const world = (l) => { wp.x = O.x + l.x; wp.y = O.y + l.y; wp.z = O.z + l.z; return wp; };
-    const r = rng(mixSeed(terrain.seed, c.face, c.i, c.j, 9)), out = [];
-    const count = Math.round(density * CELL * CELL * flora.grass);
-    for (let k = 0; k < count; k++) {
-      const u = r(), v = r(), s = r(), rot = r() * 6.283, cv = r();
-      const wg = at(u, v, L);
-      if (wg < 0.45 + r() * 0.3 || inOutpost(terrain, world(L), -7)) continue;
-      const patch = terrain.nz2.n3(wp.x / 18, wp.y / 18, wp.z / 18);
-      const sc = (0.7 + s * 0.7) * (0.8 + patch * 0.35) * wg;
-      // Farbe: sattes Grün, stellenweise gelblich-trocken
-      const dry = Math.max(0, patch * 0.6 + cv * 0.4 - 0.35);
-      out.push(L.x - up[0] * 0.02, L.y - up[1] * 0.02, L.z - up[2] * 0.02, sc, rot, (0.11 + dry * 0.2 + cv * 0.03) * tint[0], (0.21 + dry * 0.08 + cv * 0.05) * tint[1], (0.035 + dry * 0.025) * tint[2]);
-    }
-    // Blumen: in Flecken, je Fleck meist eine Art
-    const fl = [];
-    const fr = rng(mixSeed(terrain.seed, c.face, c.i, c.j, 21));
-    const fCount = Math.round(density * 0.16 * CELL * CELL * flora.flowers);
-    for (let k = 0; k < fCount; k++) {
-      const u = fr(), v = fr();
-      const wg = at(u, v, L);
-      world(L);
-      const patch = terrain.nz.n3(wp.x / 22 + 40, wp.y / 22, wp.z / 22);
-      if (patch < 0.28 + fr() * 0.25) continue;
-      if (wg < 0.6 || inOutpost(terrain, wp, -7)) continue;
-      const kind = Math.floor((terrain.nz2.n3(wp.x / 40 - 7, wp.y / 40, wp.z / 40) * 0.5 + 0.5) * 4.999 + (fr() < 0.15 ? 2 : 0)) % 5;
-      const col = FLOWER_COLORS[kind], br = 0.85 + fr() * 0.25;
-      fl.push(L.x - up[0] * 0.02, L.y - up[1] * 0.02, L.z - up[2] * 0.02, 0.85 + fr() * 0.4, fr() * 6.283, col[0] * br, col[1] * br, col[2] * br);
-    }
-    const fk = fl.length / 8, fmats = new Float32Array(fk * 16), fcols = new Float32Array(fk * 3);
-    for (let i = 0; i < fk; i++) {
-      const o = i * 8;
-      q.setFromAxisAngle(Y, fl[o + 4]).premultiply(qUp); sv.setScalar(fl[o + 3]); pv.set(fl[o], fl[o + 1], fl[o + 2]);
-      m4.compose(pv, q, sv).toArray(fmats, i * 16);
-      fcols[i * 3] = fl[o + 5]; fcols[i * 3 + 1] = fl[o + 6]; fcols[i * 3 + 2] = fl[o + 7];
-    }
-    // Matrizen relativ zur Zellmitte vorberechnen → später nur noch kopieren und verschieben
-    const k = out.length / 8, mats = new Float32Array(k * 16), cols = new Float32Array(k * 3);
-    for (let i = 0; i < k; i++) {
-      const o = i * 8;
-      q.setFromAxisAngle(Y, out[o + 4]).premultiply(qUp); sv.set(out[o + 3], out[o + 3] * (0.85 + (out[o + 4] % 0.3)), out[o + 3]);
-      pv.set(out[o], out[o + 1], out[o + 2]);
-      m4.compose(pv, q, sv).toArray(mats, i * 16);
-      cols[i * 3] = out[o + 5]; cols[i * 3 + 1] = out[o + 6]; cols[i * 3 + 2] = out[o + 7];
-    }
-    return { mats, cols, fmats, fcols, O };
-  }
+  const cells = new Map();     // Zellen-Schlüssel → fertige Matrizen und Farben je Art
+  const pending = new Set();
+  let density = 6, radius = 30, gen = 0, inFlight = 0;
+  const flora = terrain.profile.flora;
+  const site = terrain.home ? outpostSite(terrain) : null;
+  const opt = () => ({
+    cell: CELL, density, flora, grassTint: terrain.profile.grassTint, bloom: terrain.profile.bloom,
+    outpost: site ? { x: site.x, y: site.y, z: site.z, r: 8 } : null,
+  });
+  const store = (c) => cells.set(c.key, { O: { x: c.O[0], y: c.O[1], z: c.O[2] }, kinds: c.kinds });
 
   const A = { x: 0, y: 0, z: 0 }, FD = [0, 0, 0], e1 = [0, 0, 0], e2 = [0, 0, 0], fc = {};
   let lastCell = -1, dirty = true, want = [];
 
   function setQuality(f) {
     density = 3 + 7 * f; radius = 14 + 26 * f; fade.value = radius;
-    cells.clear(); dirty = true; lastCell = -1;
+    cells.clear(); pending.clear(); gen++; dirty = true; lastCell = -1;
   }
 
+  /* Fehlende Zellen beim Worker bestellen, die nächsten zuerst */
+  function request() {
+    if (inFlight >= MAX_JOBS) return;
+    const batch = [];
+    for (const c of want) {
+      if (batch.length >= BATCH) break;
+      if (!cells.has(c.key) && !pending.has(c.key)) { batch.push({ face: c.face, i: c.i, j: c.j, key: c.key }); pending.add(c.key); }
+    }
+    if (!batch.length) return;
+    const id = ++jobNo, g = gen;
+    inFlight++;
+    jobs.set(id, (res) => {
+      inFlight--;
+      if (g !== gen || !alive) return;
+      for (const c of res) { pending.delete(c.key); store(c); }
+      dirty = true;
+    });
+    floraWorker().postMessage({ id, seed: terrain.seed, radius: R, profile: terrain.profile, N, opt: opt(), cells: batch });
+  }
+
+  let alive = true;
   function update(focus) {
     terrain.dirOf(focus, FD);
     cellOf(FD[0], FD[1], FD[2], N, fc);
     const key = fc.face * 1e12 + fc.i * 1e6 + fc.j;
     if (key !== lastCell) want = cellsAround(FD[0], FD[1], FD[2], R, N, radius);      // nach Entfernung sortiert
-    // fehlende Zellen bauen, die nächsten zuerst
-    let built = 0;
-    for (const c of want) {
-      if (built >= BUILD_PER_FRAME) break;
-      if (!cells.has(c.key)) { cells.set(c.key, buildCell(c)); built++; dirty = true; }
+    // Ganz am Anfang (neuer Planet, andere Qualität): die nächsten Zellen sofort hier rechnen, der Rest kommt vom Worker
+    if (!cells.size && want.length) {
+      const o = opt();
+      for (const c of want.slice(0, 4)) { store({ key: c.key, ...buildFloraCell(terrain.shape, c.face, c.i, c.j, N, o) }); pending.delete(c.key); }
+      dirty = true;
     }
+    request();
     if (!dirty && key === lastCell) return;
     dirty = false; lastCell = key;
     A.x = Math.round(focus.x); A.y = Math.round(focus.y); A.z = Math.round(focus.z);
     anchor(group, A.x, A.y, A.z);
     tangentBasis(FD[0], FD[1], FD[2], e1, e2);
-    blades.begin(0, 0); blooms.begin(0, 0);
+    for (const s of sets) s.begin(0, 0);
     const r2 = (radius + CELL) ** 2, far2 = (radius + CELL * 5) ** 2;
     for (const [k, c] of cells) {
       const dx = c.O.x - focus.x, dy = c.O.y - focus.y, dz = c.O.z - focus.z, d2 = dx * dx + dy * dy + dz * dz;
@@ -224,10 +314,12 @@ export function createGrass(scene, terrain) {
       const frac = Math.min(1, Math.max(0.5, 1 - (Math.sqrt(d2) / radius - 0.7) * 1.6));
       const tx = dx * e1[0] + dy * e1[1] + dz * e1[2], tz = dx * e2[0] + dy * e2[1] + dz * e2[2];
       const ox = c.O.x - A.x, oy = c.O.y - A.y, oz = c.O.z - A.z;
-      copyCell(blades.pick(tx, tz), c.mats, c.cols, Math.round(c.cols.length / 3 * frac), ox, oy, oz);
-      copyCell(blooms.pick(tx, tz), c.fmats, c.fcols, c.fcols.length / 3, ox, oy, oz);
+      for (let i = 0; i < sets.length; i++) {
+        const kd = c.kinds[i], n = kd.cols.length / 3;
+        if (n) copyCell(sets[i].pick(tx, tz), kd.mats, kd.cols, i === 0 ? Math.round(n * frac) : n, ox, oy, oz);
+      }
     }
-    blades.finish(); blooms.finish();
+    for (const s of sets) s.finish();
   }
 
   /* Vorberechnete Matrizen einer Zelle in einen Sektor kopieren und an die Zellecke verschieben */
@@ -242,7 +334,9 @@ export function createGrass(scene, terrain) {
   }
 
   return {
-    update, setQuality, setVisible(v) { group.visible = v; }, count: () => blades.total(), flowers: () => blooms.total(),
-    dispose() { blades.dispose(); blooms.dispose(); scene.remove(group); geo.dispose(); fgeo.dispose(); },
+    update, setQuality, setVisible(v) { group.visible = v; },
+    count: () => sets[0].total(), flowers: () => sets[2].total() + sets[3].total(),
+    counts: () => Object.fromEntries(FLORA_KINDS.map((k, i) => [k, sets[i].total()])),
+    dispose() { alive = false; for (const s of sets) s.dispose(); scene.remove(group); geos.forEach((g) => g.dispose()); },
   };
 }
