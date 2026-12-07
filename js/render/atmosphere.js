@@ -40,6 +40,7 @@ export const ATMO = {
   // Bodennebel / Sandsturm (06b): Dichte (1/m), Skalenhöhe (m), Bezugshöhe über dem Meer (m), –
   fog: new THREE.Vector4(0, 200, 0, 0),
   fogCol: new THREE.Vector3(1, 1, 1),        // Farbe des Nebels (Rückstrahlung je Farbe)
+  cloudCol: new THREE.Vector3(1, 1, 1),      // Farbe der Wolken je Planet (05c: gelbe Schwefelwolken, graue Asche …)
 };
 
 /* 3D-Rauschen für Wolken: eine Textur für alle Shader. clone() gibt dieselbe Textur zurück, weil three.js
@@ -53,7 +54,7 @@ struct AtmoP {
   vec3 center; vec3 camRel; float radius; float top;
   vec3 betaR; float betaM; float hR; float hM; float mieG;
   vec3 sunDir; vec3 sunE; vec3 moonDir; vec3 moonE; vec3 night; float camDay;
-  vec4 cloudP; vec4 cloudW; vec3 keyDir; vec4 fog; vec3 fogCol;
+  vec4 cloudP; vec4 cloudW; vec3 keyDir; vec4 fog; vec3 fogCol; vec3 cloudCol;
 };
 uniform AtmoP uAtmo;
 uniform highp sampler3D uNoise3;

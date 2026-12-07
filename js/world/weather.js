@@ -206,15 +206,20 @@ export function createWeather(scene, terrainRef) {
   let flashT = 0, flashV = 0, nextStrike = 6, thunderQ = [];
   const listeners = [];
 
-  /* Wetter des Planeten: Liste aus dem Steckbrief (sonst die Liste des Typs) */
-  function setPlanet(worldSeed, planet) {
+  /* Wetter des Planeten: Liste aus dem Steckbrief (sonst die Liste des Typs).
+     opts.clouds: Faktor auf die Wolkenmenge (05c), opts.air: 0 = keine Luft (dann kein Wetter) */
+  let cloudScale = 1, coldWorld = false;
+  function setPlanet(worldSeed, planet, opts = {}) {
     seed = worldSeed >>> 0;
+    cloudScale = opts.clouds ?? 1;
+    coldWorld = (planet?.tempC ?? 15) < -5;          // Niederschlag fällt dort immer als Schnee
     const names = planet?.weather?.length ? planet.weather : (TYPES[planet?.type] || TYPES.gemaessigt).weather;
     const all = (TYPES[planet?.type] || TYPES.gemaessigt).weather;
     const w = new Map([['klar', 3], ['wolkig', 2.2]]);
     for (const n of all) { const key = presetFor(n); w.set(key, (w.get(key) || 0) + (names.includes(n) ? 1.6 : 0.6)); }
     if (w.has('gewitter')) w.set('gewitter', w.get('gewitter') * 0.6);    // Gewitter seltener
     pool = [...w].map(([key, weight]) => ({ key, w: weight }));
+    if (opts.air === 0) pool = [{ key: 'klar', w: 1 }];      // ohne Luft kein Wetter
     first = true;
   }
 
@@ -292,11 +297,11 @@ export function createWeather(scene, terrainRef) {
     for (const f of FIELDS) mix[f] += (target[f] - mix[f]) * kf;
     hazeCol.lerp(hazeTarget, kf);
     // Regen wird hoch oben (über 1700 m) zu Schnee
-    const cold = THREE.MathUtils.smoothstep(ground, 1500, 1900);
+    const cold = coldWorld ? 1 : THREE.MathUtils.smoothstep(ground, 1500, 1900);
     const rain = mix.rain * (1 - cold), snow = Math.max(mix.snow, mix.rain * cold);
 
     // Wolken und Wind
-    ATMO.cloudP.z = mix.cover;
+    ATMO.cloudP.z = Math.min(1, mix.cover * cloudScale);
     ATMO.cloudP.w = mix.dark;
     const windMs = 4 + mix.wind * 14;
     ATMO.cloudW.x += windDir.x * windMs * dt / 4200;
@@ -383,6 +388,6 @@ export function createWeather(scene, terrainRef) {
     /* Test: sofort ein Blitz */
     strike() { if (lastFocus) strike(lastFocus, true); },
     /* Festes Wetter (Hauptmenü) oder null = nach Plan; der Wechsel ist sofort */
-    force(key) { override = key; first = true; },
+    force(key) { override = PRESETS[key] ? key : null; first = true; },      // unbekannte Namen: zurück zum normalen Wetter
   };
 }

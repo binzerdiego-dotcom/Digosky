@@ -43,6 +43,7 @@ export function createDayCycle() {
     moonPhase: 0,                       // beleuchteter Anteil der Mondscheibe 0..1
     moonRadius: MOON_ANGULAR_RADIUS,    // Winkel-Radius der Mondscheibe (Bogenmass)
     planets: SKY_PLANETS.map((p) => ({ ...p, dir: new THREE.Vector3() })),
+    skyBodies: true,                    // Luna und die Nachbarplaneten gibt es so nur am Himmel der Erde (andere Himmel: Prompt 08)
   };
   const sun0 = celestial(0, DECLINATION, new THREE.Vector3());
   const m4 = new THREE.Matrix4();

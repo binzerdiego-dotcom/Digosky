@@ -110,6 +110,7 @@ void main() {
       if (T < 0.03) break;
     }
   }
+  S *= uAtmo.cloudCol;
   float alpha = 1.0 - T;
   if (alpha < 0.003) { gl_FragColor = vec4(0.0); return; }
   float tm = tW / max(wS, 1e-5);

@@ -107,6 +107,8 @@ export function createGrass(scene, terrain) {
   const cells = new Map();     // Zellen-Schlüssel → vorberechnete Matrizen relativ zur Zellmitte
   const W = [0, 0, 0, 0, 0], D = [0, 0, 0], P = {};
   let density = 6, radius = 30;
+  // Planetentyp (05c): Menge von Gras und Blumen, Farbe des Grases wie der Bewuchs am Boden
+  const flora = terrain.profile.flora, tint = terrain.profile.grassTint;
 
   function buildCell(c) {
     // 5 × 5 Bodenpunkte über die Zelle (Welt-Positionen); Mitte = Bezugspunkt der Zelle
@@ -143,7 +145,7 @@ export function createGrass(scene, terrain) {
     const L = {}, wp = {};
     const world = (l) => { wp.x = O.x + l.x; wp.y = O.y + l.y; wp.z = O.z + l.z; return wp; };
     const r = rng(mixSeed(terrain.seed, c.face, c.i, c.j, 9)), out = [];
-    const count = Math.round(density * CELL * CELL);
+    const count = Math.round(density * CELL * CELL * flora.grass);
     for (let k = 0; k < count; k++) {
       const u = r(), v = r(), s = r(), rot = r() * 6.283, cv = r();
       const wg = at(u, v, L);
@@ -152,12 +154,12 @@ export function createGrass(scene, terrain) {
       const sc = (0.7 + s * 0.7) * (0.8 + patch * 0.35) * wg;
       // Farbe: sattes Grün, stellenweise gelblich-trocken
       const dry = Math.max(0, patch * 0.6 + cv * 0.4 - 0.35);
-      out.push(L.x - up[0] * 0.02, L.y - up[1] * 0.02, L.z - up[2] * 0.02, sc, rot, 0.11 + dry * 0.2 + cv * 0.03, 0.21 + dry * 0.08 + cv * 0.05, 0.035 + dry * 0.025);
+      out.push(L.x - up[0] * 0.02, L.y - up[1] * 0.02, L.z - up[2] * 0.02, sc, rot, (0.11 + dry * 0.2 + cv * 0.03) * tint[0], (0.21 + dry * 0.08 + cv * 0.05) * tint[1], (0.035 + dry * 0.025) * tint[2]);
     }
     // Blumen: in Flecken, je Fleck meist eine Art
     const fl = [];
     const fr = rng(mixSeed(terrain.seed, c.face, c.i, c.j, 21));
-    const fCount = Math.round(density * 0.16 * CELL * CELL);
+    const fCount = Math.round(density * 0.16 * CELL * CELL * flora.flowers);
     for (let k = 0; k < fCount; k++) {
       const u = fr(), v = fr();
       const wg = at(u, v, L);

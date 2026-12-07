@@ -4,14 +4,15 @@ import { VERSION } from './core/version.js';
 import { bus } from './core/bus.js';
 import { game, defineState, setState, setPaused, inGame, stateFixed, stateFrame } from './core/state.js';
 import { startLoop } from './core/loop.js';
-import { hashSeed } from './core/rng.js';
+import { hashSeed, mixSeed } from './core/rng.js';
 import { origin, updateOrigin, setOrigin, toLocal } from './core/origin.js';
 import * as input from './core/input.js';
 import { initInput, pollInput, hit, label, endFrame, lockPointer, unlockPointer, locked, device, findConflicts, padDebug } from './core/input.js';
 import * as save from './core/save.js';
-import { renderer, scene, camera, canvas, followCamera, render, setQuality, setViewShift, setAltitude, setLocalUp, QUALITY, updateSky, setPlanet, setRings } from './render/renderer.js';
+import { renderer, scene, camera, canvas, followCamera, render, setQuality, setViewShift, setAltitude, setLocalUp, QUALITY, updateSky, setPlanet, setRings, setAir } from './render/renderer.js';
 import { createDayCycle } from './world/daycycle.js';
-import { createTerrain, RADIUS, setWaterColor } from './world/terrain.js';
+import { createTerrain, RADIUS } from './world/terrain.js';
+import { terrainProfile } from './world/planettypes.js';
 import { createWeather } from './world/weather.js';
 import { initAudio, updateAudio, thunder } from './audio/audio.js';
 import { createVegetation, vegetationTime } from './world/vegetation.js';
@@ -39,19 +40,45 @@ initInput(canvas);
 /* Taste für Hinweise, z. B. „[E]“ – zeigt immer die aktuelle Belegung und das benutzte Gerät */
 const K = (id) => '[' + label(id) + ']';
 
-/* ---------- Welt ---------- */
+/* ---------- Welt ----------
+   Man ist immer auf einem Planeten (oder Mond) der Galaxie dieser Welt: here = { system, name }.
+   Die „Erde“ im Heimatsystem hat den Seed der Welt und den Aussenposten; jeder andere Körper bekommt einen
+   eigenen Seed, seinen Radius und das Profil seines Typs (Prompt 05c). Planetenmitte immer bei (0, -Radius, 0). */
 const terrainRef = { current: null };
-let terrainSeed = null, veg = null, grass = null, ruins = null, outpost = null;
-function useTerrain(seed) {
-  if (terrainSeed === seed && terrainRef.current) return;
+let terrainKey = null, veg = null, grass = null, ruins = null, outpost = null;
+const HOME = { system: 0, name: 'Erde' };
+let here = { ...HOME }, herePlanet = null, spots = {};
+const isHome = (ref) => ref.system === 0 && ref.name === 'Erde';
+const spotKey = (ref) => ref.system + ':' + ref.name;
+/* Seed des Geländes: Erde = Seed der Welt (alte Spielstände bleiben gleich), sonst gemischt */
+const bodySeed = (worldSeed, ref) => (isHome(ref) ? worldSeed : mixSeed(worldSeed, ref.system, hashSeed(ref.name)));
+function findBody(galaxy, ref) {
+  for (const p of galaxy.getSystem(ref.system).planets) {
+    if (p.name === ref.name) return p;
+    for (const m of p.moons) if (m.name === ref.name) return m;
+  }
+  return null;
+}
+function useTerrain(seed, planet = null, ref = HOME) {
+  const key = seed + ':' + (planet ? ref.system + ':' + planet.name : '');
+  if (terrainKey === key && terrainRef.current) return;
   terrainRef.current?.clear(); veg?.dispose(); grass?.dispose(); ruins?.dispose(); outpost?.dispose();
-  terrainRef.current = createTerrain(scene, seed);
+  const home = !planet || isHome(ref);
+  const profile = terrainProfile(planet, { home });
+  const radius = planet ? planet.radiusKm * 1000 : RADIUS;
+  terrainRef.current = createTerrain(scene, seed, { radius, profile, gravity: planet?.gravity ?? 1, home });
   veg = createVegetation(scene, terrainRef.current);
   grass = createGrass(scene, terrainRef.current);
   ruins = createRuins(scene, terrainRef.current);
-  outpost = createOutpost(scene, terrainRef.current);
+  outpost = home ? createOutpost(scene, terrainRef.current) : null;      // der Aussenposten steht nur auf der Heimatwelt
   grass.setQuality(QUALITY[gfxName()].grass);
-  terrainSeed = seed;
+  // Luft, Himmel und Ringe dieses Planeten; Luna und die Nachbarplaneten nur am Himmel der Erde
+  setPlanet({ x: 0, y: -radius, z: 0 }, radius, PLANET_AXIS);
+  setAir(profile);
+  setRings(planet?.rings ? radius * 1.6 : 0, planet?.rings ? radius * 2.5 : 0, 0.75);
+  day.skyBodies = home;
+  weather.setPlanet(seed, planet, { clouds: profile.clouds, air: profile.air.density });
+  terrainKey = key;
 }
 
 /* Grafik-Qualität (gespeichert in den Einstellungen) */
@@ -62,19 +89,19 @@ function applyGfx(name) {
   grass?.setQuality(QUALITY[name].grass);
 }
 setQuality(gfxName());
-useTerrain(hashSeed('DigoSky Menü'));
 
-/* Tag und Nacht (Prompt 06a): Uhrzeit der Welt, Sonne, Mond, Sterne; die Luft liegt um die „Erde“ */
-setPlanet({ x: 0, y: -RADIUS, z: 0 }, RADIUS, PLANET_AXIS);
+/* Tag und Nacht (Prompt 06a): Uhrzeit der Welt, Sonne, Mond, Sterne */
 const day = createDayCycle();
 const lastUp = new THREE.Vector3(0, 1, 0);
 const UP_START = new THREE.Vector3(0, 1, 0);
 
 /* Wetter (Prompt 06b): Wolken, Niederschlag, Nebel, Gewitter, dazu die Klänge */
 const weather = createWeather(scene, terrainRef);
-weather.setPlanet(hashSeed('DigoSky Menü'), null);
 weather.onThunder(thunder);
 initAudio();
+
+/* Hauptmenü-Welt: die Erde mit eigenem Seed */
+useTerrain(hashSeed('DigoSky Menü'));
 
 const foot = createFoot(scene, terrainRef, () => outpost?.solids || []);
 const ship = createShip(scene, terrainRef);
@@ -178,7 +205,7 @@ defineState('ship', {
 
 /* Sternenkarte: Galaxie der aktuellen Welt (aus ihrem Seed, erst beim ersten Öffnen erzeugt).
    Solange sie offen ist, steht die Welt still und das 3D-Bild wird nicht gezeichnet. */
-let galaxy = null, mapReturn = 'foot';
+let galaxy = null, mapReturn = 'foot', travelTo = null;
 function worldGalaxy() {
   const seed = save.currentWorld()?.seed ?? 1;
   if (!galaxy || galaxy.seed !== seed) galaxy = createGalaxy(seed);
@@ -188,8 +215,11 @@ defineState('map', {
   enter(data, from) {
     mapReturn = from === 'ship' ? 'ship' : 'foot';
     hud.showHud(false); unlockPointer();
-    // Wo man ist: die Welt ist die „Erde“ im Heimatsystem (weitere Planeten zum Landen in 05c/08)
-    openStarmap(worldGalaxy(), { system: 0, planet: 'Erde' }, () => setState(mapReturn, { fromMap: true }));
+    // Bis zum Hyperraum (Prompt 10) reist man über die Karte: „Hinreisen“ beim Steckbrief eines begehbaren Körpers
+    travelTo = null;
+    openStarmap(worldGalaxy(), { system: here.system, planet: here.name }, () => {
+      if (travelTo) travel(travelTo); else setState(mapReturn, { fromMap: true });
+    }, { travel: (system, name) => { travelTo = { system, name }; closeStarmap(); } });
   },
   exit() { closeStarmap(); hud.showHud(true); lockPointer(); },
   frame(dt) {
@@ -203,18 +233,35 @@ for (const s of ['vehicle', 'station', 'hyper', 'dialog']) defineState(s, {});
 
 /* Gemeinsam für alle Spielzustände: Ursprung mitziehen, Gelände nachladen, Licht folgen lassen */
 let highUp = false, grassHidden = false;
+/* Ankunft auf einem Planeten: Das Bild bleibt kurz abgedeckt, bis die nahen Gelände-Kacheln aus den Workern da sind
+   (höchstens 4 s), dann blendet es weich auf – sonst sieht man kurz grobe Kacheln und schwebende Bäume. */
+const veil = document.createElement('div');
+veil.className = 'veil';
+document.body.appendChild(veil);
+let veilUntil = 0, veilLevel = 0, veilSteady = 0;
+function showVeil() { veil.classList.add('on'); veilUntil = performance.now() + 4000; veilLevel = 0; veilSteady = 0; }
+function updateVeil() {
+  if (!veilUntil) return;
+  // Fertig, wenn die feinste gezeigte Stufe 30 Bilder lang nicht mehr wächst und nichts mehr in Arbeit ist
+  // (gezählt in Bildern, nicht in Sekunden: das Gelände verfeinert sich pro Bild)
+  const w = terrainRef.current.workerInfo();
+  if (w.maxL > veilLevel || w.pend > 0) { veilLevel = Math.max(veilLevel, w.maxL); veilSteady = 0; } else veilSteady++;
+  if (performance.now() > veilUntil || veilSteady > 30) { veilUntil = 0; veil.classList.remove('on'); }
+}
+
 function beginFrame(focusW, dt) {
   updateOrigin(focusW);
   const t = terrainRef.current;
   t.update(focusW);
+  updateVeil();
   // Füllicht folgt dem Ort auf der Kugel, die Uhr läuft (in der Pause ist dt = 0)
   setLocalUp(t.upAt(focusW, upV));
   lastUp.copy(upV);
   if (dt > 0) day.advance(dt, upV);
   weather.update(dt, focusW, day.day, day.hourAt(upV), performance.now() / 1000);
   // Höhe über Grund: Sichtweite anpassen; weit oben keine Pflanzen (zu klein, kosten nur Zeit)
-  const alt = t.altitude(focusW), ra = RADIUS + Math.max(0, alt);
-  setAltitude(alt, Math.sqrt(Math.max(0, ra * ra - RADIUS * RADIUS)));
+  const R = t.radius, alt = t.altitude(focusW), ra = R + Math.max(0, alt);
+  setAltitude(alt, Math.sqrt(Math.max(0, ra * ra - R * R)));
   const high = alt > 2500, grassOff = alt > 50;      // Gras reicht nur ~40 m weit: von weiter oben nicht sichtbar
   let force = false;
   if (high !== highUp) { highUp = high; veg.setVisible(!high); force = !high; }
@@ -232,43 +279,67 @@ function beginFrame(focusW, dt) {
 function collect() {
   if (game.state === 'menu') return null;
   const mode = game.state === 'map' ? mapReturn : game.state;
-  return { mode: mode === 'ship' ? 'ship' : 'foot', foot: foot.serialize(), ship: ship.serialize(), time: day.day };
+  return { planet: { ...here }, mode: mode === 'ship' ? 'ship' : 'foot', foot: foot.serialize(), ship: ship.serialize(), time: day.day, spots };
 }
 save.setCollector(collect);
 save.startAutosave(() => !!save.currentWorld() && inGame());
 
-function play(id) {
-  const w = save.openWorld(id);
-  if (!w) return;
-  useTerrain(w.seed);
-  const d = w.data;
-  if (d && d.foot && d.ship) {
-    ship.restore(d.ship);
-    foot.restore(d.foot);
+/* Auf einem Planeten ankommen: Gelände, Luft und Wetter dieses Körpers, Figur und Schiff an den
+   gespeicherten Ort (st) oder an den Startpunkt. Gibt den Spielzustand zurück ('foot' oder 'ship'). */
+function arrive(w, ref, st) {
+  const galaxy = worldGalaxy();
+  let planet = findBody(galaxy, ref);
+  if (!planet || !planet.landable) { ref = { ...HOME }; planet = findBody(galaxy, ref); st = null; }
+  here = { system: ref.system, name: ref.name }; herePlanet = planet;
+  useTerrain(bodySeed(w.seed, ref), planet, ref);
+  weather.force(null);
+  if (st && st.foot && st.ship) {
+    ship.restore(st.ship);
+    foot.restore(st.foot);
   } else {
     const sp = findSpawn();
     foot.placeAt({ x: sp.x, y: 0, z: sp.z }, 0);
     ship.placeAt({ x: sp.x, y: 0, z: sp.z + 16 }, Math.PI);   // Schiff steht vor der Figur, Nase zur Seite
   }
-  // Wetter und Wasserfarbe aus dem Steckbrief der „Erde“ im Heimatsystem dieser Welt
-  const erde = worldGalaxy().getSystem(0).planets.find((p) => p.name === 'Erde');
-  weather.setPlanet(w.seed, erde);
-  weather.force(null);
-  setWaterColor(erde?.colors?.water);
-  // Uhrzeit: gespeicherte Zeit der Welt, neue Welten beginnen am Morgen
-  if (d && Number.isFinite(d.time)) day.set(d.time); else day.setHourAt(UP_START, 8.5);
-  const mode = d && d.mode === 'ship' ? 'ship' : 'foot';
+  const mode = st && st.mode === 'ship' ? 'ship' : 'foot';
   const f = mode === 'ship' ? ship.focus() : foot.focus();
   setOrigin(f);
   terrainRef.current.prime(f);
   veg.update(f, true);
+  showVeil();
+  hud.setPlace(planet.name + ' · ' + w.name);
+  return mode;
+}
+
+function play(id) {
+  const w = save.openWorld(id);
+  if (!w) return;
+  const d = w.data;
+  spots = d?.spots && typeof d.spots === 'object' ? d.spots : {};
+  const ref = d?.planet && Number.isFinite(d.planet.system) ? d.planet : HOME;
+  // Uhrzeit: gespeicherte Zeit der Welt, neue Welten beginnen am Morgen
+  if (d && Number.isFinite(d.time)) day.set(d.time); else day.setHourAt(UP_START, 8.5);
+  const mode = arrive(w, ref, d);
   setPaused(false);
   setState(mode);
   hud.showHud(true);
-  hud.setPlace(w.name);
   lockPointer();
   hud.toast(d ? 'Willkommen zurück' : 'Willkommen in ' + w.name);
   save.saveNow('start');
+}
+
+/* Reise zu einem anderen Planeten (bis zum Hyperraum in Prompt 10 direkt über die Sternenkarte).
+   Der Ort auf dem alten Planeten wird gemerkt; war man schon einmal am Ziel, geht es dort weiter. */
+function travel(ref) {
+  const w = save.currentWorld();
+  if (!w) return;
+  const st = collect();
+  if (st) spots[spotKey(here)] = { mode: st.mode, foot: st.foot, ship: st.ship };
+  const mode = arrive(w, ref, spots[spotKey(ref)]);
+  setState(mode);
+  hud.showHud(true); lockPointer();
+  hud.toast('Willkommen auf ' + herePlanet.name + ' · ' + herePlanet.typeLabel, 3);
+  save.saveNow('reise');
 }
 
 function quitToMenu() {
@@ -281,6 +352,7 @@ function quitToMenu() {
     menuCam.r = 18; menuCam.h = 5;
   } else menuSceneAtOutpost();      // weiter weg: zurück zum Aussenposten
   menuCam.t = 0;
+  veilUntil = 0; veil.classList.remove('on');
   save.closeWorld();
   setPaused(false);
   setState('menu');
@@ -350,8 +422,8 @@ function teleport(dist) {
   // Richtung: Blick der Kamera, in die Bodenebene gelegt
   const up = upV.set(d[0], d[1], d[2]), fw = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
   fw.addScaledVector(up, -fw.dot(up)).normalize();
-  const a = dist / RADIUS, q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3().crossVectors(up, fw).normalize(), a);
-  const nd = up.clone().applyQuaternion(q), target = { x: nd.x * RADIUS, y: nd.y * RADIUS - RADIUS, z: nd.z * RADIUS };
+  const R = t.radius, a = dist / R, q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3().crossVectors(up, fw).normalize(), a);
+  const nd = up.clone().applyQuaternion(q), target = { x: nd.x * R, y: nd.y * R - R, z: nd.z * R };
   if (isShip) {
     const s = ship.s, alt = Math.max(40, t.altitude(s.wp));
     t.surfacePoint(nd.x, nd.y, nd.z, s.wp, alt);
@@ -377,7 +449,7 @@ function placeText(f) {
   const ref = new THREE.Vector3(0, 1, 0).addScaledVector(ax, -ax.y).normalize(), east = new THREE.Vector3().crossVectors(ax, ref);
   dv.addScaledVector(ax, -dv.dot(ax));
   const lon = Math.atan2(dv.dot(east), dv.dot(ref)) * 180 / Math.PI;
-  const h = t.heightDir(d[0], d[1], d[2]), fromStart = Math.acos(Math.min(1, d[1])) * RADIUS / 1000;
+  const h = t.heightDir(d[0], d[1], d[2]), fromStart = Math.acos(Math.min(1, d[1])) * t.radius / 1000;
   return `Breite ${lat.toFixed(2)}° · Länge ${lon.toFixed(2)}° · Boden ${h.toFixed(0)} m ü. M. · über Grund ${t.altitude(f).toFixed(1)} m · ${fromStart.toFixed(1)} km vom Start`;
 }
 function debugText() {
@@ -395,11 +467,11 @@ function debugText() {
     `Wetter ${weather.label} · Wolken ${(weather.mix.cover * 100).toFixed(0)} % · Wind ${(weather.mix.wind * 100).toFixed(0)} % · Regen ${(weather.mix.rain * 100).toFixed(0)} %`,
     `Zeichen-Ursprung  ${origin.x} / ${origin.y} / ${origin.z}`,
     `Kamera lokal  ${camera.position.x.toFixed(1)} / ${camera.position.y.toFixed(1)} / ${camera.position.z.toFixed(1)}`,
-    w ? `Welt „${w.name}“ · Seed ${w.seed}` : 'Keine Welt geladen',
+    w ? `Welt „${w.name}“ · Seed ${w.seed} · ${herePlanet ? herePlanet.name + ' (' + herePlanet.typeLabel + ', ' + herePlanet.radiusKm + ' km, ' + herePlanet.gravity + ' g)' : 'Erde'}` : 'Keine Welt geladen',
     inGame() ? '[F4] Test: 10 km weiter springen · [F7] Uhrzeit +1 h · [F8] Wetter' + (game.state === 'ship' ? ' · [F6] Test: in den Orbit' : '') : '',
   ].join('\n');
 }
 
-if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, teleport, stats, setPaused, setState, pauseGame, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy(), day, setRings, render, weather };
+if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, teleport, stats, setPaused, setState, pauseGame, travel, play, save, here: () => here, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy(), day, setRings, render, weather };
 
 bus.on('saveError', () => hud.toast('Speichern fehlgeschlagen – Browser-Speicher voll?', 4));

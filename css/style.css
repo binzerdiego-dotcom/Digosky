@@ -142,6 +142,9 @@ input.switch:focus-visible, input.switch:focus { box-shadow: 0 0 0 2px var(--foc
 .empty { color: var(--muted); text-align: center; padding: 14px; }
 
 /* ---------- HUD ---------- */
+/* Abdeckung beim Ankommen auf einem Planeten (blendet weich auf, sobald das Gelände geladen ist) */
+.veil { position: fixed; inset: 0; z-index: 5; background: #03070e; opacity: 0; pointer-events: none; transition: opacity .8s ease-out; }
+.veil.on { opacity: 1; transition: none; }
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
 .small { padding: 8px 14px; font-size: 14px; border-radius: 12px; }
 #hud-place { position: absolute; top: 16px; left: 16px; font-weight: 700; display: flex; align-items: center; gap: 12px; }

@@ -52,7 +52,7 @@ export const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x5a6b3a, 0.35);   // le
 scene.add(hemi);
 const SUN_TINT = new THREE.Color(1.0, 0.95, 0.88), MOON_TINT = new THREE.Color(0.6, 0.72, 1.0);
 const tmpC = new THREE.Color();
-const HEMI_DAY = new THREE.Color(0xcfe3ff), HEMI_NIGHT = new THREE.Color(0x40598f);
+const HEMI_NIGHT = new THREE.Color(0x40598f);      // Tagesfarbe: hemiDay (setAir)
 
 /* Umgebungslicht aus dem Himmel berechnen (nur neu, wenn sich der Himmel merklich ändert) */
 const pmrem = new THREE.PMREMGenerator(renderer);
@@ -74,6 +74,22 @@ export function setPlanet(center, radius, axis) {
   planetW.x = center.x; planetW.y = center.y; planetW.z = center.z;
   ATMO.radius = radius;
   ATMO.top = radius + 80000;
+}
+/* Luft des Planeten (05c, Profil aus js/world/planettypes.js): Farbe der Streuung (Himmelsfarbe), Dunst, Dichte,
+   Wolkenfarbe; ohne Luft schwarzer Himmel und kaum Füllicht. Das Füllicht vom Boden nimmt die Bodenfarbe an. */
+let airDensity = 1;
+const hemiDay = new THREE.Color(0xcfe3ff);
+export function setAir(profile) {
+  const a = profile.air;
+  ATMO.betaR.set(a.betaR[0], a.betaR[1], a.betaR[2]);
+  ATMO.betaM = a.betaM;
+  airDensity = a.density;
+  ATMO.cloudCol.set(...profile.cloudCol);
+  if (profile.earth || !a.density) hemiDay.set(0xcfe3ff);
+  else { const m = Math.max(...a.betaR); hemiDay.setRGB(0.5 + 0.5 * a.betaR[0] / m, 0.5 + 0.5 * a.betaR[1] / m, 0.5 + 0.5 * a.betaR[2] / m); }
+  const cov = profile.colors?.cover;
+  if (cov) hemi.groundColor.setRGB(cov[0] * 2.4, cov[1] * 2.4, cov[2] * 2.4); else hemi.groundColor.set(0x5a6b3a);
+  envFirst = true;
 }
 /* Ringe des Planeten (Radien in m); 0 = keine */
 export function setRings(inner, outer, opacity = 0.8) { ATMO.ring.set(inner, outer, opacity, inner > 0 ? 1 : 0); }
@@ -154,10 +170,11 @@ export function updateSky(day, dt) {
   A.camRel.set(camera.position.x + origin.x - planetW.x, camera.position.y + origin.y - planetW.y, camera.position.z + origin.z - planetW.z);
   A.sunDir.copy(day.sunDir); A.moonDir.copy(day.moonDir); A.toSky.copy(day.toSky);
   const u = skyObj.uniforms;
-  u.uMoonR.value = day.moonRadius;
-  day.planets.forEach((p, i) => { u.uPlanetDir.value[i].copy(p.dir); u.uPlanetCol.value[i].set(...p.color).multiplyScalar(p.bright); });
+  const bodies = day.skyBodies ? 1 : 0;
+  u.uMoonR.value = day.moonRadius * bodies;
+  day.planets.forEach((p, i) => { u.uPlanetDir.value[i].copy(p.dir); u.uPlanetCol.value[i].set(...p.color).multiplyScalar(p.bright * bodies); });
   // Mondlicht nach Phase (Vollmond hell, Neumond dunkel), deutlich stärker als echt: Nächte sollen spielbar sein
-  const phase = day.moonPhase;
+  const phase = day.moonPhase * bodies;
 
   // Licht am Ort der Kamera
   const r = A.camRel.length(), alt = r - A.radius;
@@ -184,9 +201,10 @@ export function updateSky(day, dt) {
   // Bei dichten, dunklen Wolken weniger Himmelslicht; Blitze hellen kurz alles auf
   const overcast = THREE.MathUtils.smoothstep(A.cloudP.z, 0.6, 1.0) * (1 - THREE.MathUtils.smoothstep(alt, A.cloudP.x, A.cloudP.y));
   const gloom = 1 - 0.3 * overcast - 0.35 * A.cloudP.w;
-  hemi.color.copy(HEMI_NIGHT).lerp(HEMI_DAY, dayness);
-  hemi.intensity = (0.2 + 0.38 * dayness) * gloom + flash * 2.5;
-  scene.environmentIntensity = 0.75 * gloom;
+  hemi.color.copy(HEMI_NIGHT).lerp(hemiDay, dayness);
+  const airFill = 0.25 + 0.75 * airDensity;          // ohne Luft kommt kaum Licht vom Himmel
+  hemi.intensity = ((0.2 + 0.38 * dayness) * gloom + flash * 2.5) * airFill;
+  scene.environmentIntensity = 0.75 * gloom * airFill;
   // Belichtung: nachts heller stellen (wie ein Auge, das sich an die Dunkelheit gewöhnt), unter dunklen Wolken etwas
   renderer.toneMappingExposure = THREE.MathUtils.lerp(1.5, 0.33, dayness) * (1 + 0.35 * overcast + 0.25 * A.cloudP.w);
 

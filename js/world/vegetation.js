@@ -15,6 +15,7 @@ import { cellsAround, cellDir, tangentBasis } from './sphere.js';
 import { inOutpost } from './outpost.js';
 import { makeBarkTexture, makeLeafTexture, makeNeedleTexture, makeGroundTextures } from '../render/textures.js';
 import { createSectored } from '../render/sectors.js';
+import { rockTint } from './terrain.js';
 
 const CLOSE = 160;         // bis hier volle Bäume mit Schatten (Schattenbereich ist kleiner)
 const NEAR = 380;          // bis hier volle Bäume ohne Schatten
@@ -202,7 +203,9 @@ export function createVegetation(scene, terrain) {
   const farLeafMats = [0x30481c, 0x3b4f1e, 0x22381c].map((c) => { const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.95, metalness: 0 }); m.onBeforeCompile = (sh) => matteFoliage(sh); return m; });
   const farBarkMat = new THREE.MeshStandardMaterial({ color: 0x4a3c30, roughness: 0.95 });
   const rockMat = new THREE.MeshStandardMaterial({ map: G.rock.map, normalMap: G.rock.normal, roughness: 0.85, normalScale: new THREE.Vector2(1.3, 1.3) });
-  mossify(rockMat);
+  const flora = terrain.profile.flora;
+  mossify(rockMat, flora.moss);
+  { const t = rockTint(); rockMat.color.setRGB(t.x, t.y, t.z); }      // Felsen in der Farbe des Planeten-Gesteins
 
   const group = new THREE.Group();
   scene.add(group);
@@ -240,15 +243,15 @@ export function createVegetation(scene, terrain) {
   function chunkItems(c) {
     let it = cache.get(c.key);
     if (it) { it.used = useNo; return it; }
-    const r = rng(mixSeed(seed, c.face, c.i, c.j, 3)), trees = [], rocks = [];
+    const r = rng(mixSeed(seed, c.face, c.i, c.j, 3)), trees = [], rocks = [], floats = [];
     const ruin = ruinSite(terrain, c.face, c.i, c.j);           // in Ruinen wachsen keine Bäume
     const blocked = (p) => (ruin && Math.hypot(p.x - ruin.p.x, p.y - ruin.p.y, p.z - ruin.p.z) < RUIN_RADIUS) || inOutpost(terrain, p, 3);
-    for (let i = 0; i < 420; i++) {
+    for (let i = 0; i < (flora.trees ? 420 : 0); i++) {
       const fu = r(), fv = r(), roll = r(), sc = r(), rot = r() * 6.283, pick = r();
       cellDir(c.face, c.i, c.j, N, fu, fv, D);
       const x = D[0] * R, y = D[1] * R, z = D[2] * R;
       const forest = fbm3(terrain.nz3, x / 700 + 5, y / 700, z / 700, 4);
-      const dens = forest > 0.12 ? 0.55 : forest > 0 ? 0.12 : 0.012;
+      const dens = Math.min(0.85, (forest > 0.12 ? 0.55 : forest > 0 ? 0.12 : 0.012) * flora.trees);
       if (roll > dens) continue;
       const h = terrain.heightDir(D[0], D[1], D[2]);
       if (h < 1.5) continue;                                   // nicht im Wasser und nicht direkt am Ufer
@@ -276,7 +279,18 @@ export function createVegetation(scene, terrain) {
       if (blocked(P)) continue;
       rocks.push(P.x, P.y, P.z, D[0], D[1], D[2], s, rot, kind);
     }
-    it = { trees: new Float64Array(trees), rocks: new Float64Array(rocks), used: useNo };
+    // Schwebende Felsen (exotische Welten, Besonderheit „Schwebende Felsen“): grosse Brocken hoch über dem Boden
+    if (flora.floaters) {
+      const fr = rng(mixSeed(seed, c.face, c.i, c.j, 17)), n = fr() < 0.45 ? fr.int(1, 3) : 0;
+      for (let i = 0; i < n; i++) {
+        cellDir(c.face, c.i, c.j, N, fr(), fr(), D);
+        const h = terrain.heightDir(D[0], D[1], D[2]), s = 5 + Math.pow(fr(), 1.8) * 26;
+        onGround(Math.max(h, 0), 25 + s * 2 + fr() * 160);
+        if (blocked(P)) continue;
+        floats.push(P.x, P.y, P.z, D[0], D[1], D[2], s, fr() * 6.283, fr.int(0, 2));
+      }
+    }
+    it = { trees: new Float64Array(trees), rocks: new Float64Array(rocks), floats: new Float64Array(floats), used: useNo };
     cache.set(c.key, it);
     return it;
   }
@@ -348,6 +362,8 @@ export function createVegetation(scene, terrain) {
       }
       const ro = it.rocks;
       for (let i = 0; i < ro.length; i += 9) if (dist(ro, i, F) <= FAR * 0.6) place(ro, i, rockKinds[ro[i + 8]]);
+      const fl = it.floats;
+      for (let i = 0; i < fl.length; i += 9) if (dist(fl, i, F) <= FAR) place(fl, i, rockKinds[fl[i + 8]]);
     }
     for (const k of kinds) k.far.finish();
     for (const set of rockKinds) set.finish();

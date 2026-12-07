@@ -71,7 +71,7 @@ export function createShip(scene, terrainRef) {
       if (sp > 5) { v2.copy(f).multiplyScalar(sp * Math.sign(s.vel.dot(f) || 1)); s.vel.lerp(v2, Math.min(1, dt * 0.9)); }
     } else {
       s.thrust = 0;
-      s.vel.addScaledVector(ter().upAt(s.wp, lup), -9.81 * dt);      // Schwerkraft zur Planetenmitte
+      s.vel.addScaledVector(ter().upAt(s.wp, lup), -9.81 * Math.max(0.3, ter().gravity) * dt);      // Schwerkraft zur Planetenmitte (je nach Planet)
       s.vel.multiplyScalar(Math.exp(-0.8 * dt));
     }
     // Weit oben wird alles grösser: mit der Höhe wächst der Massstab der Bewegung, so kommt man in

@@ -4,19 +4,27 @@
    Läuft ohne three.js: im Hauptprogramm (Physik, Pflanzen) und im Web Worker (Gelände-Kacheln) gleich.
    Dieselbe Funktion gilt für jede Entfernung – was man aus dem Orbit sieht, steht beim Landen genau dort.
    Prompt 05b: Kontinente und Ozeane, Gebirgsketten, Hochebenen mit Stufen, Flusstäler (in der Ebene mit
-   Wasser), Einschlagkrater, Schneegrenze nach Breite und Höhe, Polkappen. Das Startgebiet ist immer Land. */
+   Wasser), Einschlagkrater, Schneegrenze nach Breite und Höhe, Polkappen. Das Startgebiet ist immer Land.
+   Prompt 05c: Regeln je Planetentyp aus dem Profil (js/world/planettypes.js): Dünenmeere, Canyons,
+   Eisschollen, Vulkane mit Lava im Krater und Lavaflüssen, Inselketten, Kegelkarst, Kristallgrate,
+   Pilzhut-Hügel, Terrassen, Kraterfelder; Flüssigkeit Wasser, Lava, Säure oder keine. */
 import { makeNoise } from '../core/noise.js';
 import { mixSeed } from '../core/rng.js';
+import { terrainProfile } from './planettypes.js';
 
 export const MAX_RELIEF = 6500;    // grösste Höhe über dem Radius (für Hüllkugeln der Kacheln); Wasser liegt auf 0
 /* Drehachse des Planeten: der Startpunkt (Richtung +Y) liegt damit auf etwa 45° Breite */
 export const PLANET_AXIS = [0, Math.SQRT1_2, Math.SQRT1_2];
 
-export function createShape(seed, radius) {
+export function createShape(seed, radius, profile = null) {
   const R = radius;
+  const P = profile || terrainProfile(null);
+  const SNOW = Number.isFinite(P.snow) ? P.snow : 1e7;
   const nz = makeNoise(seed), nz2 = makeNoise(mixSeed(seed, 7)), nz3 = makeNoise(mixSeed(seed, 13));
   const nzC = makeNoise(mixSeed(seed, 31)), nzW = makeNoise(mixSeed(seed, 37)), nzM = makeNoise(mixSeed(seed, 41));
   const nzP = makeNoise(mixSeed(seed, 43)), nzR = makeNoise(mixSeed(seed, 47));
+  // Rauschen für die Formen der Planetentypen (nur benutzt, wenn der Typ sie hat)
+  const nzX = makeNoise(mixSeed(seed, 53)), nzY = makeNoise(mixSeed(seed, 59));
   const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const fbm = (n, x, y, z, oct) => { let a = 1, f = 1, s = 0, norm = 0; for (let o = 0; o < oct; o++) { s += a * n.n3(x * f, y * f, z * f); norm += a; a *= 0.5; f *= 2; } return s / norm; };
   const CRATER_CELL = 500e3;
@@ -29,48 +37,95 @@ export function createShape(seed, radius) {
     h = Math.imul(h ^ (e | 0), 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16;
     return h >>> 0;
   }
+  const U = 1 / 4294967296;
+
+  /* Nach jedem height(): Liegt die Stelle in Lava ausserhalb des Meeres (Vulkankrater, Lavafluss)? */
+  const info = { liquid: 0 };
 
   /* Kontinent-Wert: > 0 Land, < 0 Meer. Verzerrtes Rauschen (domain warp) gibt unregelmässige Küsten. */
+  const [SL0, SL1] = P.startLand;
   function continent(x, y, z, dy) {
     const s = 1 / 3.2e6, wx = fbm(nzW, x * s, y * s, z * s, 3), wz = fbm(nzW, x * s + 5.2, y * s - 1.3, z * s, 3);
     const k = 1 / 2.4e6;
-    let c = fbm(nzC, x * k + wx * 0.55, y * k, z * k + wz * 0.55, 8) - 0.03;
-    // Startgebiet (Richtung +Y): bis ~80 km sicher Land, bis 400 km weich auslaufend
-    const boost = 1 - sstep(80e3, 400e3, Math.acos(Math.min(1, dy)) * R);
+    let c = fbm(nzC, x * k + wx * 0.55, y * k, z * k + wz * 0.55, 8) - P.sea;
+    // Inselketten: kleine Inseln entlang langer Bögen (Ozeanwelten)
+    if (P.islands) {
+      const arc = 1 - sstep(0, 0.18, Math.abs(fbm(nzY, x / 900e3, y / 900e3, z / 900e3, 3)));
+      const isl = fbm(nzX, x / 60e3, y / 60e3, z / 60e3, 6);
+      c = Math.max(c, (isl * 0.9 + arc * 0.42 - 0.5) * 0.5 * P.islands);
+    }
+    // Startgebiet (Richtung +Y): sicher Land, weich auslaufend
+    const boost = 1 - sstep(SL0, SL1, Math.acos(Math.min(1, dy)) * R);
     if (boost > 0) c += (Math.max(c, 0.09) - c) * boost;
     contBoost = boost;
     return c;
   }
   let contBoost = 0;
 
-  /* Einschlagkrater: höchstens einer je 500-km-Würfel, ganz in seinem Würfel (dann reicht ein Nachschlagen) */
-  function crater(x, y, z) {
-    const ix = Math.floor(x / CRATER_CELL), iy = Math.floor(y / CRATER_CELL), iz = Math.floor(z / CRATER_CELL);
-    const hs = hash4(ix, iy, iz, 31);
-    if ((hs & 1023) / 1024 > 0.45) return 0;
+  /* Einschlagkrater: höchstens einer je Würfel (Kantenlänge cell), ganz in seinem Würfel (dann reicht ein Nachschlagen) */
+  function crater(x, y, z, cell, chance, r0, r1, salt) {
+    const ix = Math.floor(x / cell), iy = Math.floor(y / cell), iz = Math.floor(z / cell);
+    const hs = hash4(ix, iy, iz, salt);
+    if ((hs & 1023) / 1024 > chance) return 0;
     // Zufallszahlen aus dem Hash, ohne Hilfsobjekte (läuft für jede Ecke jeder Kachel)
-    const rad = 6e3 + 36e3 * hash4(hs, 1, 0, 0) / 4294967296;
-    let cx = (ix + hash4(hs, 2, 0, 0) / 4294967296) * CRATER_CELL, cy = (iy + hash4(hs, 3, 0, 0) / 4294967296) * CRATER_CELL, cz = (iz + hash4(hs, 4, 0, 0) / 4294967296) * CRATER_CELL;
+    const rad = r0 + (r1 - r0) * hash4(hs, 1, 0, 0) * U;
+    let cx = (ix + hash4(hs, 2, 0, 0) * U) * cell, cy = (iy + hash4(hs, 3, 0, 0) * U) * cell, cz = (iz + hash4(hs, 4, 0, 0) * U) * cell;
     const l = Math.hypot(cx, cy, cz) / R; cx /= l; cy /= l; cz /= l;          // auf die Kugel
     const m = rad * 1.7;
-    if (cx - ix * CRATER_CELL < m || (ix + 1) * CRATER_CELL - cx < m || cy - iy * CRATER_CELL < m || (iy + 1) * CRATER_CELL - cy < m || cz - iz * CRATER_CELL < m || (iz + 1) * CRATER_CELL - cz < m) return 0;
+    if (cx - ix * cell < m || (ix + 1) * cell - cx < m || cy - iy * cell < m || (iy + 1) * cell - cy < m || cz - iz * cell < m || (iz + 1) * cell - cz < m) return 0;
     const q = Math.hypot(x - cx, y - cy, z - cz) / rad;
     if (q > 1.6) return 0;
-    const depth = rad * (0.012 + 0.008 * hash4(hs, 5, 0, 0) / 4294967296);
+    const depth = rad * (0.012 + 0.008 * hash4(hs, 5, 0, 0) * U) * (salt !== 31 ? 2.5 : 1);    // kleine Krater (Kraterfelder) sind steiler
     const bowl = q < 1 ? q * q - 1 : 0, rim = Math.exp(-(((q - 1) / 0.22) ** 2));
     const peak = rad > 22e3 ? Math.exp(-((q / 0.12) ** 2)) * 0.55 : 0;
     return (bowl + rim * 0.45 + peak) * depth;
   }
 
+  /* Vulkan: Kegel mit eingesenktem Krater, darin Lava (setzt info.liquid) */
+  const VOLC_CELL = 300e3;
+  function volcano(x, y, z) {
+    const ix = Math.floor(x / VOLC_CELL), iy = Math.floor(y / VOLC_CELL), iz = Math.floor(z / VOLC_CELL);
+    const hs = hash4(ix, iy, iz, 77);
+    if ((hs & 1023) / 1024 > 0.6) return 0;
+    const rad = 22e3 + 30e3 * hash4(hs, 1, 0, 0) * U, H = 1800 + 2600 * hash4(hs, 6, 0, 0) * U;
+    let cx = (ix + hash4(hs, 2, 0, 0) * U) * VOLC_CELL, cy = (iy + hash4(hs, 3, 0, 0) * U) * VOLC_CELL, cz = (iz + hash4(hs, 4, 0, 0) * U) * VOLC_CELL;
+    const l = Math.hypot(cx, cy, cz) / R; cx /= l; cy /= l; cz /= l;
+    const m = rad * 1.3;
+    if (cx - ix * VOLC_CELL < m || (ix + 1) * VOLC_CELL - cx < m || cy - iy * VOLC_CELL < m || (iy + 1) * VOLC_CELL - cy < m || cz - iz * VOLC_CELL < m || (iz + 1) * VOLC_CELL - cz < m) return 0;
+    let q = Math.hypot(x - cx, y - cy, z - cz) / rad;
+    if (q > 1.2) return 0;
+    // Rinnen an den Flanken (Lavarinnen) brechen den glatten Kegel auf
+    q *= 1 + 0.06 * nzY.n3(x / 2500, y / 2500, z / 2500);
+    const cone = H * Math.pow(1 - sstep(0.08, 1.15, q), 1.7);
+    const crater = 0.12;
+    if (q < crater) {
+      // Kraterboden: flach, mit Lava gefüllt
+      const floor = H * Math.pow(1 - sstep(0.08, 1.15, crater), 1.7) - 260;
+      const k = sstep(crater * 0.65, crater, q);
+      if (k < 0.5) info.liquid = 1;
+      return floor + (cone - floor) * k;
+    }
+    return cone;
+  }
+
+  /* Dünen-Gebiete (Sandmeere): 0..1 */
+  function duneMask(x, y, z) { return sstep(0.02, 0.22, fbm(nzX, x / 450e3 + 3, y / 450e3, z / 450e3, 3)); }
+  /* Maria (tote Welten ab ~500 km Radius): grosse, glatte, dunkle Basalt-Ebenen – aus dem All das Gesicht des Mondes */
+  function mariaMask(x, y, z) {
+    if (!P.maria) return 0;
+    return sstep(0.06, 0.32, fbm(nzW, x / 320e3 + 5.3, y / 320e3, z / 320e3 - 1.7, 4)) * P.maria;
+  }
+
   /* Höhe in Metern über dem Radius (unter 0 = Meeresboden). dx,dy,dz: Richtung (Länge 1).
      detail: 0 lässt die feinsten Wellen weg (für weit entfernte, grobe Kacheln). */
   function height(dx, dy, dz, detail = 1) {
+    info.liquid = 0;
     const x = dx * R, y = dy * R, z = dz * R;
     const c = continent(x, y, z, dy), boost = contBoost;
     // Grundform: flache Küstenebenen, die ins Landesinnere ansteigen; Schelf und Tiefsee
     // (an der Küste steigt es zügig an, sonst entstehen kilometerbreite Sandflächen)
     const cu = Math.min(1, Math.abs(c) / 0.005), coast = 1 - (1 - cu) * (1 - cu);
-    let h = c >= 0 ? 1150 * sstep(0, 0.42, c) + 55 * coast : -3800 * sstep(0, 0.28, -c) - 45 * coast;
+    let h = c >= 0 ? P.landH * sstep(0, 0.42, c) + 55 * coast : -P.deepH * sstep(0, 0.28, -c) - 45 * coast;
     const land = sstep(-0.005, 0.03, c);
 
     // Hügel, Täler und Bergrücken der Gegend (wie bisher im Startgebiet)
@@ -80,11 +135,11 @@ export function createShape(seed, radius) {
     const ridge = rr * rr * rr * 220 * sstep(0.1, 0.45, nz3.n3(x / 6000 + 3, y / 6000, z / 6000));
     const fine = detail ? fbm(nz2, x / 30, y / 30, z / 30, 3) * 0.9 : 0;
     const valley = Math.abs(fbm(nz2, x / 900, y / 900, z / 900, 3));
-    h += land * (big + hills * (0.4 + valley) + ridge - (1 - Math.min(1, valley * 3)) * 7) + fine;
+    h += land * (big + hills * (0.4 + valley) + ridge - (1 - Math.min(1, valley * 3)) * 7) * P.hills + fine;
 
     // Gebirgsketten: entlang der Null-Linien eines groben Rauschens (lange, schmale Bänder), darin Grate
     const cn = fbm(nzM, x / 1.7e6 + 3, y / 1.7e6, z / 1.7e6 - 2, 4);
-    const chain = (1 - sstep(0, 0.1, Math.abs(cn))) * sstep(0.015, 0.1, c) * (1 - boost * 0.6);
+    const chain = (1 - sstep(0, 0.1, Math.abs(cn))) * sstep(0.015, 0.1, c) * (1 - boost * 0.6) * Math.min(1, P.chains * 1.5);
     if (chain > 0.001) {
       let s = 0, a = 1, f = 1 / 42000, w = 1, norm = 0;
       const oct = detail ? 8 : 6;
@@ -95,38 +150,125 @@ export function createShape(seed, radius) {
         n *= n * w; w = Math.min(1, n * 1.7);
         s += n * a; norm += a; a *= 0.5; f *= 2.03;
       }
-      h += chain * Math.pow(s / norm, 1.7) * 5200 + chain * chain * 250;     // hohe Grate, tiefe Täler dazwischen
+      h += (chain * Math.pow(s / norm, 1.7) * 5200 + chain * chain * 250) * Math.min(1, P.chains);     // hohe Grate, tiefe Täler dazwischen
+    }
+
+    // Kegelkarst: runde, steile Türme in Gruppen (Dschungel)
+    if (P.karst && land > 0) {
+      const zone = sstep(-0.1, 0.25, nzY.n3(x / 40e3, y / 40e3, z / 40e3));
+      if (zone > 0) {
+        const t = sstep(0.2, 0.62, fbm(nzX, x / 650, y / 650, z / 650, 2));
+        h += land * zone * Math.pow(t, 0.6) * 240 * P.karst;
+      }
+    }
+    // Kristallgrate: scharfe, kantige Kämme (Kristallwelten), dazwischen glatte Ebenen
+    if (P.spikes && land > 0) {
+      const zone = sstep(-0.15, 0.3, nzY.n3(x / 70e3, y / 70e3, z / 70e3));
+      if (zone > 0) {
+        let s = 0, a = 1, f = 1 / 1400;
+        const oct = detail ? 4 : 3;
+        for (let o = 0; o < oct; o++) { let n = 1 - Math.abs(nzX.n3(x * f + o * 3.7, y * f, z * f - o * 1.9)); n = n * n * n * n; s += n * a; a *= 0.45; f *= 2.3; }
+        h += land * zone * s * 420 * P.spikes;
+      }
+    }
+    // Pilzhut-Hügel: runde Kuppen mit flachem Dach und steilem Rand, dazwischen weiche Buckel
+    if (P.domes && land > 0) {
+      const v = fbm(nzX, x / 1500, y / 1500, z / 1500, 3);
+      h += land * P.domes * (sstep(0.12, 0.26, v) * 150 + sstep(-0.3, 0.5, nzY.n3(x / 300, y / 300, z / 300)) * 18);
     }
 
     // Hochebenen mit Stufen (Tafelberge) im Landesinneren
-    const pm = sstep(0.3, 0.5, nzP.n3(x / 1.1e6, y / 1.1e6, z / 1.1e6)) * sstep(0.08, 0.16, c) * (1 - chain) * (1 - boost);
+    const pk = P.plateaus > 1 ? (P.plateaus - 1) * 0.2 : 0;
+    const pm = sstep(0.3 - pk, 0.5 - pk, nzP.n3(x / 1.1e6, y / 1.1e6, z / 1.1e6)) * sstep(0.08, 0.16, c) * (1 - chain) * (1 - boost) * Math.min(1, P.plateaus);
     if (pm > 0.001) {
       h += pm * 650;
-      const st = 140, k = h / st, fl = Math.floor(k);
+      const st = P.step, k = h / st, fl = Math.floor(k);
       h += ((fl + sstep(0.28, 0.72, k - fl)) * st - h) * pm * 0.7;     // Stufen mit gerundeter Kante und Hang statt Wand
+    }
+    // Terrassen überall auf dem Land (exotische Welten)
+    if (P.terraces && h > 0) {
+      const st = 70 + 40 * nzY.n3(x / 20e3, y / 20e3, z / 20e3), k = h / st, fl = Math.floor(k);
+      h += ((fl + sstep(0.35, 0.65, k - fl)) * st - h) * 0.8 * land * P.terraces;
+    }
+
+    // Dünenmeere: lange Dünenkämme quer zum Wind (Ebenen parallel durch die Kugel → am Ort parallele Kämme)
+    if (P.dunes && land > 0) {
+      const dm = duneMask(x, y, z) * land * (1 - chain);
+      if (dm > 0.001) {
+        const warp = fbm(nzY, x / 3000, y / 3000, z / 3000, 2) * 2.2;
+        const ph = (x * 0.62 + y * 0.18 + z * 0.76) / 650 + warp;
+        const f = ph - Math.floor(ph);
+        const dune = f < 0.72 ? sstep(0, 0.72, f) : 1 - sstep(0.72, 1, f);       // flache Luvseite, steile Leeseite
+        const ripple = detail ? Math.sin((x * 0.7 - z * 0.71) / 9) * 0.25 : 0;
+        h += dm * (dune * 38 * (0.6 + 0.5 * nzX.n3(x / 5000, y / 5000, z / 5000)) + ripple) * P.dunes;
+      }
     }
 
     // Flüsse: schmale Täler entlang der Null-Linien eines Rauschens; in der Ebene bis unter den Meeresspiegel (Wasser)
-    const rv = 1 - Math.abs(fbm(nzR, x / 160e3, y / 160e3, z / 160e3, 4));
-    if (rv > 0.85 && land > 0) {
-      h -= sstep(0.85, 0.99, rv) * land * Math.min(Math.max(h, 0), 160) * 0.4;
-      h -= sstep(0.972, 0.99, rv) * land * (Math.max(h, 0) + 4) * (1 - sstep(25, 60, h));
+    if (P.rivers) {
+      const rv = 1 - Math.abs(fbm(nzR, x / 160e3, y / 160e3, z / 160e3, 4));
+      if (rv > 0.85 && land > 0) {
+        h -= sstep(0.85, 0.99, rv) * land * Math.min(Math.max(h, 0), 160) * 0.4;
+        h -= sstep(0.972, 0.99, rv) * land * (Math.max(h, 0) + 4) * (1 - sstep(25, 60, h));
+      }
+    }
+    // Canyons: tiefe Schluchten mit Stufen in den Wänden
+    if (P.canyons && h > 0) {
+      const cv = 1 - Math.abs(fbm(nzY, x / 240e3 + 9, y / 240e3, z / 240e3, 4));
+      if (cv > 0.9) {
+        const depth = sstep(0.9, 0.975, cv) * 620 * P.canyons, st = 55, k = depth / st, fl = Math.floor(k);
+        h -= (fl + sstep(0.15, 0.4, k - fl)) * st * Math.min(1, land * 2) * (1 - boost);
+      }
+    }
+    // Lavaflüsse: schmale, flache Rinnen voller Lava, die über das ganze Land ziehen
+    if (P.lavaRivers && land > 0) {
+      const lv = 1 - Math.abs(fbm(nzR, x / 120e3, y / 120e3, z / 120e3, 4));
+      if (lv > 0.94) {
+        const bed = sstep(0.94, 0.975, lv);
+        h -= bed * 12 * land;
+        if (lv > 0.968) info.liquid = 1;
+      }
     }
 
-    h += crater(x, y, z) * (1 - boost);
+    // Maria: tiefer und glatter als das Hochland (Hügel werden flach geflossen)
+    const mare = mariaMask(x, y, z);
+    if (mare > 0) h = h * (1 - 0.8 * mare) - 650 * mare * (1 - boost);
+    // Einschlagbecken (tote Welten): wenige, sehr grosse Krater, aus dem All gut zu sehen
+    if (P.smallCraters) h += crater(x, y, z, 600e3, 0.9 * P.smallCraters, 30e3, 95e3, 43) * 0.45 * (1 - boost);
+    const cr = P.craters ? crater(x, y, z, CRATER_CELL, Math.min(0.95, 0.45 * P.craters), 6e3, 42e3, 31) : 0;
+    h += (cr + (P.smallCraters ? crater(x, y, z, 70e3, 0.85 * P.smallCraters, 2e3, 10e3, 37) + crater(x, y, z, 17e3, 0.7 * P.smallCraters, 400, 2800, 41) : 0)) * (1 - boost);
+    if (P.volcanoes) {
+      const v = volcano(x, y, z);
+      if (v) h = Math.max(h, 0) + v * (1 - boost);
+    }
+    if (boost > 0.5) info.liquid = 0;           // am Startpunkt keine Lava
     return h;
   }
 
-  /* Sichtbarer Boden: über dem Meer liegt die Wasseroberfläche auf Höhe 0 */
-  function ground(dx, dy, dz, detail = 1) { return Math.max(0, height(dx, dy, dz, detail)); }
+  /* Sichtbarer Boden zu einer schon bekannten Höhe: über dem Meer die Flüssigkeit auf Höhe 0, auf Eisschollen
+     das Eis etwas darüber; ohne Flüssigkeit der Grund selbst */
+  function surface(dx, dy, dz, h) {
+    if (P.liquid === 'none') return h;
+    if (h >= 0) return h;
+    if (P.floes) return 1.1 * ice(dx, dy, dz);
+    return 0;
+  }
+  function ground(dx, dy, dz, detail = 1) { return surface(dx, dy, dz, height(dx, dy, dz, detail)); }
 
   /* Breite als Sinus (0 = Äquator, 1 = Pol) und Schneegrenze (m) */
   function snowLine(dx, dy, dz) {
     const lat = Math.abs(dx * PLANET_AXIS[0] + dy * PLANET_AXIS[1] + dz * PLANET_AXIS[2]);
-    return 3300 - 3500 * sstep(0.74, 0.985, lat);
+    return SNOW - 3500 * sstep(0.74, 0.985, lat);
   }
-  /* Meereis an den Polen */
+  /* Eis auf dem Meer: an den Polen (Erde), auf Eiswelten überall als Schollen mit Rissen und offenen Stellen */
   function ice(dx, dy, dz) {
+    if (P.floes) {
+      const x = dx * R, y = dy * R, z = dz * R;
+      const crack = 1 - Math.abs(fbm(nzX, x / 900, y / 900, z / 900, 3)), crack2 = 1 - Math.abs(nzY.n3(x / 260, y / 260, z / 260));
+      const open = sstep(-0.42, -0.3, fbm(nzY, x / 40e3, y / 40e3, z / 40e3, 3));
+      return open * (1 - sstep(0.93, 0.975, crack)) * (1 - sstep(0.95, 0.985, crack2));
+    }
+    if (!P.polarIce) return 0;
     const lat = Math.abs(dx * PLANET_AXIS[0] + dy * PLANET_AXIS[1] + dz * PLANET_AXIS[2]);
     return sstep(0.968, 0.978, lat + nz.n3(dx * 40, dy * 40, dz * 40) * 0.008);
   }
@@ -147,20 +289,30 @@ export function createShape(seed, radius) {
     const alpine = sstep(tree - 400, sl, h) * 0.5;
     let dirt = Math.min(1, Math.max(patch * 0.85, path) + alpine) * (1 - rock);
     let grass = Math.max(0, 1 - dirt - rock);
-    // Sand an flachen Ufern
-    const sand = (1 - sstep(2, 7 + wd * 0.02, h + nH * 2.5)) * (1 - sstep(0.12, 0.3, slope));
+    // Karge Welten: statt Bewuchs nackter Boden (bei teilweise kargen bleiben Flecken mit Bewuchs)
+    if (P.barren) {
+      const keep = P.barren < 1 ? sstep(0.25, 0.6, nz3.n3(x / 900, y / 900, z / 900) * (1 - P.barren) * 2.5 + nH * 0.2) : 0;
+      const moved = grass * (1 - keep);
+      grass -= moved; dirt += moved;
+    }
+    // Sand an flachen Ufern (bei Welten ohne Flüssigkeit nicht)
+    let sand = P.sandBand ? (1 - sstep(2 * P.sandBand, (7 + wd * 0.02) * P.sandBand, h + nH * 2.5)) * (1 - sstep(0.12, 0.3, slope)) : 0;
+    // Dünen und Sandmeere
+    if (P.dunes) sand = Math.max(sand, sstep(0.25, 0.7, duneMask(x, y, z)) * (1 - sstep(0.2, 0.4, slope)) * (1 - sstep(600, 1100, h)));
+    // Kristallwelten: glitzernde Salz- und Glasflächen in den Senken
+    if (P.spikes) sand = Math.max(sand, sstep(0.2, 0.5, -nzY.n3(x / 70e3, y / 70e3, z / 70e3)) * (1 - sstep(0.1, 0.3, slope)) * (1 - sstep(200, 500, h)));
     grass *= 1 - sand; dirt *= 1 - sand; rock *= 1 - sand;
     // Schnee über der Schneegrenze (an steilen Wänden bleibt Fels), Meereis an den Polen
     // Ab etwa 40° Neigung hält sich kaum noch Schnee – dort zeigen sich die Felswände (mit etwas Rauschen, damit die Kante nicht glatt verläuft)
     let snow = sstep(sl - 160, sl + 160 + wd, h + nH * 140) * (1 - sstep(0.2, 0.36, slope + nH * 0.05));
-    if (h < 0) snow = Math.max(snow, ice(dx, dy, dz));
+    if (h < 0 && P.liquid !== 'none') snow = Math.max(snow, ice(dx, dy, dz));
     const k = 1 - snow;
     out[0] = grass * k; out[1] = dirt * k; out[2] = rock * k; out[3] = sand * k; out[4] = snow;
     return out;
   }
 
-  /* Wasser an dieser Stelle (0/1, Meer ohne Eis) */
-  function water(dx, dy, dz, h) { return h < 0 ? 1 - ice(dx, dy, dz) : 0; }
+  /* Flüssigkeit an dieser Stelle (0/1, Meer ohne Eis); Lava in Kratern und Rinnen zählt nur über info.liquid */
+  function water(dx, dy, dz, h) { return h < 0 && P.liquid !== 'none' ? 1 - ice(dx, dy, dz) : 0; }
 
   /* Grossflächige Farbschwankung (Wiesen mal satter, mal trockener) */
   function tint(dx, dy, dz, out, spacing = 0) {
@@ -168,10 +320,15 @@ export function createShape(seed, radius) {
     const v = nz2.n3(x / 260, y / 260, z / 260) * (1 - sstep(150, 900, spacing)), v2 = spacing < 200 ? nz.n3(x / 55, y / 55, z / 55) * (1 - sstep(25, 200, spacing)) : 0;
     const v3 = nzW.n3(x / 90e3, y / 90e3, z / 90e3) * 0.12;      // ganze Landstriche etwas anders
     out[0] = 1 + v * 0.1 + v2 * 0.04 + v3; out[1] = 1 + v * 0.06 + v2 * 0.05 + v3 * 0.3; out[2] = 1 - v * 0.05 - v3 * 0.5;
+    if (P.maria) {
+      // Maria dunkel und leicht bläulich, Hochland heller (wie die hellen und dunklen Flecken eines Mondes)
+      const m = mariaMask(x, y, z), hi = 1 + 0.18 * (1 - m);
+      out[0] *= (1 - 0.5 * m) * hi; out[1] *= (1 - 0.48 * m) * hi; out[2] *= (1 - 0.42 * m) * hi;
+    }
     return out;
   }
 
-  return { seed, radius, height, ground, weights, water, tint, snowLine, nz, nz2, nz3 };
+  return { seed, radius, profile: P, info, height, ground, surface, weights, water, ice, tint, snowLine, nz, nz2, nz3 };
 }
 
 /* ---------- Würfel-Kugel ----------

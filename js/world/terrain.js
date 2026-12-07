@@ -9,19 +9,20 @@
    über Richtungen (groundDir, heightDir, slopeDir, weightsDir); heightAt(x, z) gilt nur rund um den
    Startpunkt, wo „oben“ +Y ist (Aussenposten, Hauptmenü).
    Über dem Meer zeigt die Kachel die Wasseroberfläche (Höhe 0) mit Wellen und Schaum (06b); zu Fuss schwimmt man darin.
-   Alles kommt aus dem Seed der Welt (js/world/planetshape.js). */
+   Alles kommt aus dem Seed der Welt (js/world/planetshape.js).
+   Prompt 05c: Jeder Planet hat seinen Radius und sein Profil (js/world/planettypes.js): Bodenfarben je
+   Schicht, Flüssigkeit (Wasser, Säure oder glühende Lava), glatter Fels auf Kristallwelten. */
 import * as THREE from 'three';
 import { anchor, release, origin } from '../core/origin.js';
 import { makeGroundTextures } from '../render/textures.js';
 import { camera, quality } from '../render/renderer.js';
 import { createShape, cubeToSphere, MAX_RELIEF } from './planetshape.js';
+import { terrainProfile } from './planettypes.js';
 import { buildTile } from './tilebuild.js';
 import { tangentBasis } from './sphere.js';
 
-export const RADIUS = 2600000;      // Radius der „Erde“ (m), wie im Steckbrief des Heimatsystems
+export const RADIUS = 2600000;      // Radius der „Erde“ (m), wie im Steckbrief des Heimatsystems (andere Planeten: eigener Radius)
 const SEGS = 32;                    // Felder je Kachelseite
-const FACE_SIZE = RADIUS * Math.PI / 2;   // Bogenlänge einer Würfelseite (m)
-const sizeAt = (level) => FACE_SIZE / 2 ** level;
 
 /* ---------- Boden-Material: Gras, Erde, Fels mit Detail-Texturen, in der Ferne weich gemittelt ---------- */
 let groundTex = null;
@@ -34,6 +35,39 @@ export const waterU = {
   uWaterShallow: { value: new THREE.Color(0.045, 0.2, 0.22) }, uWaterDeep: { value: new THREE.Color(0.01, 0.045, 0.1) },
   uWet: { value: 0 },
 };
+/* Farben des Bodens je Planet (05c): Faktoren auf die Textur-Farben von Bewuchs, Erde und Fels, dazu Sand und
+   Schnee/Eis als feste Farbe, Glätte des Felsens, Lava statt Wasser */
+const groundU = {
+  uMulG: { value: new THREE.Vector3(1, 1, 1) }, uMulD: { value: new THREE.Vector3(1, 1, 1) }, uMulR: { value: new THREE.Vector3(1, 1, 1) },
+  uSand: { value: new THREE.Vector3(0.46, 0.34, 0.19) }, uSnow: { value: new THREE.Vector3(0.84, 0.87, 0.92) },
+  uRoughR: { value: 1 }, uLava: { value: 0 }, uLavaCol: { value: new THREE.Vector3(1, 0.3, 0.05) },
+};
+/* Mittlere Farbe einer Textur (linear), für die Umrechnung Ziel-Farbe → Faktor */
+function textureAverage(tex) {
+  const c = tex.image, g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height).data;
+  const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  const sum = [0, 0, 0];
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4 * 37) { sum[0] += lin(d[i]); sum[1] += lin(d[i + 1]); sum[2] += lin(d[i + 2]); n++; }
+  return sum.map((v) => v / n);
+}
+let texAvg = null;
+/* Wasser- oder Lavafarbe und Bodenfarben aus dem Profil des Planeten */
+export function setGroundLook(profile) {
+  groundTex ??= makeGroundTextures();
+  texAvg ??= { g: textureAverage(groundTex.grass.map), d: textureAverage(groundTex.dirt.map), r: textureAverage(groundTex.rock.map) };
+  const C = profile.colors;
+  const f = (target, avg, out) => (target ? out.set(target[0] / avg[0], target[1] / avg[1], target[2] / avg[2]) : out.set(1, 1, 1));
+  f(C?.cover, texAvg.g, groundU.uMulG.value); f(C?.dirt, texAvg.d, groundU.uMulD.value); f(C?.rock, texAvg.r, groundU.uMulR.value);
+  groundU.uSand.value.set(...(C?.sand || [0.46, 0.34, 0.19]));
+  groundU.uSnow.value.set(...(C?.snow || [0.84, 0.87, 0.92]));
+  groundU.uRoughR.value = profile.roughRock;
+  groundU.uLava.value = profile.liquid === 'lava' ? 1 : 0;
+  waterU.uWaves.value = profile.liquid === 'lava' ? 0 : 1;
+  setWaterColor(profile.liquidCol);
+}
+/* Farb-Faktor des Felsens (für Felsbrocken, damit sie zum Boden passen) */
+export const rockTint = () => groundU.uMulR.value;
 /* Wasserfarbe des Planeten (Farbe aus dem Steckbrief, z. B. '#2a7fb0'); flach heller und grünlicher, tief dunkel */
 export function setWaterColor(hex) {
   const c = new THREE.Color(hex || '#2f86a8');
@@ -48,7 +82,7 @@ function groundMaterial() {
     Object.assign(sh.uniforms, {
       tGrass: { value: T.grass.map }, tDirt: { value: T.dirt.map }, tRock: { value: T.rock.map },
       nGrass: { value: T.grass.normal }, nDirt: { value: T.dirt.normal }, nRock: { value: T.rock.normal },
-      uTexOrigin: texOrigin, uCenter: planetCenter, ...waterU,
+      uTexOrigin: texOrigin, uCenter: planetCenter, ...waterU, ...groundU,
     });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
@@ -68,6 +102,8 @@ function groundMaterial() {
       .replace('#include <common>', `#include <common>
         uniform sampler2D tGrass, tDirt, tRock, nGrass, nDirt, nRock;
         uniform float uWaterTime, uWaves, uWet; uniform vec3 uWaterShallow, uWaterDeep;
+        uniform vec3 uMulG, uMulD, uMulR, uSand, uSnow, uLavaCol; uniform float uRoughR, uLava;
+        float lavaGlow = 0.0;
         varying vec3 vW; varying vec4 vW2; varying vec3 vTP; varying vec3 vTN; varying vec3 vUp;
         vec3 TW; vec3 detN; float wSand; float wSnow; float wWater; vec3 waterN; float foam; vec2 wDet;
         // Wellen: Summe gerichteter Wellen (Tiefwasser: Geschwindigkeit nach Wellenlänge). Die Wellenzahlen sind
@@ -118,11 +154,12 @@ function groundMaterial() {
           TW = mix(wgt, w2, fd);
           detN = (nG * TW.x * 0.6 + nD * (TW.y + wSand * 0.5) + nRk * (TW.z * 1.3 + wSnow * 0.35)) * fd;
         }
+        cG *= uMulG; cD *= uMulD; cR *= uMulR;          // Farben des Planeten (Erde: 1)
         // Sand und Schnee: Farbe aus der Erd- bzw. Fels-Textur abgeleitet (Helligkeit), damit sie nicht flach wirken
         float lD = dot(cD, vec3(0.333)) / max(dot(avgOf(tDirt), vec3(0.333)), 1e-3);
         float lR = dot(cR, vec3(0.333)) / max(dot(avgOf(tRock), vec3(0.333)), 1e-3);
         // Sand eher dunkel und satt: helle Farben bleicht die Tonwert-Abbildung (ACES) in der Sonne zu Grau aus
-        vec3 cSand = vec3(0.46, 0.34, 0.19) * (0.8 + 0.2 * lD);
+        vec3 cSand = uSand * (0.8 + 0.2 * lD);
         // Felswände: grosse Flecken und waagrechte Gesteinsschichten, damit sie auch von weitem nicht grau und flach wirken.
         // Schichtabstand 35 m teilt 1050 m (Periode der Textur-Koordinaten) → kein Sprung beim Verschieben des Ursprungs.
         // Die Schichten blenden in der Ferne aus (sonst feine Streifen / Moiré).
@@ -138,13 +175,25 @@ function groundMaterial() {
             TW *= k; wSand *= k; wSnow = ws;
           }
         }
-        vec3 cSnow = vec3(0.84, 0.87, 0.92) * (0.9 + 0.1 * lR);
+        vec3 cSnow = uSnow * (0.9 + 0.1 * lR);
         diffuseColor.rgb *= cG * TW.x + cD * TW.y + cR * TW.z + cSand * wSand + cSnow * wSnow;
         // Nasser Boden bei Regen: dunkler und glänzender (Fels und Erde mehr als Gras)
         diffuseColor.rgb *= 1.0 - uWet * (0.18 + 0.2 * (TW.y + TW.z + wSand));
         // Wasser (Meer, Flüsse in der Ebene): Farbe nach Tiefe (Küste hell, Tiefsee dunkel), Wellen, Schaum an der Küste
         waterN = normalize(vUp); foam = 0.0; wDet = vec2(0.0);
-        if (wWater > 0.0) {
+        if (wWater > 0.0 && uLava > 0.5) {
+          // Lava: dunkle Krusten-Schollen auf glühender Schmelze, die langsam weiterzieht; in der Ferne ein gleichmässiges Glühen
+          float dist = length(vViewPosition);
+          float near = 1.0 - smoothstep(600.0, 3000.0, dist);
+          vec3 o1 = vec3(uWaterTime * 0.25, 0.0, uWaterTime * 0.17);
+          float n1 = dot(tri(tDirt, vTP * 0.35 + o1, pw, 9.0).rgb, vec3(0.333)) / max(dot(avgOf(tDirt), vec3(0.333)), 1e-3);
+          float n2 = dot(tri(tRock, vTP * 0.2 - o1 * 0.4, pw, 13.0).rgb, vec3(0.333)) / max(dot(avgOf(tRock), vec3(0.333)), 1e-3);
+          float crust = mix(0.55, smoothstep(0.9, 1.25, n1 * 0.55 + n2 * 0.6), near);
+          float pulse = 0.85 + 0.15 * sin(uWaterTime * 0.9 + n2 * 5.0);
+          lavaGlow = (1.0 - crust) * wWater * pulse * (0.6 + 0.4 * (1.0 - smoothstep(0.0, 0.3, vW2.w)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.025, 0.02, 0.02), wWater);
+          detN *= 1.0 - wWater * 0.6;
+        } else if (wWater > 0.0) {
           float depth = vW2.w * 600.0;
           vec3 wc = mix(uWaterShallow, uWaterDeep, smoothstep(0.0, 0.45, vW2.w));
           float dist = length(vViewPosition);
@@ -174,8 +223,10 @@ function groundMaterial() {
           diffuseColor.rgb = mix(diffuseColor.rgb, wc, wWater);
           detN *= 1.0 - wWater;
         }`)
-      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(roughness * (0.98 * TW.x + 0.93 * TW.y + 0.78 * TW.z + 0.97 * wSand + 0.6 * wSnow) * (1.0 - uWet * 0.45),
-          mix(0.05 + 0.05 * smoothstep(400.0, 4000.0, length(vViewPosition)), 0.7, foam), wWater);`)
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(roughness * (0.98 * TW.x + 0.93 * TW.y + 0.78 * TW.z * uRoughR + 0.97 * wSand + 0.6 * wSnow) * (1.0 - uWet * 0.45),
+          uLava > 0.5 ? 0.8 : mix(0.05 + 0.05 * smoothstep(400.0, 4000.0, length(vViewPosition)), 0.7, foam), wWater);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += uLavaCol * lavaGlow * 6.0;`)
       .replace('#include <normal_fragment_maps>', `
         { vec3 n0 = normalize(vTN); vec3 ta = normalize(vec3(pw.y + pw.z, 0.0, pw.x));
           vec3 t0 = normalize(ta - n0 * dot(n0, ta)); vec3 b0 = cross(t0, n0);
@@ -205,9 +256,14 @@ function startWorkers() {
 const PER_WORKER = 2;
 
 /* ---------- Gelände ---------- */
-export function createTerrain(scene, seed) {
-  const R = RADIUS;
-  const shape = createShape(seed, R);
+/* opts: { radius (m), profile (aus terrainProfile), gravity (1 = Erde), home (Heimatwelt mit Aussenposten) } */
+export function createTerrain(scene, seed, opts = {}) {
+  const R = opts.radius || RADIUS;
+  const profile = opts.profile || terrainProfile(null);
+  const FACE_SIZE = R * Math.PI / 2;   // Bogenlänge einer Würfelseite (m)
+  const sizeAt = (level) => FACE_SIZE / 2 ** level;
+  const shape = createShape(seed, R, profile);
+  setGroundLook(profile);
   const mat = groundMaterial();
   const group = new THREE.Group();
   scene.add(group);
@@ -236,6 +292,7 @@ export function createTerrain(scene, seed) {
   function waterDepth(p) {
     dirOf(p, d);
     const h = shape.height(d[0], d[1], d[2]);
+    if (profile.liquid !== 'water' && profile.liquid !== 'acid') return 0;     // auf Lava läuft man (noch) über die Kruste
     return h < 0 && shape.water(d[0], d[1], d[2], h) > 0.5 ? -h : 0;
   }
   function altitude(p) { const l = dirOf(p, d); return l - R - shape.ground(d[0], d[1], d[2]); }
@@ -295,7 +352,7 @@ export function createTerrain(scene, seed) {
     const K = quality.terrainK ?? 2.4;
     const sp = n.level ? K * sizeAt(n.level - 1) : 1e12;
     return {
-      seed, radius: R, face: n.face, u0: n.u0, v0: n.v0, s: n.s, segs: SEGS,
+      seed, radius: R, profile, face: n.face, u0: n.u0, v0: n.v0, s: n.s, segs: SEGS,
       range: [sp * 0.62, sp * 0.94], skirt: Math.max(3, n.size / SEGS * 0.8),
       detail: n.size / SEGS < 60 ? 1 : 0,
     };
@@ -447,7 +504,7 @@ export function createTerrain(scene, seed) {
   function clear() { alive = false; roots.forEach(dropTree); scene.remove(group); }
 
   return {
-    seed, radius: R, heightAt, update, prime, clear, shape,
+    seed, radius: R, profile, gravity: opts.gravity ?? 1, home: opts.home ?? true, heightAt, update, prime, clear, shape,
     dirOf, upAt, heightDir, groundDir, altitude, waterDepth, surfacePoint, slopeDir, weightsDir,
     chunkCount: () => shown.length, tileTris: () => tris, tileTotal: () => tiles,
     workerInfo: () => { let pend = 0, nodes = 0, maxL = 0; const walk = (n) => { nodes++; if (n.pending) pend++; if (n.mesh && n.mesh.visible) maxL = Math.max(maxL, n.level); n.children?.forEach(walk); }; roots.forEach(walk); return { busy: workers.map((w) => w.busy), open: jobs.size, pend, nodes, maxL, lastWant, cam: [...cam] }; },

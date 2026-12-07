@@ -138,7 +138,7 @@ export const RUIN_RADIUS = 13;      // in diesem Umkreis wachsen keine Bäume
 export function createRuins(scene, terrain) {
   const tex = makeGroundTextures().rock;
   const mat = new THREE.MeshStandardMaterial({ map: tex.map, normalMap: tex.normal, color: 0xf2ebdc, roughness: 0.9, normalScale: new THREE.Vector2(1.1, 1.1) });
-  mossify(mat, 1.15);
+  mossify(mat, 1.15 * terrain.profile.flora.moss);     // Moos nur auf Welten mit Pflanzen
   const sites = new Map();          // Zelle → Platz oder null (keine Ruine)
   const R = terrain.radius, N = cellN(terrain), d = [0, 0, 0], q = [0, 0, 0], basis = new THREE.Matrix4();
   const last = { x: 1e12, y: 0, z: 0 };

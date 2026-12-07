@@ -63,6 +63,8 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     crouch: false, punchT: 0, hands: false,
   };
   const ter = () => terrainRef.current;
+  // Schwerkraft des Planeten (1 = Erde); sehr leichte Monde nicht ganz so schwebend, damit man noch gut läuft
+  const gravityK = () => Math.max(0.3, ter().gravity ?? 1);
 
   /* Rahmen so nachdrehen, dass lokal Y wieder genau von der Planetenmitte weg zeigt (kleinste Drehung) */
   function realign() {
@@ -116,7 +118,7 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     // Jetpack: nach zweimal Springen, solange Springen gehalten wird
     p.jetOn = p.jet && !p.grounded && held('jump');
     if (p.jetOn) p.vy = Math.min(JET_MAX_UP, p.vy + JET * dt);
-    p.vy -= GRAV * dt;                               // Schwerkraft zur Planetenmitte (lokal -Y)
+    p.vy -= GRAV * gravityK() * dt;                  // Schwerkraft zur Planetenmitte (lokal -Y), je nach Planet
     tmp.set(p.vx, p.vy, p.vz).applyQuaternion(p.frame).multiplyScalar(dt);
     p.wp.x += tmp.x; p.wp.y += tmp.y; p.wp.z += tmp.z;
     const gap = groundGap();

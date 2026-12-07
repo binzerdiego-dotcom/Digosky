@@ -11,7 +11,7 @@ const $ = (id) => document.getElementById(id);
 const root = $('starmap'), cv = $('starmap-canvas'), ctx = cv.getContext('2d');
 const info = $('sm-info'), crumbs = $('sm-crumbs'), keysEl = $('sm-keys');
 
-let G = null, here = null, onClose = null, isOpen = false;
+let G = null, here = null, onClose = null, isOpen = false, opts = {};
 let W = 0, H = 0, dpr = 1;
 const v = { level: 'galaxy', sys: null, planet: null, hover: null, sel: null, fade: 1, t: 0, factions: false };
 const cam = { x: 0, y: 0, z: 0.01, tx: 0, ty: 0, tz: 0.01 };
@@ -24,9 +24,10 @@ const fitZoom = () => Math.min(W * dpr - PANEL(), H * dpr) / (GALAXY_RADIUS * 2.
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 /* ---------- Öffnen / Schliessen ---------- */
-export function openStarmap(galaxy, where, close) {
+/* options.travel(systemId, name): „Hinreisen“ zu einem begehbaren Planeten oder Mond (bis zum Hyperraum) */
+export function openStarmap(galaxy, where, close, options = {}) {
   if (G !== galaxy) { G = galaxy; buildLayers(); }
-  here = where; onClose = close; isOpen = true;
+  here = where; onClose = close; isOpen = true; opts = options;
   root.hidden = false;
   resize();
   // Start: ganze Galaxie, dann sanft zum eigenen System hinein
@@ -281,6 +282,8 @@ function drawSystem() {
   }
 }
 const isHere = (p) => here && v.sys && v.sys.id === here.system && (p.name === here.planet);
+const canTravel = (p) => !!opts.travel && p.landable && !isHere(p);
+function travelHere(p) { if (canTravel(p)) opts.travel(v.sys.id, p.name); }
 
 function pickPlanet(sx, sy) {
   let best = null, bd = Infinity;
@@ -360,6 +363,7 @@ function renderInfo() {
       <p class="eyebrow">${p.moon ? 'Mond' : 'Planet'} · ${p.typeLabel}</p>
       <h2>${esc(p.name)}</h2>
       <p class="story">${esc(p.history)}</p>
+      ${canTravel(p) ? `<button class="btn primary" id="sm-travel"><svg class="ic"><use href="#i-planet"/></svg><span class="lbl">Hinreisen<small>Schnellreise, bis es den Hyperraum gibt${device.last === 'pad' ? ' · Ⓐ' : ''}</small></span></button>` : isHere(p) ? '<p class="hint">Du bist hier.</p>' : ''}
       <div class="grid2">
         ${row('Radius', fmt(p.radiusKm) + ' km')}${row('Schwerkraft', p.gravity.toFixed(2).replace('.', ',') + ' g')}
         ${row('Tag', String(p.dayH).replace('.', ',') + ' h')}${row('Temperatur', p.tempC + ' °C')}
@@ -376,6 +380,7 @@ function renderInfo() {
       ${p.cities.length ? `<h3>Orte</h3>${chips([...p.cities, ...p.places])}` : `<h3>Orte</h3>${chips(p.places)}`}
       ${p.moons.length ? `<h3>Monde</h3><div class="plist">${p.moons.map((m, i) => `<button class="btn sm pl" data-m="${i}"><span class="lbl">${esc(m.name)}<small>${m.typeLabel}</small></span></button>`).join('')}</div>` : ''}`;
     info.querySelectorAll('[data-m]').forEach((b) => b.addEventListener('click', () => setLevel('planet', p.moons[+b.dataset.m])));
+    $('sm-travel')?.addEventListener('click', () => travelHere(p));
   }
   info.scrollTop = 0;
 }
@@ -474,5 +479,5 @@ function padInput(dt) {
     // im Steckbrief: zum nächsten Planeten des Systems blättern
     const list = v.sys.planets.flatMap((p) => [p, ...p.moons]), i = list.indexOf(v.planet), d = padPressed(5) ? 1 : -1;
     setLevel('planet', list[(i + d + list.length) % list.length]);
-  }
+  } else if (padPressed(0)) travelHere(v.planet);
 }

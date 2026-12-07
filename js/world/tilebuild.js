@@ -13,10 +13,13 @@ import { cubeToSphere } from './planetshape.js';
 export function buildTile(shape, { face, u0, v0, s, segs, range, skirt, detail }) {
   const R = shape.radius, n = segs + 1, g = n + 2;            // g: Gitter mit Rand-Ring
   const P = new Float64Array(g * g * 3), Dir = new Float64Array(g * g * 3), Hh = new Float64Array(g * g);   // Hh: echte Höhe (auch unter Wasser)
+  const Lq = new Uint8Array(g * g);      // Lava ausserhalb des Meeres (Vulkankrater, Lavaflüsse)
   const d = [0, 0, 0];
   for (let j = -1; j <= n; j++) for (let i = -1; i <= n; i++) {
     cubeToSphere(face, u0 + s * i / segs, v0 + s * j / segs, d);
-    const h = shape.height(d[0], d[1], d[2], detail), k = (j + 1) * g + i + 1, r = R + Math.max(0, h);
+    const h = shape.height(d[0], d[1], d[2], detail), k = (j + 1) * g + i + 1;
+    Lq[k] = shape.info.liquid;
+    const r = R + shape.surface(d[0], d[1], d[2], h);
     Dir[k * 3] = d[0]; Dir[k * 3 + 1] = d[1]; Dir[k * 3 + 2] = d[2]; Hh[k] = h;
     P[k * 3] = d[0] * r; P[k * 3 + 1] = d[1] * r; P[k * 3 + 2] = d[2] * r;
   }
@@ -49,8 +52,12 @@ export function buildTile(shape, { face, u0, v0, s, segs, range, skirt, detail }
     shape.weights(dx, dy, dz, slope, hh, W, spacing);
     aw[o] = W[0]; aw[o + 1] = W[1]; aw[o + 2] = W[2];
     const o4 = v * 4;
-    aw2[o4] = W[3]; aw2[o4 + 1] = W[4]; aw2[o4 + 2] = hh < 0 && shape.water(dx, dy, dz, hh) < 0.5 ? 60 : Math.max(-2000, Math.min(2000, hh));   // Höhe: die Küste folgt der Null-Linie (Eis zählt als Land)
-    aw2[o4 + 3] = Math.min(1, Math.max(0, -hh) / 600);     // Wassertiefe (für Farbe und Schaum)
+    // Küsten-Wert: unter 0 = Flüssigkeit; die Küste folgt der Null-Linie der Höhe (Eis zählt als Land).
+    // Lava in Kratern und Rinnen liegt über dem Meeresspiegel und wird eigens markiert.
+    const liq = Lq[K(i, j)];
+    aw2[o4] = W[3]; aw2[o4 + 1] = W[4];
+    aw2[o4 + 2] = liq ? -3 : hh < 0 && shape.water(dx, dy, dz, hh) < 0.5 ? 60 : Math.max(-2000, Math.min(2000, hh));
+    aw2[o4 + 3] = liq ? 0.02 : Math.min(1, Math.max(0, -hh) / 600);     // Tiefe (für Farbe und Schaum)
     shape.tint(dx, dy, dz, T, spacing);
     col[o] = T[0]; col[o + 1] = T[1]; col[o + 2] = T[2];
     // Morph-Ziel: Lage in der Elternkachel (gerade Ecken liegen schon dort)
