@@ -23,7 +23,7 @@ function adder(g) {
 }
 
 /* Landefeld: Kreis mit Ring, Kreuzmarken, Pfeilen und Nummer – als Textur auf eine flache Scheibe */
-function padTexture(label) {
+export function padTexture(label) {
   const S = 1024, c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d');
   g.clearRect(0, 0, S, S);

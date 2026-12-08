@@ -11,7 +11,12 @@
    Körper ohne Luft (Monde, Asteroiden) haben statt der Atmosphäre den „Tiefflug“: Assistenz gleicht die
    Schwerkraft aus, kein Auftrieb, kein Widerstand.
    Kameras: Verfolger (gefedert, mit Rütteln und weiterem Blickwinkel bei hohem Tempo) und Cockpit.
-   „Oben“ ist überall die Richtung von der Planetenmitte weg. Landen von Hand und Schäden folgen in 09b. */
+   „Oben“ ist überall die Richtung von der Planetenmitte weg.
+   Landen (Prompt 09b): kein Autostart, keine automatische Landung. Das Schiff steht auf seinen drei
+   Fahrwerksbeinen (eingefahren: auf dem Bauch) und legt sich an Hängen auf den Boden; über ~32° rutscht es.
+   Beim Aufsetzen zählen Sinkrate, Tempo quer zum Boden, Neigung und Fahrwerk: harte Landungen kosten Rumpf.
+   Mit wenig Rumpf bringen die Triebwerke weniger Leistung. Wasser trägt das Schiff, Lava frisst den Rumpf.
+   Die Sinkbremse im Schwebe-Modus (nur mit Fahrwerk draussen) hält das Sinken knapp über dem Boden weich. */
 import * as THREE from 'three';
 import { buildShipModel } from '../models/ship.js';
 import { held, hit, axis, look, steps, rumble } from '../core/input.js';
@@ -20,6 +25,10 @@ import { camera, setFovKick } from '../render/renderer.js';
 import { frameAt } from './foot.js';
 
 const CLEAR = 1.25;                 // Abstand Schiffsmitte → Boden, wenn es steht
+const BELLY = 0.55;                 // dasselbe mit eingefahrenem Fahrwerk (liegt auf dem Bauch)
+const FEET = [[0, -2.3], [-1.35, 1.55], [1.35, 1.55]];   // Fahrwerksbeine (x, z) im Schiff
+const SLIDE = Math.cos(32 * Math.PI / 180);               // steiler rutscht das Schiff
+const SAFE_SINK = 4;                // bis zu dieser Sinkrate (m/s) bleibt eine Landung schadlos
 const ATM_TOP = 80000;              // Oberkante der Luft über Grund (m), wie im Himmels-Shader
 const HOVER_H = 220;                // bis zu dieser Höhe (und langsam): Schwebe-Modus
 const ROLL = 1.8, TURN = 1.1, MOUSE = 0.0017;
@@ -28,6 +37,7 @@ const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3
 const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), m4 = new THREE.Matrix4();
 const lup = new THREE.Vector3(), up = new THREE.Vector3(), wind = new THREE.Vector3(), camW = { x: 0, y: 0, z: 0 };
 const rightHv = new THREE.Vector3(), tdirV = new THREE.Vector3();
+const nG = new THREE.Vector3(), gp = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], fp = { x: 0, y: 0, z: 0 };
 
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -47,8 +57,10 @@ function levelQuat(f, u, out) {
 
 /* opts.floorAt(p): Oberkante eines Bauwerks unter p (Landedeck einer Station) oder -Infinity
    opts.windAt(up, out): Wind am Ort in m/s (Welt-Richtung, waagrecht) */
+/* opts.onLand({ rating: 'weich'|'gut'|'hart'|'crash', dmg 0..1, sink m/s, kind }) wird beim Aufsetzen gerufen */
 export function createShip(scene, terrainRef, opts = {}) {
   const floorAt = opts.floorAt || (() => -Infinity);
+  const onLand = opts.onLand || (() => {});
   const windAt = opts.windAt || ((u, out) => out.set(0, 0, 0));
   const m = buildShipModel();
   scene.add(m.g);
@@ -59,6 +71,8 @@ export function createShip(scene, terrainRef, opts = {}) {
     camMode: 'chase', camPitch: 0, fovKick: 0,
     // Für Anzeige, Klang und Effekte
     zone: 'boden', heat: 0, shake: 0, air: 0, hover: 1, boost: false, alt: 0, turb: 0,
+    // Rumpf 0..1 (09b), Boden unter dem Schiff, Lava-Kontakt, letzter Aufsetzpunkt
+    hull: 1, ground: 'fest', slope: 0, lava: false, impactAt: null, impactK: 0, slideV: 0, bump: 0,
   };
   const ter = () => terrainRef.current;
   const fwd = () => v1.copy(FWD).applyQuaternion(s.q);
@@ -70,12 +84,30 @@ export function createShip(scene, terrainRef, opts = {}) {
     return (f > -Infinity ? Math.min(a, s.wp.y - f) : a) - CLEAR;
   };
   const lift = (h) => { ter().upAt(s.wp, lup); s.wp.x += lup.x * h; s.wp.y += lup.y * h; s.wp.z += lup.z * h; };
+  /* Höhe eines Punkts über Boden oder Deck (Wasser- und Lava-Oberfläche zählen als Boden) */
+  const surfAlt = (p) => { const a = ter().altitude(p), f = floorAt(p); return f > -Infinity ? Math.min(a, p.y - f) : a; };
+  /* Art des Bodens unter p: 'deck' (Landefeld, Bauwerk), 'wasser', 'lava' oder 'fest' */
+  const dd = [0, 0, 0];
+  function groundKind(p) {
+    const f = floorAt(p);
+    if (f > -Infinity && p.y - f <= ter().altitude(p) + 0.01) return 'deck';
+    const t = ter();
+    t.dirOf(p, dd);
+    const h = t.heightDir(dd[0], dd[1], dd[2]);
+    if (h >= 0 || !t.profile.liquid || t.shape.water(dd[0], dd[1], dd[2], h) <= 0.5) return 'fest';
+    return t.profile.liquid === 'lava' ? 'lava' : 'wasser';
+  }
+  /* Leistung der Triebwerke nach Rumpf: ab 30 % abwärts weniger (bei 0 % noch 40 %) */
+  const power = () => (s.hull >= 0.3 ? 1 : 0.4 + s.hull * 2);
 
   /* Auf den Boden stellen; pos = Welt-Position (nur die Richtung zählt), heading im Rahmen am Ort */
   function placeAt(pos, heading = 0) {
     const d = [0, 0, 0];
     ter().dirOf(pos, d);
     ter().surfacePoint(d[0], d[1], d[2], s.wp, CLEAR);
+    // Steht dort ein Landefeld, darauf stellen
+    const f = floorAt({ x: s.wp.x, y: s.wp.y + 3, z: s.wp.z });
+    if (f > -Infinity && f + CLEAR > s.wp.y) lift(f + CLEAR - s.wp.y);
     frameAt(lup.set(d[0], d[1], d[2]), s.q).multiply(qa.setFromAxisAngle(UP, heading));
     s.vel.set(0, 0, 0); s.grounded = true; s.camInit = false; s.gearDown = true; s.gearT = 1;
   }
@@ -129,8 +161,9 @@ export function createShip(scene, terrainRef, opts = {}) {
 
     if (piloted) {
       const boost = s.boost = held('boost');
-      const cap = (inAir ? capAir(hGap) : capSpace(hGap)) * (boost ? (inAir ? 1.8 : 2.5) : 1);
-      const acc = (14 + cap * 0.55) * (boost ? 1.6 : 1);
+      const pw = power();
+      const cap = (inAir ? capAir(hGap) : capSpace(hGap)) * (boost ? (inAir ? 1.8 : 2.5) : 1) * (0.5 + 0.5 * pw);
+      const acc = (14 + cap * 0.55) * (boost ? 1.6 : 1) * pw;
       const thr = axis('brake', 'thrust');                  // Gamepad-Trigger wirken stufenlos
       const lft = axis('sink', 'rise');
       const roll = axis('rollR', 'rollL'), pitch = axis('pitchD', 'pitchU'), yaw = axis('yawR', 'yawL');
@@ -159,7 +192,10 @@ export function createShip(scene, terrainRef, opts = {}) {
       }
       // Steigen/Sinken: im Schwebe-Modus als Zielgeschwindigkeit senkrecht, sonst entlang der Hochachse
       if (Hv > 0) {
-        const vt = lft * (boost ? 30 : 14), vu = s.vel.dot(up);
+        let vt = lft * (boost ? 30 : 14);
+        // Sinkbremse: mit ausgefahrenem Fahrwerk wird das Sinken knapp über dem Boden langsamer
+        if (lft < 0 && !boost && s.gearDown) vt = Math.max(vt, -Math.min(14, 2.2 + hGap * 0.45));
+        const vu = s.vel.dot(up);
         s.vel.addScaledVector(up, (vt - vu) * (1 - Math.exp(-3 * dt)) * Hv);
       }
       if (lft && Hv < 1) s.vel.addScaledVector(v3.copy(UP).applyQuaternion(s.q), lft * (12 + cap * 0.25) * dt * (1 - Hv));
@@ -222,10 +258,10 @@ export function createShip(scene, terrainRef, opts = {}) {
         const ns = cap + (speed - cap) * Math.exp(-k * dt);
         s.vel.multiplyScalar(ns / speed);
       }
-      // Wind versetzt das Schiff (unten stärker als oben)
+      // Wind versetzt das Schiff (unten stärker als oben); wer steht, steht
       if (inAir) {
         windAt(up, wind);
-        const k = A * (1 - Hv * 0.5) * 0.4;
+        const k = s.grounded ? 0 : A * (1 - Hv * 0.5) * 0.4 * clamp01(hGap / 3);
         s.wp.x += wind.x * k * dt; s.wp.y += wind.y * k * dt; s.wp.z += wind.z * k * dt;
         s.turb = clamp01(wind.length() / 18) * A * clamp01(speed / 120);
       } else s.turb = 0;
@@ -233,27 +269,109 @@ export function createShip(scene, terrainRef, opts = {}) {
       speed = s.vel.length();
       const heat = inAir ? clamp01((speed - 1400) / 2600) * clamp01(A * 20) : 0;
       s.heat += (heat - s.heat) * (1 - Math.exp(-3 * dt));
-      s.shake = Math.max(s.heat, s.turb * 0.35, boost && thr > 0 ? 0.06 : 0);
+      s.shake = Math.max(s.heat, s.turb * 0.35, boost && thr > 0 ? 0.06 : 0, s.bump);
     } else {
-      s.thrust = 0; s.heat *= Math.exp(-3 * dt); s.shake = 0; s.turb = 0;
+      s.thrust = 0; s.heat *= Math.exp(-3 * dt); s.shake = s.bump; s.turb = 0;
       s.vel.addScaledVector(up, -g * dt);      // Schwerkraft zur Planetenmitte (je nach Planet)
       s.vel.multiplyScalar(Math.exp(-0.8 * dt));
     }
     s.wp.x += s.vel.x * dt; s.wp.y += s.vel.y * dt; s.wp.z += s.vel.z * dt;
-    // Boden
-    const gg = gap();
-    if (gg <= 0) {
-      ter().upAt(s.wp, lup);
-      const vUp = s.vel.dot(lup);
-      if (!s.grounded && vUp < -4) rumble(Math.min(1, -vUp / 15), 0.4, 200);   // Aufsetzen spüren
-      lift(-gg);
-      if (vUp < 0) s.vel.addScaledVector(lup, -vUp);
-      s.vel.multiplyScalar(Math.exp(-3 * dt));
-      s.grounded = true;
-      // auf dem Boden gerade ausrichten, Kurs bleibt
-      const f2 = fwd().addScaledVector(lup, -fwd().dot(lup));
-      if (f2.lengthSq() > 1e-4 && levelQuat(f2.normalize(), lup, qb)) s.q.slerp(qb, Math.min(1, dt * 4));
-    } else if (gg > 0.4) s.grounded = false;
+    contact(dt, up, g);
+    s.bump *= Math.exp(-5 * dt);
+  }
+
+  /* Bodenkontakt über die drei Fahrwerksbeine (eingefahren: Auflagepunkte am Bauch).
+     Liegt ein Bein im Boden, wird das Schiff angehoben, an die Bodenebene gelegt, gebremst und – beim ersten
+     Aufsetzen – die Landung bewertet. */
+  function contact(dt, up, g) {
+    if (gap() > 6) { s.grounded = false; s.lava = false; return; }
+    const cy = -(BELLY + (CLEAR - BELLY) * s.gearT);
+    let minA = Infinity;
+    for (let i = 0; i < 3; i++) {
+      v3.set(FEET[i][0] * (0.75 + 0.25 * s.gearT), cy, FEET[i][1]).applyQuaternion(s.q);
+      fp.x = s.wp.x + v3.x; fp.y = s.wp.y + v3.y; fp.z = s.wp.z + v3.z;
+      const a = surfAlt(fp);
+      minA = Math.min(minA, a);
+      gp[i].set(fp.x - up.x * a, fp.y - up.y * a, fp.z - up.z * a);
+    }
+    if (minA > 0.4) { s.grounded = false; s.lava = false; return; }
+    if (minA > 0) return;
+    // Bodenebene aus den drei Aufsetzpunkten (Normale nach oben)
+    nG.crossVectors(v3.subVectors(gp[1], gp[0]), v4.subVectors(gp[2], gp[0]));
+    if (nG.lengthSq() < 1e-8) nG.copy(up); else nG.normalize();
+    if (nG.dot(up) < 0) nG.negate();
+    const cosS = nG.dot(up);
+    s.wp.x -= up.x * minA; s.wp.y -= up.y * minA; s.wp.z -= up.z * minA;
+    const vN = -s.vel.dot(nG);                                 // Tempo in den Boden hinein
+    const vT = v3.copy(s.vel).addScaledVector(nG, -s.vel.dot(nG)).length();
+    const kind = groundKind(s.wp);
+    if (!s.grounded && vN > 0.6) land(vN, vT, kind, up);
+    s.grounded = true;
+    if (vN > 0) s.vel.addScaledVector(nG, vN);
+    // Reibung: auf den Beinen stark, auf dem Bauch rutscht man weiter; Wasser bremst weich
+    const fr = kind === 'wasser' ? 1.2 : s.gearT > 0.6 ? 4 : 1.4;
+    s.vel.multiplyScalar(Math.exp(-fr * dt));
+    // Bauchlandung oder Rutschen auf dem Bauch: schabt am Rumpf
+    if (s.gearT < 0.6 && kind !== 'wasser' && vT > 3) s.hull = Math.max(0, s.hull - vT * 0.0015 * dt);
+    // Steiler Hang: das Schiff rutscht hangabwärts
+    s.slideV = 0;
+    if (cosS < SLIDE && kind !== 'wasser') {
+      v3.copy(up).addScaledVector(nG, -cosS).negate();          // hangabwärts
+      if (v3.lengthSq() > 1e-6) {
+        v3.normalize();
+        const sinS = Math.sqrt(1 - cosS * cosS);
+        s.vel.addScaledVector(v3, g * (sinS - 0.62 * cosS) * dt);
+        s.slideV = s.vel.dot(v3);
+      }
+    }
+    // Lava: der Rumpf schmilzt
+    s.lava = kind === 'lava';
+    if (s.lava) s.hull = Math.max(0, s.hull - 0.12 * dt);
+    // An die Bodenebene legen (Kurs bleibt); auf Wasser nur gerade
+    const n = kind === 'wasser' ? up : nG;
+    const f2 = fwd().addScaledVector(n, -fwd().dot(n));
+    if (f2.lengthSq() > 1e-4 && levelQuat(f2.normalize(), n, qb)) s.q.slerp(qb, Math.min(1, dt * 6));
+  }
+
+  /* Boden unter dem Schiff für die Landeanzeige: Art und Hangneigung (Grad) aus drei Punkten im Abstand von 4 m */
+  const pr = { x: 0, y: 0, z: 0 };
+  function probeGround() {
+    const t = ter(), u = t.upAt(s.wp, lup);
+    const fh = v2.copy(FWD).applyQuaternion(s.q).addScaledVector(u, -v2.dot(u));
+    if (fh.lengthSq() < 1e-4) fh.copy(RIGHT).applyQuaternion(s.q);
+    fh.normalize();
+    const rh = v3.crossVectors(fh, u);
+    for (let i = 0; i < 3; i++) {
+      const a = i * 2.094;
+      pr.x = s.wp.x + (fh.x * Math.cos(a) + rh.x * Math.sin(a)) * 4;
+      pr.y = s.wp.y + (fh.y * Math.cos(a) + rh.y * Math.sin(a)) * 4;
+      pr.z = s.wp.z + (fh.z * Math.cos(a) + rh.z * Math.sin(a)) * 4;
+      const h = surfAlt(pr);
+      gp[i].set(pr.x - u.x * h, pr.y - u.y * h, pr.z - u.z * h);
+    }
+    nG.crossVectors(v3.subVectors(gp[1], gp[0]), v4.subVectors(gp[2], gp[0]));
+    s.slope = nG.lengthSq() > 1e-8 ? Math.acos(Math.min(1, Math.abs(nG.normalize().dot(u)))) * 180 / Math.PI : 0;
+    s.ground = groundKind(s.wp);
+    if (s.ground !== 'fest') s.slope = 0;
+  }
+
+  /* Aufsetzen bewerten: Sinkrate vN und Tempo längs des Bodens vT (m/s) */
+  function land(vN, vT, kind, up) {
+    const gearOK = s.gearT > 0.9;
+    const tilt = Math.acos(Math.min(1, v3.copy(UP).applyQuaternion(s.q).dot(nG))) * 180 / Math.PI;
+    const safe = kind === 'wasser' ? SAFE_SINK + 3 : SAFE_SINK;
+    let dmg = Math.max(0, vN - safe) * 0.065 + Math.max(0, vT - 9) * 0.01 + Math.max(0, tilt - 22) * 0.004;
+    if (!gearOK && kind !== 'wasser') dmg += 0.05 + vN * 0.015 + vT * 0.002;
+    const speed = Math.hypot(vN, vT);
+    if (speed > 70 && kind !== 'wasser') dmg = Math.max(dmg, 0.6 + (speed - 70) * 0.004);
+    dmg = Math.min(1, dmg);
+    s.hull = Math.max(0, s.hull - dmg);
+    const rating = dmg >= 0.45 ? 'crash' : dmg > 0.005 ? 'hart' : vN < 1.6 && vT < 4 ? 'weich' : 'gut';
+    s.impactK = Math.min(1, Math.max(dmg * 2, (vN - 2) / 12));
+    s.impactAt = rating === 'hart' || rating === 'crash' || vN > 3 ? { x: s.wp.x - up.x * CLEAR, y: s.wp.y - up.y * CLEAR, z: s.wp.z - up.z * CLEAR } : null;
+    if (s.impactK > 0.05) rumble(Math.min(1, 0.25 + s.impactK), Math.min(1, s.impactK * 1.4), 120 + s.impactK * 350);
+    if (rating === 'crash' || rating === 'hart') s.bump = Math.max(s.bump, 0.5 + s.impactK);
+    onLand({ rating, dmg, sink: vN, slide: vT, kind, gear: gearOK, hull: s.hull });
   }
 
   /* Rütteln der Kamera: Summe aus Sinus-Wellen (gleichmässig, kein Zufall nötig) */
@@ -264,7 +382,9 @@ export function createShip(scene, terrainRef, opts = {}) {
     return [Math.sin(shakeT * 37.1) * Math.sin(shakeT * 13.3) * a, Math.sin(shakeT * 41.7 + 1.3) * Math.sin(shakeT * 9.1) * a];
   };
 
+  let probeT = 0;
   function frame(dt, piloted) {
+    if ((probeT -= dt) <= 0 && gap() < 600) { probeT = 0.1; probeGround(); }
     if (piloted) {
       steer(dt);
       if (hit('boost')) rumble(0.15, 0.35, 120);
@@ -331,7 +451,19 @@ export function createShip(scene, terrainRef, opts = {}) {
     speed: () => s.vel.length(),
     altitude: () => gap(),
     up: () => ter().upAt(s.wp, new THREE.Vector3()),
-    canExit: () => s.gearDown && s.vel.length() < 4 && gap() < 2.5,
+    canExit: () => s.grounded && s.vel.length() < 4 && gap() < 2.5 && s.ground !== 'wasser' && s.ground !== 'lava',
+    /* Landeanzeige (09b): Höhe über Grund, Sinkrate, Nicken und Rollen (Grad), Fahrwerk, Boden und Hangneigung */
+    landInfo() {
+      const u = ter().upAt(s.wp, v4), f = fwd(), r = v2.copy(RIGHT).applyQuaternion(s.q);
+      return {
+        alt: Math.max(0, gap()), sink: -s.vel.dot(u), speed: s.vel.length(),
+        pitch: Math.asin(Math.max(-1, Math.min(1, f.dot(u)))) * 180 / Math.PI,
+        roll: Math.asin(Math.max(-1, Math.min(1, r.dot(u)))) * 180 / Math.PI,
+        gear: s.gearDown, gearT: s.gearT, ground: s.ground, slope: s.slope, grounded: s.grounded, hull: s.hull,
+      };
+    },
+    /* Wartung am Landefeld: Rumpf um k (0..1) reparieren */
+    repair(k) { s.hull = Math.min(1, s.hull + k); },
     /* Sinkrate (m/s, positiv = fällt) */
     sink: () => -s.vel.dot(ter().upAt(s.wp, v4)),
     /* Fahrwerk umschalten; am Boden bleibt es draussen. Rückgabe: neuer Zustand oder null */
@@ -347,7 +479,7 @@ export function createShip(scene, terrainRef, opts = {}) {
       return { p, yaw: Math.atan2(f.x, f.z) };
     },
     distTo(w) { return Math.hypot(w.x - s.wp.x, w.y - s.wp.y, w.z - s.wp.z); },
-    serialize: () => ({ x: s.wp.x, y: s.wp.y, z: s.wp.z, q: s.q.toArray(), v: s.vel.toArray(), gear: s.gearDown, cam: s.camMode }),
+    serialize: () => ({ x: s.wp.x, y: s.wp.y, z: s.wp.z, q: s.q.toArray(), v: s.vel.toArray(), gear: s.gearDown, cam: s.camMode, hull: +s.hull.toFixed(3) }),
     restore(d) {
       s.wp.x = d.x; s.wp.y = d.y; s.wp.z = d.z;
       s.q.fromArray(d.q || [0, 0, 0, 1]).normalize();
@@ -358,6 +490,7 @@ export function createShip(scene, terrainRef, opts = {}) {
       s.gearDown = d.gear !== false || s.grounded; s.gearT = s.gearDown ? 1 : 0;
       s.camMode = d.cam === 'cockpit' ? 'cockpit' : 'chase';
       s.camInit = false; s.heat = 0;
+      s.hull = Number.isFinite(d.hull) ? Math.max(0, Math.min(1, d.hull)) : 1;
     },
   };
 }

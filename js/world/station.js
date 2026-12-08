@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { anchor, release } from '../core/origin.js';
 import { bake } from '../render/shapes.js';
 import { buildStation, stationSolids, PAD, HALL } from '../models/station.js';
+import { createPadLights, circleLamps } from './padlights.js';
 
 export function createStation(scene, terrain, def) {
   const ground = terrain.shape.ground(0, 1, 0);
@@ -26,6 +27,10 @@ export function createStation(scene, terrain, def) {
   const lamp = new THREE.PointLight(0xffe6c8, 160, 24, 2);
   lamp.position.set(0, HALL.h - 0.8, (HALL.z0 + HALL.z1) / 2);
   root.add(lamp);
+  // Leitlichter rund ums Landefeld (09b)
+  const lights = createPadLights({ ring: circleLamps(PAD.r + 0.5, 16) });
+  lights.group.position.set(PAD.x, 0.02, PAD.z);
+  root.add(lights.group);
   root.rotation.y = rot;
   scene.add(root);
   anchor(root, deck.x, deck.y, deck.z);
@@ -57,6 +62,10 @@ export function createStation(scene, terrain, def) {
     /* Startplätze: Figur vor der Halle (Blick zur Tür, Kamera über dem Landefeld), Schiff auf dem Landefeld */
     footSpot: () => ({ x: door.x, y: deck.y + 0.02, z: door.z, yaw: rot + Math.PI }),
     shipSpot: () => ({ x: pad.x, y: deck.y, z: pad.z, heading: rot + Math.PI / 2 }),
+    /* Steht p (Schiff) auf dem Landefeld? Abstand zur Mitte des Feldes */
+    onPad: (p) => Math.hypot(p.x - pad.x, p.z - pad.z) < PAD.r && Math.abs(p.y - deck.y) < 4,
+    padDist: (p) => Math.hypot(p.x - pad.x, p.y - deck.y, p.z - pad.z),
+    padLights: lights,
     /* tief unter dem Deck, aber noch in der Nähe → Rettung */
     fellOff: (p) => flatDist(p) < 3000 && p.y < deck.y - 70,
     update(dt) {
@@ -65,6 +74,7 @@ export function createStation(scene, terrain, def) {
       for (const b of model.blink) b.visible = on;
     },
     dispose() {
+      lights.dispose();
       scene.remove(root); release(root);
       root.traverse((m) => m.geometry?.dispose());
     },

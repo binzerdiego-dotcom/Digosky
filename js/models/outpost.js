@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { roundedBox, softCylinder, tube, ring, extrude, roundRect, capsule, lathe, dome } from '../render/shapes.js';
 import { MAT } from '../render/materials.js';
+import { padTexture } from './station.js';        // gleiche Markierung wie auf den Stationen
 
 const WHITE = 0xe4e6e3, ACCENT = 0xff7a2f, TRIM = 0x3a434d, WARM = 0xffd49a;
 
@@ -79,6 +80,26 @@ export function buildFoundation(h, steps = [], len = 10.4, wid = 6.6) {
   const g = new THREE.Group(), add = adder(g), c = MAT.concrete();
   add(roundedBox(wid, h, len, 0.12), c, 0, -h / 2, 0);
   steps.forEach((top, i) => { const sh = h + top; add(roundedBox(1.8, sh, 0.52, 0.06), c, 0, top - sh / 2, len / 2 + 0.25 + i * 0.5); });
+  return g;
+}
+
+/* Landefeld am Boden (Prompt 09b): quadratische Betonplatte mit Fase, halbe Seite half, Höhe h (Oberkante y = 0),
+   oben die Markierung (Ring, Kreuzmarken, Nummer) und ein Rand aus Warnstreifen. */
+export function buildLandingPad(h, half = 6.5, label = 'H1') {
+  const g = new THREE.Group(), add = adder(g), c = MAT.concrete();
+  add(roundedBox(half * 2, h, half * 2, 0.22), c, 0, -h / 2, 0);
+  // Warnstreifen am Rand: abwechselnd Orange und Dunkel
+  const n = 14, w = (half * 2 - 0.8) / n;
+  for (let s = 0; s < 4; s++) for (let i = 0; i < n; i++) {
+    const u = -half + 0.4 + w * (i + 0.5), e = half - 0.32;
+    const [x, z, rx] = [[u, -e, 0], [e, u, 1], [-u, e, 0], [-e, -u, 1]][s];
+    const m = add(roundedBox(rx ? 0.36 : w * 0.94, 0.02, rx ? w * 0.94 : 0.36, 0.008), i % 2 ? MAT.dark(TRIM) : MAT.paint(ACCENT, { rough: 0.7, wear: 1.6 }), x, 0.005, z);
+    m.castShadow = false;
+  }
+  const mark = new THREE.Mesh(new THREE.PlaneGeometry(half * 1.75, half * 1.75).rotateX(-Math.PI / 2),
+    new THREE.MeshStandardMaterial({ map: padTexture(label), transparent: true, roughness: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+  mark.position.y = 0.012; mark.receiveShadow = true;
+  g.add(mark);
   return g;
 }
 

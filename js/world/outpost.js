@@ -8,9 +8,11 @@ import * as THREE from 'three';
 import { rng, mixSeed } from '../core/rng.js';
 import { anchor, release } from '../core/origin.js';
 import { bake } from '../render/shapes.js';
-import { buildHabitat, buildFoundation, buildCrate, buildTerminal, buildTank, buildSolar, buildLamp, buildDrillRig } from '../models/outpost.js';
+import { buildHabitat, buildFoundation, buildCrate, buildTerminal, buildTank, buildSolar, buildLamp, buildDrillRig, buildLandingPad } from '../models/outpost.js';
+import { createPadLights, squareLamps } from './padlights.js';
 
 const CLEAR_RADIUS = 15;          // Freifläche um die Mitte (m)
+export const PAD_HALF = 6.5;      // Landefeld (09b): halbe Seite der Betonplatte (m)
 const sites = new WeakMap();      // Gelände → Platz (einmal berechnet)
 
 /* Flache Stelle nahe dem Ursprung (auch Startpunkt der Figur) */
@@ -27,14 +29,35 @@ export function outpostSite(terrain) {
   // Der Posten steht rechts vor dem Startpunkt; Figur bei (x, z), Schiff bei z + 16
   const site = { spawn: { x: best.x, z: best.z }, x: best.x + 17, z: best.z + 8, rot: -Math.PI / 2 + r.range(-0.35, 0.35) };
   site.y = terrain.heightAt(site.x, site.z);
+  // Landefeld (09b): die flachste Stelle im Umkreis von 8 m um den alten Schiffsplatz (16 m vor der Figur).
+  // Oberkante knapp über dem höchsten Bodenpunkt der Platte.
+  const span = (x, z) => {
+    let hi = -1e9, lo = 1e9;
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
+      const h = terrain.heightAt(x + i * PAD_HALF / 2, z + j * PAD_HALF / 2);
+      hi = Math.max(hi, h); lo = Math.min(lo, h);
+    }
+    return { hi, lo };
+  };
+  let pad = null;
+  for (let k = 0; k < 17; k++) {
+    const a = k * 0.785, r = k === 0 ? 0 : k <= 8 ? 4 : 8;
+    const x = best.x + Math.sin(a) * r, z = best.z + 16 + Math.cos(a) * r;
+    if (Math.hypot(x - site.x, z - site.z) < 17) continue;
+    const sp = span(x, z), cost = sp.hi - sp.lo + r * 0.03;          // bei Gleichstand: nahe am alten Platz
+    if (!pad || cost < pad.cost) pad = { x, z, rot: 0, cost, ...sp };
+  }
+  pad.top = pad.hi + 0.14; pad.bottom = pad.lo - 0.6; pad.y = pad.top;
+  site.pad = pad;
   sites.set(terrain, site);
   return site;
 }
 
 /* Liegt die Welt-Position p auf der Freifläche des Postens? (für Bäume, Felsen und Gras) */
 export function inOutpost(terrain, p, margin = 0) {
-  const s = outpostSite(terrain);
-  return Math.hypot(p.x - s.x, p.y - s.y, p.z - s.z) < CLEAR_RADIUS + margin;
+  const s = outpostSite(terrain), d = s.pad;
+  return Math.hypot(p.x - s.x, p.y - s.y, p.z - s.z) < CLEAR_RADIUS + margin
+    || Math.hypot(p.x - d.x, p.y - d.y, p.z - d.z) < PAD_HALF * 1.45 + margin;
 }
 /* Abstand zum Posten (für die Kollision der Figur nur in der Nähe) */
 export function outpostDist(terrain, p) {
@@ -90,6 +113,36 @@ export function createOutpost(scene, terrain, opts = {}) {
   place(buildLamp(), 3.4, 6.6, Math.PI, null, [0.15, 0.15, 3]);
   place(buildLamp(), -4.6, -5.8, 0, null, [0.15, 0.15, 3]);
 
+  // Landefeld (09b) mit Leitlichtern und Anflug-Linie nach -Z (weg vom Posten)
+  const pd = s.pad;
+  const padObj = buildLandingPad(pd.top - pd.bottom, PAD_HALF);
+  scene.add(padObj); anchor(padObj, pd.x, pd.top, pd.z); parts.push(padObj);
+  const padSolid = { x: pd.x, z: pd.z, c: 1, s: 0, hw: PAD_HALF, hd: PAD_HALF, bottom: pd.bottom, top: pd.top, pad: true };
+  solids.push(padSolid);
+  const approach = [];
+  for (let i = 0; i < 6; i++) approach.push([0, -PAD_HALF - 2.5 - i * 3.2]);
+  const lights = createPadLights({ ring: squareLamps(PAD_HALF - 0.8, 4), approach });
+  // Anflug-Lampen stehen im Gras: jede auf ihre eigene Bodenhöhe setzen
+  scene.add(lights.group); anchor(lights.group, pd.x, pd.top, pd.z); parts.push(lights.group);
+  lights.group.traverse((o) => {
+    if (!o.isInstancedMesh) return;
+    const m = new THREE.Matrix4(), v = new THREE.Vector3();
+    for (let i = 0; i < o.count; i++) {
+      o.getMatrixAt(i, m); v.setFromMatrixPosition(m);
+      if (Math.abs(v.x) > PAD_HALF + 1 || Math.abs(v.z) > PAD_HALF + 1) {
+        m.elements[13] += terrain.heightAt(pd.x + v.x, pd.z + v.z) - pd.top - 0.02; o.setMatrixAt(i, m);
+      }
+    }
+    o.instanceMatrix.needsUpdate = true;
+  });
+  const halo = lights.group.children.find((o) => o.isPoints);
+  const hp = halo.geometry.attributes.position;
+  for (let i = 0; i < hp.count; i++) {
+    const x = hp.getX(i), z = hp.getZ(i);
+    if (Math.abs(x) > PAD_HALF + 1 || Math.abs(z) > PAD_HALF + 1) hp.setY(i, terrain.heightAt(pd.x + x, pd.z + z) - pd.top + 0.18);
+  }
+  hp.needsUpdate = true;
+
   if (opts.mining) {
     // Bohrturm: waagrecht auf dem höchsten Punkt seiner Grundfläche, Förderband zeigt zur Seite des Postens
     let top = -1e9;
@@ -102,8 +155,18 @@ export function createOutpost(scene, terrain, opts = {}) {
   }
 
   return {
-    site: s, solids,
+    site: s, solids, pad: pd,
+    /* Oberkante des Landefelds unter p (für das Schiff) oder -Infinity */
+    floorBelow(p) {
+      if (p.y < pd.top - 3) return -Infinity;
+      return Math.abs(p.x - pd.x) <= PAD_HALF && Math.abs(p.z - pd.z) <= PAD_HALF ? pd.top : -Infinity;
+    },
+    /* Steht p (Schiff) auf dem Landefeld? */
+    onPad: (p) => Math.abs(p.x - pd.x) <= PAD_HALF && Math.abs(p.z - pd.z) <= PAD_HALF && Math.abs(p.y - pd.top) < 4,
+    padDist: (p) => Math.hypot(p.x - pd.x, p.y - pd.top, p.z - pd.z),
+    padLights: lights,
     dispose() {
+      lights.dispose();
       for (const o of parts) { scene.remove(o); release(o); o.traverse((m) => m.geometry?.dispose()); }
       parts.length = 0; solids.length = 0;
     },

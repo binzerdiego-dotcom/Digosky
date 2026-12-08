@@ -14,7 +14,7 @@ import { createDayCycle } from './world/daycycle.js';
 import { createTerrain, RADIUS } from './world/terrain.js';
 import { terrainProfile } from './world/planettypes.js';
 import { createWeather } from './world/weather.js';
-import { initAudio, updateAudio, thunder, setFlight } from './audio/audio.js';
+import { initAudio, updateAudio, thunder, setFlight, touchdown, gearSound, warnBeep } from './audio/audio.js';
 import { createVegetation, vegetationTime } from './world/vegetation.js';
 import { createRocks, rocksTick } from './world/rocks.js';
 import { createMining } from './player/mining.js';
@@ -28,6 +28,7 @@ import { createFoot, frameAt } from './player/foot.js';
 import { PLANET_AXIS } from './world/planetshape.js';
 import { createShip } from './player/ship.js';
 import { createReentry } from './render/reentry.js';
+import { createParticles } from './render/particles.js';
 import { projectWaypoint } from './ui/waypoint.js';
 import { initMenu, showMenu, showPause, menuTick } from './ui/menu.js';
 import * as hud from './ui/hud.js';
@@ -148,8 +149,92 @@ function windAt(up, out) {
   if (out.lengthSq() < 1e-6) return out.set(0, 0, 0);
   return out.normalize().multiplyScalar(4 + weather.mix.wind * 14);
 }
-const ship = createShip(scene, terrainRef, { floorAt: (p) => stationAt(p)?.floorBelow(p) ?? -Infinity, windAt });
+/* Boden für das Schiff: Deck einer Station oder Landefeld am Aussenposten (sonst -Infinity) */
+function floorAt(p) {
+  const st = stationAt(p);
+  if (st) return st.floorBelow(p);
+  return outpost && outpostDist(terrainRef.current, p) < 60 ? outpost.floorBelow(p) : -Infinity;
+}
+const ship = createShip(scene, terrainRef, { floorAt, windAt, onLand: landed });
 const reentry = createReentry(scene);       // Plasma beim Atmosphäreneintritt (09a)
+const particles = createParticles(scene);   // Staub, Gischt, Rauch, Funken (09b)
+
+/* ---------- Landen (Prompt 09b) ----------
+   Aufsetzen bewerten (Meldung, Klang, Staub und Funken), Landeplätze (Leitlichter, Wartung) */
+const RATING = { weich: 'Butterweich gelandet', gut: 'Gelandet', hart: 'Harte Landung', crash: 'Bruchlandung!' };
+const DUST = [0.62, 0.55, 0.45], downV = new THREE.Vector3(), dustAt = { x: 0, y: 0, z: 0 };
+function landed(e) {
+  if (game.state !== 'ship' && game.state !== 'foot') return;
+  touchdown(Math.min(1, e.sink / 12 + e.dmg * 1.5), e.kind);
+  const s = ship.s;
+  if (s.impactAt && e.kind !== 'deck') particles.impact(s.impactAt, ship.up(), s.impactK, e.kind === 'wasser', DUST);
+  else if (s.impactAt) particles.impact(s.impactAt, ship.up(), s.impactK * 0.6, false, [0.55, 0.57, 0.6]);
+  if (game.state !== 'ship') return;
+  const pct = Math.round(e.dmg * 100);
+  let t = RATING[e.rating] + (pct > 0 ? ` · Rumpf −${pct} %` : '');
+  if (!e.gear && e.kind !== 'wasser') t = 'Bauchlandung' + (pct > 0 ? ` · Rumpf −${pct} %` : '');
+  if (e.kind === 'wasser' && e.rating !== 'crash') t = 'Auf dem Wasser aufgesetzt' + (pct > 0 ? ` · Rumpf −${pct} %` : '');
+  hud.toast(t, e.rating === 'crash' ? 3 : 1.8);
+}
+/* Landeplätze in der Nähe: Landefeld am Aussenposten und auf jeder Station */
+function padsHere() {
+  const out = [];
+  if (outpost) out.push(outpost);
+  for (const st of stations) out.push(st);
+  return out;
+}
+let repairMsg = 0;
+function padTick(dt) {
+  const s = ship.s, flying = game.state === 'ship';
+  for (const pd of padsHere()) {
+    const d = pd.padDist(s.wp), on = s.grounded && pd.onPad(s.wp);
+    pd.padLights.update(dt, on ? 'occupied' : flying && !s.grounded && d < 4000 ? 'approach' : 'idle', d);
+    // Wartung: auf dem Landefeld wird der Rumpf repariert
+    if (on && s.hull < 1) {
+      ship.repair(0.06 * dt);
+      if (!repairMsg) { repairMsg = 1; hud.toast('Wartung am Landefeld · Rumpf wird repariert', 2.4); }
+      if (s.hull >= 1) { repairMsg = 0; hud.toast('Rumpf repariert', 1.8); }
+    }
+  }
+}
+/* Effekte am Schiff: Staub unter den Düsen im Tiefflug, Rauch bei schwerem Schaden */
+function shipEffects(dt, piloted) {
+  const s = ship.s;
+  if (dt <= 0) return;
+  const up = ship.up();
+  const alt = ship.altitude();
+  if (piloted && alt < 16 && !s.grounded) {
+    const k = (1 - alt / 16) * (0.55 + 0.45 * Math.min(1, s.thrust + 0.3));
+    downV.copy(up).multiplyScalar(-(alt + 1.25));
+    dustAt.x = s.wp.x + downV.x; dustAt.y = s.wp.y + downV.y; dustAt.z = s.wp.z + downV.z;
+    const g = s.ground;
+    if (g !== 'deck' && g !== 'lava') particles.dust(dt, dustAt, up, k, g === 'wasser', DUST);
+  }
+  if (s.hull < 0.35) {
+    // Heck des Schiffs (Triebwerke)
+    downV.set(0, 0.35, 2.4).applyQuaternion(s.q);
+    dustAt.x = s.wp.x + downV.x; dustAt.y = s.wp.y + downV.y; dustAt.z = s.wp.z + downV.z;
+    particles.smoke(dt, dustAt, s.vel, up, Math.min(1, (0.35 - s.hull) / 0.25 + 0.25));
+  }
+}
+
+/* Weicher Kamera-Übergang beim Ein- und Aussteigen (kein Schnitt, kein Blitz): die Kamera gleitet in ~0,6 s
+   vom alten Blickpunkt zum neuen. Gemerkt wird die Welt-Position (der Ursprung kann sich dazwischen verschieben). */
+const CAM_BLEND = 0.6;
+const camBlend = { t: 0, w: { x: 0, y: 0, z: 0 }, q: new THREE.Quaternion() }, blendLocal = new THREE.Vector3();
+function startCamBlend() {
+  camBlend.t = CAM_BLEND;
+  camBlend.w.x = camera.position.x + origin.x; camBlend.w.y = camera.position.y + origin.y; camBlend.w.z = camera.position.z + origin.z;
+  camBlend.q.copy(camera.quaternion);
+}
+function applyCamBlend(dt) {
+  if (camBlend.t <= 0) return;
+  camBlend.t = Math.max(0, camBlend.t - dt);
+  const x = 1 - camBlend.t / CAM_BLEND, k = x * x * (3 - 2 * x);
+  toLocal(camBlend.w, blendLocal);
+  camera.position.lerpVectors(blendLocal, camera.position, k);
+  camera.quaternion.slerpQuaternions(camBlend.q, camera.quaternion, k);
+}
 /* Abbauen (Prompt 07c): Gestein und Pflanzen mit dem Abbau-Laser */
 const mining = createMining(scene, { terrainRef, rocks: () => rocks, veg: () => veg, foot });
 foot.show(false); ship.model.visible = false;
@@ -164,10 +249,10 @@ const menuCam = { focus: { x: 0, y: 0, z: 0 }, base: 0, r: 26, h: 7, t: 0 };
 const focusLocal = new THREE.Vector3(), camW = { x: 0, y: 0, z: 0 }, grassAt = { x: 0, y: 0, z: 0 }, upV = new THREE.Vector3();
 
 function menuSceneAtOutpost() {
-  const o = outpostSite(terrainRef.current), sp = o.spawn;
-  ship.placeAt({ x: sp.x, y: 0, z: sp.z + 16 }, Math.PI);
+  const o = outpostSite(terrainRef.current), sp = o.spawn, pd = o.pad;
+  ship.placeAt({ x: pd.x, y: 0, z: pd.z }, Math.PI);
   // Blickpunkt zwischen Posten und Schiff, Kamera von der Seite des Startpunkts
-  menuCam.focus = { x: (o.x + sp.x) / 2 + 1, y: 0, z: (o.z + sp.z + 16) / 2 };
+  menuCam.focus = { x: (o.x + pd.x) / 2 + 1, y: 0, z: (o.z + pd.z) / 2 };
   menuCam.base = Math.atan2(sp.z - 10 - menuCam.focus.z, sp.x - 8 - menuCam.focus.x);
   menuCam.r = 21; menuCam.h = 4.5;
 }
@@ -220,12 +305,14 @@ defineState('foot', {
   frame(dt) {
     beginFrame(foot.focus(), dt);
     foot.frame(dt); ship.frame(dt, false);
+    shipEffects(dt, false);
     const near = ship.distTo(foot.p.wp) < 7;
     // Abbauen läuft nur, wenn das Spiel nicht pausiert ist (in der Pause ist dt = 0)
     const mineHint = dt > 0 ? mining.frame(dt, label('mine')) : '';
     hud.setMining(mining.status());
-    hud.setHint(near ? K('interact') + ' Einsteigen' : mineHint);
-    if (near && hit('interact')) { setState('ship'); return; }
+    const hullTxt = ship.s.hull < 1 ? ` · Rumpf ${Math.round(ship.s.hull * 100)} %` : '';
+    hud.setHint(near ? K('interact') + ' Einsteigen' + hullTxt : mineHint);
+    if (near && hit('interact')) { startCamBlend(); setState('ship'); return; }
     if (hit('inventory')) { openInv(); return; }
     if (hit('map')) setState('map');
   },
@@ -244,8 +331,8 @@ function openInv() {
 }
 
 defineState('ship', {
-  enter(data) { foot.show(false); ship.model.visible = true; if (!data?.fromMap) ship.resetCam(); },
-  exit() { hud.showShip(false); reentry.hide(); setFlight({ on: false }); ship.frame(0, false); },
+  enter(data) { foot.show(false); ship.model.visible = true; if (!data?.fromMap) ship.resetCam(); gearWarnT = 0; deckOf = null; },
+  exit() { hud.showShip(false); hud.showLanding(null); reentry.hide(); setFlight({ on: false }); ship.frame(0, false); },
   fixed(dt) { ship.fixed(dt, true); },
   frame(dt) {
     beginFrame(ship.focus(), dt);
@@ -254,22 +341,45 @@ defineState('ship', {
     reentry.update(dt, ship.model.position, s.vel, s.heat);
     setFlight({ on: dt > 0, thrust: s.thrust, speed: ship.speed(), air: s.air, heat: s.heat }, dt);
     hud.showShip(true, { kmh: ship.speed() * 3.6, alt: ship.altitude(), zone: s.zone, heat: s.heat });
+    hud.setHull(s.hull);
+    // Landeanzeige: tief und langsam genug zum Landen, nach dem Aufsetzen noch kurz sichtbar
+    const li = ship.landInfo();
+    landShowT = s.grounded && li.speed < 1 ? landShowT - dt : 1.5;
+    hud.showLanding(li.alt < 350 && li.speed < 170 && landShowT > 0 ? li : null);
+    shipEffects(dt, true);
+    // Warnung: Fahrwerk drinnen kurz vor dem Boden
+    const gearWarn = !s.gearDown && !s.grounded && li.alt < 60 && li.sink > 1 && s.ground !== 'wasser';
+    if (gearWarn && dt > 0 && (gearWarnT -= dt) <= 0) { gearWarnT = 1.3; warnBeep(); }
     const ex = ship.canExit(), gearUp = !s.gearDown;
     const steer = device.last === 'pad' ? 'Rechter Stick lenken' : 'Maus lenken';
-    hud.setHint(ex ? `${K('interact')} Aussteigen · ${K('rise')} abheben · ${K('camera')} Kamera`
+    hud.setHint(gearWarn ? `Fahrwerk ist eingefahren! ${K('gear')} ausfahren`
+      : s.lava ? `Lava! Der Rumpf schmilzt · ${K('rise')} abheben`
+      : ex ? `${K('interact')} Aussteigen · ${K('rise')} abheben · ${K('camera')} Kamera`
+      : s.grounded && s.ground === 'wasser' ? `Auf dem Wasser kann man nicht aussteigen · ${K('rise')} abheben`
       : gearUp && s.grounded ? `${K('gear')} Fahrwerk ausfahren`
+      : s.grounded && s.slideV > 0.5 ? `Zu steil – das Schiff rutscht · ${K('rise')} abheben`
       : s.zone === 'boden' ? `Schweben · ${K('thrust')}/${K('brake')} vor/zurück · ${K('rollL')}/${K('rollR')} seitlich · ${K('rise')}/${K('sink')} steigen/sinken · ${steer} · ${K('gear')} Fahrwerk`
       : `${K('thrust')}/${K('brake')} Schub · ${steer} · ${K('rollL')}/${K('rollR')} rollen · ${K('boost')} Boost · ${K('rise')}/${K('sink')} steigen/sinken · ${K('camera')} Kamera`);
-    if (hit('gear')) { const g = ship.toggleGear(); hud.toast(g === null ? 'Am Boden bleibt das Fahrwerk draussen' : g ? 'Fahrwerk ausgefahren' : 'Fahrwerk eingefahren', 1.4); }
+    if (hit('gear')) {
+      const g = ship.toggleGear();
+      if (g !== null) gearSound(g);
+      hud.toast(g === null ? 'Am Boden bleibt das Fahrwerk draussen' : g ? 'Fahrwerk ausgefahren' : 'Fahrwerk eingefahren', 1.4);
+    }
     if (hit('hyper')) hud.toast('Der Hyperraum kommt in einem späteren Update');
     if (hit('map')) { setState('map'); return; }
     if (ex && hit('interact')) {
       const e = ship.exitPoint();
-      foot.placeAt(e.p, e.yaw);
+      startCamBlend();
+      // Neben dem Schiff ein Landefeld oder Deck? Dann darauf stellen, sonst auf den Boden
+      const f = floorAt({ x: e.p.x, y: e.p.y + 1.5, z: e.p.z });
+      if (f > -Infinity && f > e.p.y - 3) foot.placeOn({ x: e.p.x, y: f + 0.02, z: e.p.z }, e.yaw);
+      else foot.placeAt(e.p, e.yaw);
+      foot.p.camPitch = 0.3;          // Blick leicht von oben, wie beim Ankommen
       setState('foot');
     }
   },
 });
+let gearWarnT = 0, landShowT = 0;
 
 /* Sternenkarte: Galaxie der aktuellen Welt (aus ihrem Seed, erst beim ersten Öffnen erzeugt).
    Solange sie offen ist, steht die Welt still und das 3D-Bild wird nicht gezeichnet. */
@@ -391,6 +501,7 @@ function arrive(w, ref, st) {
   const rm = removedAll[spotKey(ref)];
   rocks.setRemoved(rm?.r); veg.setRemoved(rm?.p);
   weather.force(null);
+  particles.clear(); camBlend.t = 0; deckOf = null;
   if (st && st.foot && st.ship) {
     ship.restore(st.ship);
     foot.restore(st.foot);
@@ -402,7 +513,8 @@ function arrive(w, ref, st) {
   } else {
     const sp = findSpawn();
     foot.placeAt({ x: sp.x, y: 0, z: sp.z }, 0);
-    ship.placeAt({ x: sp.x, y: 0, z: sp.z + 16 }, Math.PI);   // Schiff steht vor der Figur, Nase zur Seite
+    const pd = outpostSite(terrainRef.current).pad;
+    ship.placeAt({ x: pd.x, y: 0, z: pd.z }, Math.PI);   // Schiff steht auf dem Landefeld neben der Figur
   }
   const mode = st && st.mode === 'ship' ? 'ship' : 'foot';
   const f = mode === 'ship' ? ship.focus() : foot.focus();
@@ -510,6 +622,7 @@ const stats = startLoop({
     const t = performance.now() / 1000;
     grassTime(t); vegetationTime(t); rocksTick();
     stateFrame(dt, alpha);
+    if (inGame()) applyCamBlend(dt);
     if (photo) aimPhoto();
     if (game.state !== 'map') { skyBodies.update(day); beltRocks.update(camera.position, day.rot, performance.now() / 1000); cometJets.update(dt, skyBodies.cometActivity); setSunVisible(sunClear()); updateSky(day, dt); }
     if (inGame()) hud.setTime(day.clockAt(lastUp), day.hourAt(lastUp));
@@ -518,7 +631,8 @@ const stats = startLoop({
     menuTick();                 // nach dem Spielzustand: ein „Weiter“ per Knopf löst nicht gleich einen Sprung aus
     hud.hudTick(dt); pickupTick(dt);
     mining.tick(game.paused ? 0 : dt, origin);
-    if (inGame() && !game.paused) stationTick(dt);
+    if (inGame() && !game.paused) { stationTick(dt); padTick(dt); }
+    if (game.state !== 'map') particles.update(game.paused ? 0 : dt, camera, renderer.domElement.height);
     updateWaypoint();
     if (game.state !== 'map') render();
     if (hud.debugOn()) hud.setDebug(debugText());
@@ -571,16 +685,19 @@ function updateWaypoint() {
   hud.setWaypoint({ ...projectWaypoint(camera, target), name, dist });
 }
 
-/* Stationen: Blinklichter; wer vom Deck fällt (Figur oder abgestelltes Schiff), kommt zurück aufs Deck */
+/* Stationen: Blinklichter; wer vom Deck fällt, kommt zurück aufs Deck. Gerettet wird nur, wer zuletzt auf der
+   Station war (sonst würde jeder am Boden darunter hinaufgeholt). */
+let deckOf = null;
 function stationTick(dt) {
-  for (const st of stations) {
-    st.update(dt);
-    if (game.state === 'foot' && st.fellOff(foot.p.wp)) {
-      const fs = st.footSpot();
-      foot.placeOn(fs, fs.yaw);
-      hud.toast('Zurück auf ' + st.def.name, 2);
-    }
-  }
+  for (const st of stations) st.update(dt);
+  if (game.state !== 'foot') return;
+  const p = foot.p.wp, near = stationAt(p);
+  if (near) deckOf = near;
+  else if (deckOf && deckOf.fellOff(p)) {
+    const fs = deckOf.footSpot();
+    foot.placeOn(fs, fs.yaw);
+    hud.toast('Zurück auf ' + deckOf.def.name, 2);
+  } else if (deckOf && terrainRef.current.altitude(p) < 3) deckOf = null;
 }
 
 /* ---------- Test- und Leistungsanzeige (F3) ---------- */

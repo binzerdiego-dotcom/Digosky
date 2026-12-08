@@ -46,6 +46,46 @@ export function showShip(v, f = null) {
   $('heat-glow').style.opacity = (f.heat * 0.9).toFixed(3);
 }
 
+/* Rumpf in der Schiffsanzeige (09b), h = 0..1 */
+let lastHull = -1;
+export function setHull(h) {
+  const p = Math.round(h * 100);
+  if (p === lastHull) return;
+  lastHull = p;
+  $('hud-hull-txt').textContent = p + ' %';
+  $('hud-hull-fill').style.width = p + '%';
+  $('hud-hull').dataset.l = p < 30 ? 'low' : p < 65 ? 'mid' : 'ok';
+}
+
+/* Landeanzeige (09b). f = landInfo() des Schiffs oder null (ausblenden) */
+const GROUND = { fest: 'Fest', deck: 'Landefeld', wasser: 'Wasser', lava: 'Lava' };
+let landOn = false;
+const landTxt = {};
+function setTxt(id, t) { if (landTxt[id] !== t) { landTxt[id] = t; $(id).textContent = t; } }
+function setL(id, l) { const el = $(id); if (el.dataset.l !== l) el.dataset.l = l; }
+export function showLanding(f) {
+  const on = !!f;
+  if (on !== landOn) { landOn = on; $('hud-land').classList.toggle('on', on); }
+  if (!f) return;
+  setTxt('land-alt', f.alt < 100 ? num(f.alt, 1) : num(Math.round(f.alt)));
+  const sink = Math.max(0, f.sink);
+  setTxt('land-sink', num(Math.abs(f.sink) < 0.05 ? 0 : f.sink, 1));
+  setL('land-sink-c', sink < 2.5 ? 'ok' : sink < 4 ? 'mid' : 'hi');
+  $('land-sink-fill').style.width = Math.min(100, sink / 8 * 100).toFixed(0) + '%';
+  const tilt = Math.max(Math.abs(f.pitch), Math.abs(f.roll));
+  setTxt('land-tilt', Math.round(tilt) + '°');
+  $('hz-roll').setAttribute('transform', `rotate(${(-f.roll).toFixed(1)})`);
+  $('hz-pitch').setAttribute('transform', `translate(0 ${Math.max(-26, Math.min(26, f.pitch * 0.9)).toFixed(1)})`);
+  const gEl = 'land-gear';
+  if (f.gearT > 0.02 && f.gearT < 0.98) { setTxt(gEl, f.gear ? 'Fährt aus …' : 'Fährt ein …'); setL(gEl, 'info'); }
+  else if (f.gear) { setTxt(gEl, 'Draussen'); setL(gEl, 'ok'); }
+  else { setTxt(gEl, 'Eingefahren'); setL(gEl, f.alt < 80 ? 'bad' : 'warn'); }
+  const gk = f.ground;
+  const steep = gk === 'fest' && f.slope > 32, slanted = gk === 'fest' && f.slope > 18;
+  setTxt('land-ground', steep ? `Zu steil · ${Math.round(f.slope)}°` : gk === 'fest' ? `Fest · ${Math.round(f.slope)}°` : GROUND[gk] || gk);
+  setL('land-ground', gk === 'lava' || steep ? 'bad' : gk === 'wasser' || slanted ? 'warn' : gk === 'deck' ? 'info' : 'ok');
+}
+
 /* Entfernung lesbar: m, km, Mio. km */
 export function fmtDist(m) {
   if (m < 1000) return num(Math.round(m)) + ' m';

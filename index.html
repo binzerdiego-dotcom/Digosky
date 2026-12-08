@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DigoSky Beta 4.20</title>
+<title>DigoSky Beta 4.21</title>
 <link rel="preload" href="fonts/Nunito-Variable.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="css/style.css">
 <script type="importmap">
@@ -21,7 +21,29 @@
     <span id="hud-zone">Bodennähe</span>
     <span class="fl"><b id="hud-speed">0</b><small>km/h</small></span>
     <span class="fl"><b id="hud-alt">0</b><small id="hud-alt-u">m Höhe</small></span>
+    <span id="hud-hull" class="hull" title="Rumpf"><svg viewBox="0 0 24 24" class="ico"><path d="M12 3l7 3v5.5c0 4.3-3 8-7 9.5-4-1.5-7-5.2-7-9.5V6z"/></svg><i class="hull-bar"><i id="hud-hull-fill"></i></i><small id="hud-hull-txt">100 %</small></span>
     <i id="hud-heat"><i id="hud-heat-fill"></i></i>
+  </div>
+  <!-- Landeanzeige (09b): künstlicher Horizont, Höhe über Grund, Sinkrate, Fahrwerk, Boden -->
+  <div id="hud-land" class="glass">
+    <svg id="land-horizon" viewBox="-30 -30 60 60">
+      <defs><clipPath id="hz-clip"><circle r="27"/></clipPath></defs>
+      <g clip-path="url(#hz-clip)">
+        <g id="hz-roll"><g id="hz-pitch">
+          <rect x="-80" y="-80" width="160" height="80" fill="#3d7fb3"/>
+          <rect x="-80" y="0" width="160" height="80" fill="#7a5a3a"/>
+          <path d="M-80 0H80" stroke="#f6f4ee" stroke-width="1.2"/>
+          <path d="M-7 -10H7M-4 -5H4M-4 5H4M-7 10H7" stroke="rgba(246,244,238,.7)" stroke-width="1"/>
+        </g></g>
+      </g>
+      <circle r="27" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="1.5"/>
+      <path d="M-16 0h9l3 4 3-4h9" fill="none" stroke="#ffb26a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div class="lcell"><small>Höhe</small><b id="land-alt">0</b><em>m</em></div>
+    <div class="lcell" id="land-sink-c"><small>Sinkrate</small><b id="land-sink">0,0</b><em>m/s</em><i class="sinkbar"><i id="land-sink-fill"></i></i></div>
+    <div class="lcell"><small>Neigung</small><b id="land-tilt">0°</b></div>
+    <div class="lcell"><small>Fahrwerk</small><span id="land-gear" class="pill">Draussen</span></div>
+    <div class="lcell"><small>Boden</small><span id="land-ground" class="pill">Fest</span></div>
   </div>
   <div id="hud-wp" hidden><i class="wp-mark"></i><span class="wp-txt"><span id="wp-name"></span><b id="wp-dist"></b></span></div>
   <div id="heat-glow"></div>

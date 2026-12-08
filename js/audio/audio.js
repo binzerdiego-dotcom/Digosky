@@ -198,18 +198,80 @@ export function setFlight(st, dt = 0) {
   if (!fly) { if (!st.on) return; makeFlight(); }
   const now = ctx.currentTime, F = fly, T = 0.12;
   F.t += dt;
-  const on = st.on ? 1 : 0, th = st.thrust || 0, sp = st.speed || 0;
+  const on = st.on ? 1 : 0, th = st.thrust || 0, sp = st.speed || 0, air = st.air || 0, hot = st.heat || 0;
   F.eg.gain.setTargetAtTime(on * (0.05 + th * 0.09), now, T);
   F.o1.frequency.setTargetAtTime(44 + th * 30, now, T);
   F.o2.frequency.setTargetAtTime((44 + th * 30) * 1.012, now, T);
   F.lp.frequency.setTargetAtTime(180 + th * 700, now, T);
   F.hg.gain.setTargetAtTime(on * th * 0.06, now, T);
   F.hf.frequency.setTargetAtTime(900 + th * 1800, now, T);
-  const wind = on * st.air * Math.min(1, sp / 250);
+  const wind = on * air * Math.min(1, sp / 250);
   F.rg.gain.setTargetAtTime(wind * 0.22, now, 0.2);
   F.rf.frequency.setTargetAtTime(300 + Math.min(1, sp / 600) * 900, now, 0.2);
-  const heat = on * st.heat, crackle = 0.5 + 0.5 * Math.sin(F.t * 29) * Math.sin(F.t * 11.3);
+  const heat = on * hot, crackle = 0.5 + 0.5 * Math.sin(F.t * 29) * Math.sin(F.t * 11.3);
   F.og.gain.setTargetAtTime(heat * 0.55, now, 0.15);
   F.of.frequency.setTargetAtTime(160 + heat * 380, now, 0.15);
   F.cg.gain.setTargetAtTime(heat * (0.04 + crackle * 0.1), now, 0.03);
+}
+
+/* ---------- Landen (Prompt 09b) ---------- */
+/* Aufsetzen: dumpfer Schlag, bei harten Landungen dazu Knirschen von Metall; Wasser klatscht */
+export function touchdown(k = 0.3, kind = 'fest') {
+  if (!ctx || !active) return;
+  const now = ctx.currentTime;
+  const src = ctx.createBufferSource(); src.buffer = beds.brown;
+  const lp = filter('lowpass', kind === 'wasser' ? 900 : 260 + k * 300), g = gain(0);
+  src.connect(lp); lp.connect(g); g.connect(master);
+  g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(0.25 + k * 0.7, now + 0.012); g.gain.setTargetAtTime(0, now + 0.05, 0.12 + k * 0.3);
+  src.start(now, 0.4); src.stop(now + 2.5);
+  // Federbeine: tiefer Ton, der kurz absinkt
+  const o = ctx.createOscillator(), og = gain(0);
+  o.type = 'sine'; o.frequency.setValueAtTime(70, now); o.frequency.exponentialRampToValueAtTime(38, now + 0.25);
+  o.connect(og); og.connect(master);
+  og.gain.setValueAtTime(0, now); og.gain.linearRampToValueAtTime(0.18 + k * 0.3, now + 0.01); og.gain.setTargetAtTime(0, now + 0.04, 0.09);
+  o.start(now); o.stop(now + 0.6);
+  if (kind === 'wasser') {
+    const w = ctx.createBufferSource(); w.buffer = beds.white;
+    const bp = filter('bandpass', 1600, 0.5), wg = gain(0);
+    w.connect(bp); bp.connect(wg); wg.connect(master);
+    wg.gain.setValueAtTime(0, now); wg.gain.linearRampToValueAtTime(0.35 * (0.4 + k), now + 0.03); wg.gain.setTargetAtTime(0, now + 0.08, 0.3);
+    w.start(now, 2.2); w.stop(now + 2);
+  } else if (k > 0.35) {
+    // Metall knirscht: mehrere schmale, resonante Bänder
+    for (let i = 0; i < 4; i++) {
+      const c = ctx.createBufferSource(); c.buffer = beds.white;
+      const bp = filter('bandpass', 620 + i * 470, 14), cg = gain(0), t = now + 0.02 + i * 0.05;
+      c.connect(bp); bp.connect(cg); cg.connect(master);
+      cg.gain.setValueAtTime(0, t); cg.gain.linearRampToValueAtTime(0.5 * k, t + 0.01); cg.gain.setTargetAtTime(0, t + 0.05, 0.25);
+      c.start(t, i * 0.53); c.stop(t + 1.5);
+    }
+  }
+}
+/* Fahrwerk: Surren des Antriebs, am Ende ein Klacken */
+export function gearSound(down) {
+  if (!ctx || !active) return;
+  const now = ctx.currentTime, o = ctx.createOscillator(), lp = filter('lowpass', 900), g = gain(0);
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(down ? 150 : 120, now); o.frequency.linearRampToValueAtTime(down ? 115 : 165, now + 0.7);
+  o.connect(lp); lp.connect(g); g.connect(master);
+  g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(0.05, now + 0.06); g.gain.setValueAtTime(0.05, now + 0.62); g.gain.linearRampToValueAtTime(0, now + 0.72);
+  o.start(now); o.stop(now + 0.8);
+  const c = ctx.createBufferSource(); c.buffer = beds.white;
+  const bp = filter('bandpass', 2400, 4), cg = gain(0), t = now + 0.72;
+  c.connect(bp); bp.connect(cg); cg.connect(master);
+  cg.gain.setValueAtTime(0, t); cg.gain.linearRampToValueAtTime(0.22, t + 0.004); cg.gain.setTargetAtTime(0, t + 0.01, 0.025);
+  c.start(t, 0.9); c.stop(t + 0.3);
+}
+/* Warnton im Cockpit (z. B. Fahrwerk drinnen kurz vor dem Boden): zwei kurze Töne */
+export function warnBeep() {
+  if (!ctx || !active) return;
+  const now = ctx.currentTime;
+  [0, 0.16].forEach((d) => {
+    const o = ctx.createOscillator(), g = gain(0);
+    o.type = 'square'; o.frequency.value = 1180;
+    const lp = filter('lowpass', 2600);
+    o.connect(lp); lp.connect(g); g.connect(master);
+    g.gain.setValueAtTime(0, now + d); g.gain.linearRampToValueAtTime(0.035, now + d + 0.005); g.gain.setValueAtTime(0.035, now + d + 0.09); g.gain.linearRampToValueAtTime(0, now + d + 0.1);
+    o.start(now + d); o.stop(now + d + 0.12);
+  });
 }

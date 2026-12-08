@@ -33,7 +33,7 @@ const EARTH_FLOWERS = [
 
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-/* opt: { cell (m), density (Halme je m²), flora, grassTint, bloom, outpost: {x,y,z,r} | null } */
+/* opt: { cell (m), density (Halme je m²), flora, grassTint, bloom, outpost: {x,y,z,r, pad: {x,y,z,r}} | null } */
 export function buildFloraCell(shape, face, i, j, N, opt) {
   const R = shape.radius, P = shape.profile, CELL = opt.cell, earth = P.earth;
   const flora = opt.flora, gt = opt.grassTint, density = opt.density;
@@ -74,7 +74,8 @@ export function buildFloraCell(shape, face, i, j, N, opt) {
   };
   const dot7 = (t) => t[0] * B[0] + t[1] * B[1] + t[2] * B[2] + t[3] * B[3] + t[4] * B[4] + t[5] * B[5] + t[6] * B[6];
   const op = opt.outpost;
-  const blocked = () => op && Math.hypot(O[0] + L[0] - op.x, O[1] + L[1] - op.y, O[2] + L[2] - op.z) < op.r;
+  const blocked = () => op && (Math.hypot(O[0] + L[0] - op.x, O[1] + L[1] - op.y, O[2] + L[2] - op.z) < op.r
+    || (op.pad && Math.hypot(O[0] + L[0] - op.pad.x, O[1] + L[1] - op.pad.y, O[2] + L[2] - op.pad.z) < op.pad.r));
   // Rauschen an der Welt-Stelle der Pflanze
   const nzAt = (nz, s, ox = 0) => nz.n3((O[0] + L[0]) / s + ox, (O[1] + L[1]) / s, (O[2] + L[2]) / s);
 

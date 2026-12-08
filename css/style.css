@@ -163,6 +163,34 @@ input.switch:focus-visible, input.switch:focus { box-shadow: 0 0 0 2px var(--foc
 #hud-heat { position: absolute; left: 16px; right: 16px; bottom: 5px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .08); overflow: hidden; opacity: 0; transition: opacity .4s; }
 #hud-heat.on { opacity: 1; }
 #hud-heat-fill { position: absolute; inset: 0; width: 0; background: linear-gradient(90deg, #ffb26a, #ff5a2a); }
+/* Rumpf (09b): Schild mit Balken in der Schiffsanzeige */
+#hud-hull { display: inline-flex; align-items: center; gap: 6px; padding-left: 14px; border-left: 1px solid rgba(255, 255, 255, .22); }
+#hud-hull .ico { width: 15px; height: 15px; fill: none; stroke: var(--ok); stroke-width: 2; stroke-linejoin: round; transition: stroke .4s; }
+#hud-hull .hull-bar { position: relative; width: 46px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .12); overflow: hidden; }
+#hud-hull-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; border-radius: 3px; background: var(--ok); transition: width .4s var(--ease), background .4s; }
+#hud-hull small { color: var(--muted); font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; min-width: 4ch; }
+#hud-hull[data-l="mid"] .ico { stroke: #ffc36a; } #hud-hull[data-l="mid"] #hud-hull-fill { background: #ffc36a; }
+#hud-hull[data-l="low"] .ico { stroke: var(--warn); } #hud-hull[data-l="low"] #hud-hull-fill { background: var(--warn); }
+#hud-hull[data-l="low"] small { color: #ffc0b6; animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: .35; } }
+/* Landeanzeige (09b): über dem Hinweis, blendet weich ein, sobald man tief und langsam ist */
+#hud-land { position: absolute; left: 50%; bottom: 92px; display: flex; align-items: center; gap: 4px; padding: 8px 16px 8px 10px; border-radius: 18px;
+  transform: translate(-50%, 12px); opacity: 0; transition: opacity .35s var(--ease), transform .35s var(--ease); }
+#hud-land.on { opacity: 1; transform: translate(-50%, 0); }
+#land-horizon { width: 58px; height: 58px; flex: 0 0 auto; margin-right: 6px; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .35)); }
+#hud-land .lcell { display: grid; grid-template-columns: auto auto; align-items: baseline; column-gap: 4px; padding: 0 12px; border-left: 1px solid rgba(255, 255, 255, .14); min-width: 86px; }
+#hud-land .lcell small { grid-column: 1 / -1; color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 2px; }
+#hud-land .lcell b { font-size: 20px; font-variant-numeric: tabular-nums; text-align: right; min-width: 3.2ch; }
+#hud-land .lcell em { font-style: normal; color: var(--muted); font-size: 12px; font-weight: 700; }
+#hud-land .sinkbar { grid-column: 1 / -1; position: relative; height: 4px; margin-top: 4px; border-radius: 2px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+#land-sink-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 2px; background: var(--ok); transition: background .25s; }
+#land-sink-c[data-l="mid"] b { color: #ffd08a; } #land-sink-c[data-l="mid"] #land-sink-fill { background: #ffc36a; }
+#land-sink-c[data-l="hi"] b { color: #ffb0a4; } #land-sink-c[data-l="hi"] #land-sink-fill { background: var(--warn); }
+#hud-land .pill { grid-column: 1 / -1; justify-self: start; padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 800; white-space: nowrap;
+  background: rgba(107, 227, 160, .16); color: #b9f5d4; transition: background .3s, color .3s; }
+#hud-land .pill[data-l="warn"] { background: rgba(255, 195, 106, .2); color: #ffe0b0; }
+#hud-land .pill[data-l="bad"] { background: rgba(255, 122, 106, .3); color: #ffd0c8; animation: blink 0.8s steps(2) infinite; }
+#hud-land .pill[data-l="info"] { background: rgba(127, 212, 255, .18); color: #cdeeff; }
 /* Wegpunkt (09a): Raute mit Name und Entfernung, am Rand mit Pfeil, wenn das Ziel nicht im Bild ist */
 #hud-wp { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 8px; will-change: transform; filter: drop-shadow(0 2px 6px rgba(0, 20, 40, .55)); }
 #hud-wp .wp-mark { width: 16px; height: 16px; margin-left: -8px; border: 2.5px solid var(--accent-hi); border-radius: 3px; transform: rotate(45deg); background: rgba(255, 138, 61, .22); flex: 0 0 auto; }

@@ -254,7 +254,7 @@ export function createGrass(scene, terrain) {
   const site = terrain.home ? outpostSite(terrain) : null;
   const opt = () => ({
     cell: CELL, density, flora, grassTint: terrain.profile.grassTint, bloom: terrain.profile.bloom,
-    outpost: site ? { x: site.x, y: site.y, z: site.z, r: 8 } : null,
+    outpost: site ? { x: site.x, y: site.y, z: site.z, r: 8, pad: { x: site.pad.x, y: site.pad.y, z: site.pad.z, r: 9.5 } } : null,
   });
   const store = (c) => cells.set(c.key, { O: { x: c.O[0], y: c.O[1], z: c.O[2] }, kinds: c.kinds });
 
