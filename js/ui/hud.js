@@ -65,7 +65,12 @@ function setTxt(id, t) { if (landTxt[id] !== t) { landTxt[id] = t; $(id).textCon
 function setL(id, l) { const el = $(id); if (el.dataset.l !== l) el.dataset.l = l; }
 export function showLanding(f) {
   const on = !!f;
-  if (on !== landOn) { landOn = on; $('hud-land').classList.toggle('on', on); }
+  if (on !== landOn) {
+    landOn = on;
+    const el = $('hud-land');
+    el.style.opacity = '';           // die Startsperre in index.html (falls der Stil noch nicht da ist) aufheben
+    el.classList.toggle('on', on);
+  }
   if (!f) return;
   setTxt('land-alt', f.alt < 100 ? num(f.alt, 1) : num(Math.round(f.alt)));
   const sink = Math.max(0, f.sink);

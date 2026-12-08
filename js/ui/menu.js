@@ -1,6 +1,5 @@
 /* Hauptmenü (Weiterspielen, Neue Welt, Welten, Einstellungen, Mitspielen) und Pausenmenü.
    Die bewegte Szene dahinter steuert main.js (Zustand „menu“). */
-import { VERSION } from '../core/version.js';
 import { listWorlds, lastWorld, createWorld, deleteWorld, hasLegacySave, currentWorld } from '../core/save.js';
 import { device } from '../core/input.js';
 import { confirmTwice } from './widgets.js';
@@ -72,7 +71,6 @@ export function menuTick() {
 /* handlers: { play(worldId), resume(), quit(), settings(btn) } */
 export function initMenu(h) {
   handlers = h;
-  document.querySelectorAll('.ver').forEach((e) => (e.textContent = VERSION));
   $('btn-continue').onclick = () => { const w = lastWorld(); if (w) handlers.play(w.id); };
   $('btn-new').onclick = () => { $('new-name').value = ''; page('new'); };
   $('btn-worlds').onclick = () => page('worlds');

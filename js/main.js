@@ -1,6 +1,6 @@
 /* DigoSky – Einstieg. Verbindet Kern (Zustände, Schleife, Spielstand), Grafik, Welt, Spieler und Oberfläche. */
 import * as THREE from 'three';
-import { VERSION } from './core/version.js';
+import { VERSION } from './core/version.js?v=4.22';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
 import { bus } from './core/bus.js';
 import { game, defineState, setState, setPaused, inGame, stateFixed, stateFrame } from './core/state.js';
 import { startLoop } from './core/loop.js';
@@ -595,6 +595,8 @@ document.addEventListener('pointerlockchange', () => {
 });
 canvas.addEventListener('click', () => { if (inGame() && !game.paused) lockPointer(); });
 initMenu({ play, resume: () => pauseGame(false), quit: quitToMenu, settings: openSettings });
+// Versionsnummer in der Fusszeile kommt von hier (main.js und version.js werden mit Kennung immer frisch geladen)
+document.querySelectorAll('.ver').forEach((e) => (e.textContent = VERSION));
 initControls();
 initSettings({ gfx: applyGfx });
 initInventory();

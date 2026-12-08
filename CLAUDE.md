@@ -36,7 +36,7 @@ Sprache des Spiels, der Code-Kommentare und der Commits ist **Deutsch**.
 ## Ablauf bei einer neuen Version
 
 1. Änderungen machen.
-2. Versionsnummer hochzählen: `js/core/version.js` (`VERSION`, steuert auch Fusszeile und Konsole) und `<title>DigoSky Beta X.XX</title>` in `index.html`.
+2. Versionsnummer hochzählen: `js/core/version.js` (`VERSION`, steuert auch Fusszeile und Konsole), `<title>DigoSky Beta X.XX</title>` in `index.html` und die Kennung `?v=X.XX` an `css/style.css` und `js/main.js` in `index.html` sowie am Import von `version.js` in `js/main.js` (GitHub Pages lässt Dateien 10 Minuten im Browser-Speicher; ohne Kennung mischt der Browser alte und neue Dateien).
 3. Committen. Format der Commit-Nachricht: `DigoSky Beta X.XX: kurze Beschreibung auf Deutsch`
 4. Tag setzen: `git tag vX.XX`
 5. Auf `main` pushen, mit Tags: `git push origin main --tags`. GitHub Pages stellt die Version dann unter https://binzerdiego-dotcom.github.io/Digosky/ online (dauert 1–2 Minuten). Danach prüfen, ob die Seite die neue Versionsnummer im Titel zeigt.

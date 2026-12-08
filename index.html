@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DigoSky Beta 4.21</title>
+<title>DigoSky Beta 4.22</title>
 <link rel="preload" href="fonts/Nunito-Variable.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=4.22">
 <script type="importmap">
 { "imports": { "three": "./lib/three/three.module.js", "three/addons/": "./lib/three/addons/" } }
 </script>
@@ -25,8 +25,8 @@
     <i id="hud-heat"><i id="hud-heat-fill"></i></i>
   </div>
   <!-- Landeanzeige (09b): künstlicher Horizont, Höhe über Grund, Sinkrate, Fahrwerk, Boden -->
-  <div id="hud-land" class="glass">
-    <svg id="land-horizon" viewBox="-30 -30 60 60">
+  <div id="hud-land" class="glass" style="opacity:0">
+    <svg id="land-horizon" viewBox="-30 -30 60 60" width="58" height="58">
       <defs><clipPath id="hz-clip"><circle r="27"/></clipPath></defs>
       <g clip-path="url(#hz-clip)">
         <g id="hz-roll"><g id="hz-pitch">
@@ -190,6 +190,6 @@
 </div>
 
 <noscript>DigoSky braucht JavaScript.</noscript>
-<script type="module" src="js/main.js"></script>
+<script type="module" src="js/main.js?v=4.22"></script>
 </body>
 </html>
