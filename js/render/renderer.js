@@ -259,7 +259,13 @@ function resize() {
 }
 
 /* Sichtfeld (Grad, senkrecht) aus den Einstellungen */
-export function setFov(deg) { camera.fov = deg; applyView(); }
+let baseFov = 62, fovKick = 0;
+export function setFov(deg) { baseFov = deg; camera.fov = baseFov + fovKick; applyView(); }
+/* Zusätzlicher Blickwinkel (Grad), z. B. bei hohem Tempo im Schiff (09a) */
+export function setFovKick(deg) {
+  if (deg === fovKick || (deg !== 0 && Math.abs(deg - fovKick) < 0.05)) return;
+  fovKick = deg; camera.fov = baseFov + fovKick; camera.updateProjectionMatrix();
+}
 
 /* Bildausschnitt seitlich verschieben (Anteil der Breite): im Hauptmenü steht die Szene rechts neben den Knöpfen */
 let viewShift = 0;

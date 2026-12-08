@@ -83,7 +83,8 @@ export function createSkyBodies() {
   const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), e3 = new THREE.Vector3(0, 0, 1), f2 = new THREE.Vector3();
   const tmp = new THREE.Vector3(), sunW = new THREE.Vector3();
   const H = [0, 0, 0], P = [0, 0, 0], V = [0, 0, 0];
-  let rot = null;
+  let rot = null, lastDay = 0;
+  const P2 = [0, 0, 0];
   /* Vektor im Ekliptik-Rahmen → Welt-Richtung (normiert) */
   function toWorld(x, y, z, out) {
     const a = x * e1.x + y * e1.y + z * e1.z, b = x * e2.x + y * e2.y + z * e2.z, c = x * e3.x + y * e3.y + z * e3.z;
@@ -122,7 +123,7 @@ export function createSkyBodies() {
     update(dc) {
       if (!sys || !host) return;
       rot = dc.rot;
-      const day = dc.day;
+      const day = lastDay = dc.day;
       bodyPos(sys, host, day, H);
       const hd = Math.hypot(H[0], H[1], H[2]) || 1;
       state.hostAU = hd / AU_KM;
@@ -229,6 +230,16 @@ export function createSkyBodies() {
       return `Sonne ${state.hostAU.toFixed(2)} AE · Scheiben ${SKYB.n.value}` + (state.hostIsComet ? ` · Schweif ${(state.cometActivity * 100).toFixed(0)} %` : '');
     },
     moonPeriodOf: (b) => moonPeriod(b),
+    /* Wegpunkt (09a): Welt-Richtung zu einem anderen Körper des Systems in out, Rückgabe Abstand in km (−1 = unbekannt) */
+    dirTo(name, out) {
+      if (!sys || !host || !rot) return -1;
+      const b = others.find((o) => o.name === name);
+      if (!b) return -1;
+      bodyPos(sys, b, lastDay, P2);
+      const dx = P2[0] - H[0], dy = P2[1] - H[1], dz = P2[2] - H[2];
+      toWorld(dx, dy, dz, out);
+      return Math.hypot(dx, dy, dz);
+    },
   };
   return state;
 }

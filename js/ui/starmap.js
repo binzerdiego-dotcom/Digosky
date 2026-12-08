@@ -360,6 +360,14 @@ function bodyLabel(p, x, y) {
 }
 const isHere = (p) => here && v.sys && v.sys.id === here.system && (p.name === here.planet);
 const canTravel = (p) => !!opts.travel && p.landable && !(isHere(p) && !here.station);
+/* Wegpunkt (09a): nur im eigenen System. station = Name einer Station oder null (dann der Körper selbst) */
+const canMark = (p) => !!opts.waypoint && v.sys && here && v.sys.id === here.system && (!isHere(p) || p.landable);
+const isMarked = (p, station = null) => { const w = opts.waypoint?.get(); return !!w && w.system === v.sys.id && w.name === p.name && (w.station || null) === station; };
+function toggleMark(p, station = null) {
+  opts.waypoint.set(isMarked(p, station) ? null : { system: v.sys.id, name: p.name, ...(station ? { station } : {}) });
+  renderInfo();
+}
+const markBtn = (p, attr, station = null) => `<button class="btn sm" ${attr}><svg class="ic"><use href="#i-pin"/></svg><span class="lbl">${isMarked(p, station) ? 'Wegpunkt entfernen' : isHere(p) && !station ? 'Ankunftsort als Wegpunkt' : 'Als Wegpunkt markieren'}</span></button>`;
 function travelHere(p) { if (canTravel(p)) opts.travel(v.sys.id, p.name); else if (opts.travel && p.stations?.length && !p.landable) opts.travel(v.sys.id, p.name, p.stations[0].name); }
 
 function pickPlanet(sx, sy) {
@@ -448,6 +456,7 @@ function renderInfo() {
       <h2>${esc(p.name)}</h2>
       <p class="story">${esc(p.history)}</p>
       ${canTravel(p) || (opts.travel && !p.landable && p.stations?.length && !isHere(p)) ? `<button class="btn primary" id="sm-travel"><svg class="ic"><use href="#i-planet"/></svg><span class="lbl">Hinreisen<small>Schnellreise, bis es den Hyperraum gibt${device.last === 'pad' ? ' · Ⓐ' : ''}</small></span></button>` : isHere(p) ? '<p class="hint">Du bist hier.</p>' : ''}
+      ${canMark(p) ? markBtn(p, 'id="sm-mark"') : ''}
       <div class="grid2">
         ${row('Radius', fmt(p.radiusKm) + ' km')}${row('Schwerkraft', p.gravity.toFixed(2).replace('.', ',') + ' g')}
         ${row('Tag', String(p.dayH).replace('.', ',') + ' h')}${row('Temperatur', p.tempC + ' °C')}
@@ -464,10 +473,12 @@ function renderInfo() {
       <h3>Wetter</h3>${chips(p.weather)}
       <h3>Bewohner</h3><p class="txt">${esc(p.inhabitants)}${p.faction ? ' · ' + esc(p.faction) : ''}</p>
       ${p.cities.length ? `<h3>Orte</h3>${chips([...p.cities, ...p.places])}` : `<h3>Orte</h3>${chips(p.places)}`}
-      ${p.stations?.length ? `<h3>Stationen</h3>${p.stations.map((st, i) => `<div class="station"><p class="txt"><b>${esc(st.name)}</b> · ${st.kind === 'orbital' ? 'Raumstation, ' + fmt(st.altKm) + ' km hoch' : 'Andock-Plattform über den Wolken'}</p><p class="hint">${esc(st.text)}</p>${opts.travel && !(here && here.station === st.name) ? `<button class="btn sm" data-st="${i}"><span class="lbl">Zur Station reisen</span></button>` : ''}</div>`).join('')}` : ''}
+      ${p.stations?.length ? `<h3>Stationen</h3>${p.stations.map((st, i) => `<div class="station"><p class="txt"><b>${esc(st.name)}</b> · ${st.kind === 'orbital' ? 'Raumstation, ' + fmt(st.altKm) + ' km hoch' : 'Andock-Plattform über den Wolken'}</p><p class="hint">${esc(st.text)}</p>${opts.travel && !(here && here.station === st.name) ? `<button class="btn sm" data-st="${i}"><span class="lbl">Zur Station reisen</span></button>` : ''}${opts.waypoint && isHere(p) ? markBtn(p, `data-stm="${i}"`, st.name) : ''}</div>`).join('')}` : ''}
       ${p.moons.length ? `<h3>Monde</h3><div class="plist">${p.moons.map((m, i) => `<button class="btn sm pl" data-m="${i}"><span class="lbl">${esc(m.name)}<small>${m.typeLabel}</small></span></button>`).join('')}</div>` : ''}`;
     info.querySelectorAll('[data-m]').forEach((b) => b.addEventListener('click', () => setLevel('planet', p.moons[+b.dataset.m])));
     $('sm-travel')?.addEventListener('click', () => travelHere(p));
+    $('sm-mark')?.addEventListener('click', () => toggleMark(p));
+    info.querySelectorAll('[data-stm]').forEach((b) => b.addEventListener('click', () => toggleMark(p, p.stations[+b.dataset.stm].name)));
     info.querySelectorAll('[data-st]').forEach((b) => b.addEventListener('click', () => opts.travel(v.sys.id, p.name, p.stations[+b.dataset.st].name)));
   }
   info.scrollTop = 0;

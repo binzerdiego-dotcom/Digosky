@@ -14,7 +14,7 @@ import { createDayCycle } from './world/daycycle.js';
 import { createTerrain, RADIUS } from './world/terrain.js';
 import { terrainProfile } from './world/planettypes.js';
 import { createWeather } from './world/weather.js';
-import { initAudio, updateAudio, thunder } from './audio/audio.js';
+import { initAudio, updateAudio, thunder, setFlight } from './audio/audio.js';
 import { createVegetation, vegetationTime } from './world/vegetation.js';
 import { createRocks, rocksTick } from './world/rocks.js';
 import { createMining } from './player/mining.js';
@@ -27,6 +27,8 @@ import { createStation } from './world/station.js';
 import { createFoot, frameAt } from './player/foot.js';
 import { PLANET_AXIS } from './world/planetshape.js';
 import { createShip } from './player/ship.js';
+import { createReentry } from './render/reentry.js';
+import { projectWaypoint } from './ui/waypoint.js';
 import { initMenu, showMenu, showPause, menuTick } from './ui/menu.js';
 import * as hud from './ui/hud.js';
 import { initControls } from './ui/controls.js';
@@ -139,7 +141,15 @@ function solidsNear(p) {
 }
 const stationAt = (p) => stations.find((st) => st.near(p)) || null;
 const foot = createFoot(scene, terrainRef, solidsNear);
-const ship = createShip(scene, terrainRef, (p) => stationAt(p)?.floorBelow(p) ?? -Infinity);
+/* Wind fürs Schiff: Stärke aus dem Wetter, Richtung fest (wie die Wolken), in die Bodenebene gelegt */
+const WIND_DIR = new THREE.Vector3(1, 0, 0.35).normalize();
+function windAt(up, out) {
+  out.copy(WIND_DIR).addScaledVector(up, -WIND_DIR.dot(up));
+  if (out.lengthSq() < 1e-6) return out.set(0, 0, 0);
+  return out.normalize().multiplyScalar(4 + weather.mix.wind * 14);
+}
+const ship = createShip(scene, terrainRef, { floorAt: (p) => stationAt(p)?.floorBelow(p) ?? -Infinity, windAt });
+const reentry = createReentry(scene);       // Plasma beim Atmosphäreneintritt (09a)
 /* Abbauen (Prompt 07c): Gestein und Pflanzen mit dem Abbau-Laser */
 const mining = createMining(scene, { terrainRef, rocks: () => rocks, veg: () => veg, foot });
 foot.show(false); ship.model.visible = false;
@@ -235,17 +245,21 @@ function openInv() {
 
 defineState('ship', {
   enter(data) { foot.show(false); ship.model.visible = true; if (!data?.fromMap) ship.resetCam(); },
-  exit() { hud.showShip(false); },
+  exit() { hud.showShip(false); reentry.hide(); setFlight({ on: false }); ship.frame(0, false); },
   fixed(dt) { ship.fixed(dt, true); },
   frame(dt) {
     beginFrame(ship.focus(), dt);
     ship.frame(dt, true);
-    hud.showShip(true, ship.speed() * 3.6, ship.altitude());
-    const ex = ship.canExit(), gearUp = !ship.s.gearDown;
+    const s = ship.s;
+    reentry.update(dt, ship.model.position, s.vel, s.heat);
+    setFlight({ on: dt > 0, thrust: s.thrust, speed: ship.speed(), air: s.air, heat: s.heat }, dt);
+    hud.showShip(true, { kmh: ship.speed() * 3.6, alt: ship.altitude(), zone: s.zone, heat: s.heat });
+    const ex = ship.canExit(), gearUp = !s.gearDown;
     const steer = device.last === 'pad' ? 'Rechter Stick lenken' : 'Maus lenken';
-    hud.setHint(ex ? `${K('interact')} Aussteigen · ${K('thrust')} Schub · ${K('rise')} steigen`
-      : gearUp && ship.s.grounded ? `${K('gear')} Fahrwerk ausfahren`
-      : `${K('thrust')}/${K('brake')} Schub · ${steer} · ${K('rollL')}/${K('rollR')} rollen · ${K('boost')} Boost · ${K('rise')}/${K('sink')} steigen/sinken · ${K('gear')} Fahrwerk`);
+    hud.setHint(ex ? `${K('interact')} Aussteigen · ${K('rise')} abheben · ${K('camera')} Kamera`
+      : gearUp && s.grounded ? `${K('gear')} Fahrwerk ausfahren`
+      : s.zone === 'boden' ? `Schweben · ${K('thrust')}/${K('brake')} vor/zurück · ${K('rollL')}/${K('rollR')} seitlich · ${K('rise')}/${K('sink')} steigen/sinken · ${steer} · ${K('gear')} Fahrwerk`
+      : `${K('thrust')}/${K('brake')} Schub · ${steer} · ${K('rollL')}/${K('rollR')} rollen · ${K('boost')} Boost · ${K('rise')}/${K('sink')} steigen/sinken · ${K('camera')} Kamera`);
     if (hit('gear')) { const g = ship.toggleGear(); hud.toast(g === null ? 'Am Boden bleibt das Fahrwerk draussen' : g ? 'Fahrwerk ausgefahren' : 'Fahrwerk eingefahren', 1.4); }
     if (hit('hyper')) hud.toast('Der Hyperraum kommt in einem späteren Update');
     if (hit('map')) { setState('map'); return; }
@@ -268,7 +282,11 @@ defineState('map', {
     travelTo = null;
     openStarmap(worldGalaxy(), { system: here.system, planet: here.name, station: here.station || null }, () => {
       if (travelTo) travel(travelTo); else setState(mapReturn, { fromMap: true });
-    }, { travel: (system, name, station) => { travelTo = station ? { system, name, station } : { system, name }; closeStarmap(); } });
+    }, {
+      travel: (system, name, station) => { travelTo = station ? { system, name, station } : { system, name }; closeStarmap(); },
+      // Wegpunkt (09a): Körper im selben System, Station oder Ankunftsort auf diesem Körper
+      waypoint: { get: () => waypoint, set: (w) => { setWaypoint(w); } },
+    });
   },
   exit() { closeStarmap(); hud.showHud(true); lockPointer(); },
   frame(dt) {
@@ -312,7 +330,10 @@ function beginFrame(focusW, dt) {
   const R = t.radius, alt = t.altitude(focusW), ra = R + Math.max(0, alt);
   // Auf einer Station zählt für die Nahebene der Abstand zum Deck (sonst wäre sie in 420 km Höhe fast 1 m weit weg)
   const stn = stationAt(focusW);
-  setAltitude(alt, Math.sqrt(Math.max(0, ra * ra - R * R)), stn ? Math.min(alt, Math.abs(focusW.y - stn.deck.y)) : alt);
+  let nearAlt = stn ? Math.min(alt, Math.abs(focusW.y - stn.deck.y)) : alt;
+  // Cockpit (09a): Armaturenbrett und Kanzelbogen sind keinen Meter weit weg → Nahebene höchstens 0,5 m
+  if (game.state === 'ship' && ship.s.camMode === 'cockpit') nearAlt = Math.min(nearAlt, 250);
+  setAltitude(alt, Math.sqrt(Math.max(0, ra * ra - R * R)), nearAlt);
   const high = alt > 2500, grassOff = alt > 50;      // Gras reicht nur ~40 m weit: von weiter oben nicht sichtbar
   let force = false;
   if (high !== highUp) { highUp = high; veg.setVisible(!high); rocks.setVisible(!high); force = !high; }
@@ -352,7 +373,7 @@ function collect() {
   const mode = game.state === 'map' ? mapReturn : game.state;
   stashRemoved();
   return { planet: { ...here }, mode: mode === 'ship' ? 'ship' : 'foot', foot: foot.serialize(), ship: ship.serialize(), time: day.day, spots,
-    inv: serializeInventory(), removed: removedAll };
+    inv: serializeInventory(), removed: removedAll, ...(waypoint ? { wp: waypoint } : {}) };
 }
 save.setCollector(collect);
 save.startAutosave(() => !!save.currentWorld() && inGame());
@@ -401,6 +422,8 @@ function play(id) {
   spots = d?.spots && typeof d.spots === 'object' ? d.spots : {};
   removedAll = d?.removed && typeof d.removed === 'object' ? d.removed : {};
   restoreInventory(d?.inv);
+  waypoint = d?.wp && Number.isFinite(d.wp.system) && typeof d.wp.name === 'string' ? d.wp : null;
+  wpCache = null;
   const ref = d?.planet && Number.isFinite(d.planet.system) ? d.planet : HOME;
   // Uhrzeit: gespeicherte Zeit der Welt, neue Welten beginnen am Morgen
   if (d && Number.isFinite(d.time)) day.set(d.time); else day.setHourAt(UP_START, 8.5);
@@ -496,11 +519,57 @@ const stats = startLoop({
     hud.hudTick(dt); pickupTick(dt);
     mining.tick(game.paused ? 0 : dt, origin);
     if (inGame() && !game.paused) stationTick(dt);
+    updateWaypoint();
     if (game.state !== 'map') render();
     if (hud.debugOn()) hud.setDebug(debugText());
     endFrame();
   },
 });
+
+/* ---------- Wegpunkt (Prompt 09a) ----------
+   waypoint = { system, name, station? }: ein anderer Körper im selben System (Richtung und Abstand aus den Bahnen),
+   eine Station über diesem Körper oder der Ankunftsort auf diesem Körper (Aussenposten). Gesetzt auf der Sternenkarte. */
+let waypoint = null, wpCache = null;
+const wpDir = new THREE.Vector3(), wpLocal = new THREE.Vector3();
+function setWaypoint(w) {
+  waypoint = w ? { system: w.system, name: w.name, ...(w.station ? { station: w.station } : {}) } : null;
+  wpCache = null;
+  hud.toast(w ? 'Wegpunkt: ' + (w.station || (w.system === here.system && w.name === here.name ? spotLabel() : w.name)) : 'Wegpunkt entfernt', 1.6);
+}
+const spotLabel = () => (outpost ? (herePlanet?.type === 'asteroid' ? 'Bergbau-Aussenposten' : 'Aussenposten') : 'Ankunftsort');
+/* Welt-Position eines Wegpunkts auf diesem Körper (einmal rechnen, solange sich Ziel und Ort nicht ändern) */
+function wpWorld() {
+  const key = spotKey(here) + '>' + (waypoint.station || '');
+  if (wpCache?.key === key) return wpCache;
+  let p = null, name = '';
+  if (waypoint.station) {
+    const st = stations.find((x) => x.def.name === waypoint.station);
+    if (st) { p = { x: st.deck.x, y: st.deck.y + 8, z: st.deck.z }; name = st.def.name; }
+  } else {
+    const t = terrainRef.current, sp = findSpawn(), d = [0, 0, 0], w = { x: 0, y: 0, z: 0 };
+    t.dirOf({ x: sp.x, y: 0, z: sp.z }, d);
+    t.surfacePoint(d[0], d[1], d[2], w, 6);
+    p = w; name = spotLabel();
+  }
+  wpCache = { key, p, name };
+  return wpCache;
+}
+function updateWaypoint() {
+  if (!waypoint || waypoint.system !== here.system || !inGame() || game.state === 'map') { hud.setWaypoint(null); return; }
+  const cx = camera.position.x + origin.x, cy = camera.position.y + origin.y, cz = camera.position.z + origin.z;
+  let target, dist, name;
+  if (waypoint.name === here.name) {
+    const c = wpWorld();
+    if (!c.p) { hud.setWaypoint(null); return; }
+    target = { local: toLocal(c.p, wpLocal) }; name = c.name;
+    dist = Math.hypot(c.p.x - cx, c.p.y - cy, c.p.z - cz);
+  } else {
+    const km = skyBodies.dirTo(waypoint.name, wpDir);
+    if (km < 0) { hud.setWaypoint(null); return; }
+    target = { dir: wpDir }; name = waypoint.name; dist = km * 1000;
+  }
+  hud.setWaypoint({ ...projectWaypoint(camera, target), name, dist });
+}
 
 /* Stationen: Blinklichter; wer vom Deck fällt (Figur oder abgestelltes Schiff), kommt zurück aufs Deck */
 function stationTick(dt) {
@@ -571,7 +640,7 @@ function debugText() {
     `Felsen ${rocks.count()} · Gesteine: ${rocks.kinds().join(', ')}`,
     `Grafik ${QUALITY[gfxName()].label}`,
     padDebug(),
-    `Zustand ${game.state}${game.paused ? ' (Pause)' : ''}`,
+    `Zustand ${game.state}${game.paused ? ' (Pause)' : ''}` + (game.state === 'ship' ? ` · Flugzone ${ship.s.zone} · Luft ${(ship.s.air * 100).toFixed(0)} % · Schweben ${(ship.s.hover * 100).toFixed(0)} % · Hitze ${(ship.s.heat * 100).toFixed(0)} % · Sinkrate ${ship.sink().toFixed(1)} m/s · Kamera ${ship.s.camMode}` : ''),
     `Welt-Position  x ${f.x.toFixed(2)}  y ${f.y.toFixed(2)}  z ${f.z.toFixed(2)}`,
     placeText(f),
     `Uhrzeit ${day.clockAt(lastUp)} · Tag ${Math.floor(day.day) + 1} · Nachtlicht ${(day.moonPhase * 100).toFixed(0)} % × ${day.moonLight.toFixed(2)} · Belichtung ${renderer.toneMappingExposure.toFixed(2)}`,
@@ -584,6 +653,6 @@ function debugText() {
   ].join('\n');
 }
 
-if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, teleport, stats, setPaused, setState, pauseGame, travel, play, save, here: () => here, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, rocks: () => rocks, mining, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy(), day, setRings, render, weather, skyBodies, photo: (p) => { photo = p; if (!p) { camera.fov = 62; camera.updateProjectionMatrix(); } } };
+if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, teleport, stats, setPaused, setState, pauseGame, travel, play, save, here: () => here, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, rocks: () => rocks, mining, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy(), day, setRings, render, weather, skyBodies, setWaypoint: (w) => setWaypoint(w), photo: (p) => { photo = p; if (!p) { camera.fov = 62; camera.updateProjectionMatrix(); } } };
 
 bus.on('saveError', () => hud.toast('Speichern fehlgeschlagen – Browser-Speicher voll?', 4));

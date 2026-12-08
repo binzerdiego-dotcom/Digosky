@@ -26,9 +26,45 @@ export function setHint(t) {
 }
 export function setClickPrompt(v) { $('hud-click').hidden = !v; }
 
-export function showShip(v, kmh = 0, alt = 0) {
-  $('hud-ship').hidden = !v;
-  if (v) { $('hud-speed').textContent = Math.round(kmh); $('hud-alt').textContent = Math.round(alt); }
+/* Schiffsanzeige (09a): Flugzone, Tempo, Höhe und Hitze beim Eintritt.
+   f = { kmh, alt (m), zone ('boden'|'luft'|'tief'|'orbit'|'all'), heat 0..1 } */
+const ZONES = { boden: 'Bodennähe', luft: 'Atmosphäre', tief: 'Tiefflug', orbit: 'Orbit', all: 'Weltraum', heiss: 'Eintritt' };
+const num = (x, d = 0) => x.toLocaleString('de-CH', { minimumFractionDigits: d, maximumFractionDigits: d });
+let shipShown = false, lastZone = '', heatOn = false;
+export function showShip(v, f = null) {
+  if (v !== shipShown) { shipShown = v; $('hud-ship').hidden = !v; if (!v) { $('heat-glow').style.opacity = 0; } }
+  if (!v || !f) return;
+  const z = f.heat > 0.2 ? 'heiss' : f.zone;
+  if (z !== lastZone) { lastZone = z; const el = $('hud-zone'); el.textContent = ZONES[z] || ''; el.dataset.z = z; }
+  $('hud-speed').textContent = num(Math.round(f.kmh));
+  const a = Math.max(0, f.alt);
+  if (a < 10000) { $('hud-alt').textContent = num(Math.round(a)); $('hud-alt-u').textContent = 'm Höhe'; }
+  else { $('hud-alt').textContent = num(a / 1000, a < 100000 ? 1 : 0); $('hud-alt-u').textContent = 'km Höhe'; }
+  const h = f.heat > 0.03;
+  if (h !== heatOn) { heatOn = h; $('hud-heat').classList.toggle('on', h); }
+  if (h) $('hud-heat-fill').style.width = (f.heat * 100).toFixed(0) + '%';
+  $('heat-glow').style.opacity = (f.heat * 0.9).toFixed(3);
+}
+
+/* Entfernung lesbar: m, km, Mio. km */
+export function fmtDist(m) {
+  if (m < 1000) return num(Math.round(m)) + ' m';
+  if (m < 100000) return num(m / 1000, 1) + ' km';
+  if (m < 1e9) return num(Math.round(m / 1000)) + ' km';
+  return num(m / 1e9, 1) + ' Mio. km';
+}
+
+/* Wegpunkt-Markierung: Bildschirm-Position (px), ob am Rand (Pfeil mit Winkel), Name und Entfernung */
+let wpShown = false, wpName = '';
+export function setWaypoint(w) {
+  const el = $('hud-wp');
+  if (!w) { if (wpShown) { el.hidden = true; wpShown = false; } return; }
+  if (!wpShown) { el.hidden = false; wpShown = true; }
+  if (w.name !== wpName) { wpName = w.name; $('wp-name').textContent = w.name; }
+  $('wp-dist').textContent = fmtDist(w.dist);
+  el.classList.toggle('off', !!w.off);
+  if (w.off) el.style.setProperty('--wp-rot', w.angle.toFixed(1) + 'deg');
+  el.style.transform = `translate(${w.x.toFixed(1)}px, ${(w.y - 12).toFixed(1)}px)`;
 }
 
 export function toast(t, s = 2.2) { toastEl.textContent = t; toastEl.classList.add('on'); toastT = s; }

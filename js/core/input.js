@@ -43,6 +43,7 @@ export const ACTIONS = [
   { id: 'yawR', label: 'Gieren rechts', group: 'Schiff', states: SHIP, keys: ['ArrowRight'], pad: 'A0+' },
   { id: 'hyper', label: 'Hyperraum', group: 'Schiff', states: SHIP, keys: ['KeyH'], pad: 'B3' },
   { id: 'gear', label: 'Fahrwerk', group: 'Schiff', states: SHIP, keys: ['KeyL'], pad: 'B13' },
+  { id: 'camera', label: 'Kamera: Cockpit / Verfolger', group: 'Schiff', states: SHIP, keys: ['KeyV'], pad: 'B11' },
   // Beide
   { id: 'interact', label: 'Interagieren / Ein- und Aussteigen', group: 'Allgemein', states: ['foot', 'ship'], keys: ['KeyE'], pad: 'B2' },
   { id: 'map', label: 'Sternenkarte', group: 'Allgemein', states: ['foot', 'ship', 'map'], keys: ['KeyM'], pad: 'B8' },

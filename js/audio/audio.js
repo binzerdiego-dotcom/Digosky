@@ -168,3 +168,48 @@ export function pickupSound() {
     o.start(now + d); o.stop(now + d + 0.5);
   });
 }
+
+/* ---------- Fliegen (Prompt 09a) ----------
+   Triebwerk: zwei tiefe, leicht verstimmte Sägezähne durch einen Tiefpass (Brummen) und Rauschen (Fauchen),
+   lauter und heller mit dem Schub. Fahrtwind: Rauschen durch einen Bandpass, Tonhöhe mit dem Tempo, nur in Luft.
+   Eintritt: tiefes Grollen und Knistern, je heisser, desto lauter. */
+let fly = null;
+function makeFlight() {
+  const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), lp = filter('lowpass', 300, 1.2), eg = gain(0);
+  o1.type = 'sawtooth'; o2.type = 'sawtooth'; o1.frequency.value = 48; o2.frequency.value = 48.7;
+  o1.connect(lp); o2.connect(lp); lp.connect(eg); eg.connect(master); o1.start(); o2.start();
+  const hiss = ctx.createBufferSource(); hiss.buffer = beds.white; hiss.loop = true;
+  const hf = filter('bandpass', 1400, 0.5), hg = gain(0);
+  hiss.connect(hf); hf.connect(hg); hg.connect(master); hiss.start();
+  const rush = ctx.createBufferSource(); rush.buffer = beds.brown; rush.loop = true;
+  const rf = filter('bandpass', 500, 0.6), rg = gain(0);
+  rush.connect(rf); rf.connect(rg); rg.connect(master); rush.start(0, 2.1);
+  const roar = ctx.createBufferSource(); roar.buffer = beds.brown; roar.loop = true;
+  const of = filter('lowpass', 260, 0.8), og = gain(0);
+  roar.connect(of); of.connect(og); og.connect(master); roar.start(0, 3.7);
+  const crack = ctx.createBufferSource(); crack.buffer = beds.white; crack.loop = true;
+  const cf = filter('bandpass', 2400, 1.5), cg = gain(0);
+  crack.connect(cf); cf.connect(cg); cg.connect(master); crack.start(0, 1.1);
+  fly = { o1, o2, lp, eg, hf, hg, rf, rg, of, og, cf, cg, t: 0 };
+}
+/* st = { on, thrust 0..1, speed m/s, air 0..1, heat 0..1 } – on = im Schiff und nicht pausiert */
+export function setFlight(st, dt = 0) {
+  if (!ctx || !beds) return;
+  if (!fly) { if (!st.on) return; makeFlight(); }
+  const now = ctx.currentTime, F = fly, T = 0.12;
+  F.t += dt;
+  const on = st.on ? 1 : 0, th = st.thrust || 0, sp = st.speed || 0;
+  F.eg.gain.setTargetAtTime(on * (0.05 + th * 0.09), now, T);
+  F.o1.frequency.setTargetAtTime(44 + th * 30, now, T);
+  F.o2.frequency.setTargetAtTime((44 + th * 30) * 1.012, now, T);
+  F.lp.frequency.setTargetAtTime(180 + th * 700, now, T);
+  F.hg.gain.setTargetAtTime(on * th * 0.06, now, T);
+  F.hf.frequency.setTargetAtTime(900 + th * 1800, now, T);
+  const wind = on * st.air * Math.min(1, sp / 250);
+  F.rg.gain.setTargetAtTime(wind * 0.22, now, 0.2);
+  F.rf.frequency.setTargetAtTime(300 + Math.min(1, sp / 600) * 900, now, 0.2);
+  const heat = on * st.heat, crackle = 0.5 + 0.5 * Math.sin(F.t * 29) * Math.sin(F.t * 11.3);
+  F.og.gain.setTargetAtTime(heat * 0.55, now, 0.15);
+  F.of.frequency.setTargetAtTime(160 + heat * 380, now, 0.15);
+  F.cg.gain.setTargetAtTime(heat * (0.04 + crackle * 0.1), now, 0.03);
+}
