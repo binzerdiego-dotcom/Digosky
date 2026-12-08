@@ -1,7 +1,8 @@
 /* Ruinen alter Bauten: Säulenhallen, Turmstümpfe und Mauerecken aus einzelnen, leicht verschobenen
    Steinblöcken, bemoost und dem Gelände folgend. Ob und wo eine Zelle des Kugel-Rasters (~256 m) eine
    Ruine hat, kommt aus dem Seed der Welt (selten, nur auf flachem Boden). Jede Ruine ist ein
-   zusammengefügtes Mesh, gebaut im Tangentenrahmen ihres Platzes und senkrecht zur Planetenmitte gestellt. */
+   zusammengefügtes Mesh, gebaut im Tangentenrahmen ihres Platzes und senkrecht zur Planetenmitte gestellt.
+   Prompt 07b: Auf Welten mit Moos klettern Ranken (Efeu) an Säulen und Mauern hoch (js/world/exoflora.js). */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -10,6 +11,7 @@ import { anchor, release } from '../core/origin.js';
 import { cellsPerFace, cellDir, cellsAround, tangentBasis } from './sphere.js';
 import { makeGroundTextures } from '../render/textures.js';
 import { mossify } from '../render/moss.js';
+import { vineGeometry, ivyColors, ivyMaterial } from './exoflora.js';
 
 const CHANCE = 0.07;          // Anteil der Kacheln mit Ruine
 const RANGE = 1400;           // bis zu dieser Entfernung werden Ruinen gezeigt (m)
@@ -44,7 +46,8 @@ function boxUV(g) {
 }
 
 /* Säulenhalle: Bodenplatten, zwei Säulenreihen (meist abgebrochen), eine umgestürzte Säule */
-function hall(parts, r, gy) {
+/* rec sammelt Säulen und Mauerstücke für die Ranken (ohne den Zufall der Ruine selbst zu verändern) */
+function hall(parts, r, gy, rec) {
   const L = r.int(4, 5), sp = 3.6, W = 7.4;
   for (let i = -1; i <= L * 2; i++) for (let j = -2; j <= 2; j++) {
     if (r() < 0.22) continue;                       // fehlende Platten
@@ -57,6 +60,7 @@ function hall(parts, r, gy) {
     block(parts, r, x, y0 - 0.1, z, 1.45, 0.42, 1.45);                   // Sockel
     let y = y0 + 0.25, rad = 0.55;
     while (y < y0 + H) { const h = Math.min(r.range(0.7, 1.0), y0 + H - y + 0.1); drum(parts, r, x, y, z, rad, h); y += h; rad *= 0.985; }
+    rec.cols.push({ x, z, base: y0, top: y });
     if (intact) block(parts, r, x, y, z, 1.5, 0.45, 1.5);                  // Kapitell
   }
   // umgestürzte Säule neben der Halle
@@ -65,7 +69,7 @@ function hall(parts, r, gy) {
 }
 
 /* Turmstumpf: runde Mauer aus Steinlagen, oben unregelmässig abgebrochen, mit Durchgang */
-function tower(parts, r, gy) {
+function tower(parts, r, gy, rec) {
   const R = r.range(3, 3.8), n = Math.round(R * 6.283 / 0.95), door = r() * n | 0, base = r.range(1.5, 4.5);
   for (let i = 0; i < n; i++) {
     const a = i / n * 6.283, x = Math.cos(a) * R, z = Math.sin(a) * R;
@@ -77,12 +81,13 @@ function tower(parts, r, gy) {
       block(parts, r, x, y, z, 1.0 * r.range(0.9, 1.05), h, 0.75, -a + Math.PI / 2 + (c % 2) * 0.08);
       y += h;
     }
+    if (dd >= 1.5) rec.walls.push({ x: Math.cos(a) * (R + 0.4), z: Math.sin(a) * (R + 0.4), nx: Math.cos(a), nz: Math.sin(a), tx: -Math.sin(a), tz: Math.cos(a), base: gy(x, z) - 0.2, top: gy(x, z) + top });
   }
   for (let k = 0; k < 7; k++) { const a = r() * 6.283, d = R + r.range(1, 4); const x = Math.cos(a) * d, z = Math.sin(a) * d; block(parts, r, x, gy(x, z) - 0.15, z, r.range(0.6, 1), r.range(0.35, 0.5), r.range(0.5, 0.8), r() * 3); }
 }
 
 /* Mauerecke: zwei Mauern im Winkel, zum Ende hin abgebrochen, mit Fensteröffnung, Schutt davor */
-function corner(parts, r, gy) {
+function corner(parts, r, gy, rec) {
   const walls = [[r.range(6, 8), 0], [r.range(4, 6), Math.PI / 2]];
   for (const [len, rot] of walls) {
     const n = Math.round(len / 0.9), cx = Math.cos(rot), cz = Math.sin(rot);
@@ -96,9 +101,38 @@ function corner(parts, r, gy) {
         block(parts, r, x + (c % 2) * 0.2 * cx, y, z + (c % 2) * 0.2 * cz, 0.95, h, 0.7, -rot);
         y += h;
       }
+      if (Math.abs(i - win) > 1) for (const sd of [-1, 1]) rec.walls.push({ x: x + 0.1 * cx - cz * 0.4 * sd, z: z + 0.1 * cz + cx * 0.4 * sd, nx: -cz * sd, nz: cx * sd, tx: cx, tz: cz, base: gy(x, z) - 0.2, top: gy(x, z) + top });
     }
   }
   for (let k = 0; k < 10; k++) { const x = r.range(-1, 6), z = r.range(-3, -0.8); block(parts, r, x, gy(x, z) - 0.15, z, r.range(0.5, 0.95), r.range(0.3, 0.48), r.range(0.45, 0.7), r() * 3); }
+}
+
+/* Ranken an der Ruine: an Säulen in Windungen hoch, an Mauern mit leichtem Schlängeln die Wand hinauf.
+   Eigener Zufall aus dem Seed der Ruine, damit die Steine selbst gleich bleiben. */
+function ruinVines(rec, seed, cols, moss) {
+  const r = rng(mixSeed(seed, 91)), paths = [], chance = Math.min(0.6, 0.32 * moss);
+  for (const c of rec.cols) {
+    if (r() > chance * 1.4) continue;
+    const turns = r.range(1, 2.6), ph = r() * 6.283, top = c.base + (c.top - c.base) * r.range(0.45, 1), pts = [], nrm = [];
+    const n = Math.max(4, Math.round((top - c.base) / 0.25));
+    for (let k = 0; k <= n; k++) {
+      const t = k / n, a = ph + t * turns * 6.283, nx = Math.cos(a), nz = Math.sin(a);
+      pts.push(new THREE.Vector3(c.x + nx * 0.6, c.base + 0.1 + (top - c.base) * t, c.z + nz * 0.6));
+      nrm.push(new THREE.Vector3(nx, 0, nz));
+    }
+    paths.push({ pts, nrm });
+  }
+  for (const w of rec.walls) {
+    if (r() > chance) continue;
+    const top = w.base + (w.top - w.base) * r.range(0.5, 1), n = Math.max(3, Math.round((top - w.base) / 0.35)), ph = r() * 6.283, pts = [], nrm = [];
+    for (let k = 0; k <= n; k++) {
+      const t = k / n, off = Math.sin(t * 5 + ph) * 0.18;
+      pts.push(new THREE.Vector3(w.x + w.tx * off, w.base + 0.1 + (top - w.base) * t, w.z + w.tz * off));
+      nrm.push(new THREE.Vector3(w.nx, 0, w.nz));
+    }
+    paths.push({ pts, nrm });
+  }
+  return paths.length ? vineGeometry(paths, mixSeed(seed, 92), cols, 1.1) : null;
 }
 
 /* Ruinen-Platz einer Zelle (oder null). Rein aus Seed und Gelände → überall gleich, auch für die Vegetation.
@@ -139,6 +173,7 @@ export function createRuins(scene, terrain) {
   const tex = makeGroundTextures().rock;
   const mat = new THREE.MeshStandardMaterial({ map: tex.map, normalMap: tex.normal, color: 0xf2ebdc, roughness: 0.9, normalScale: new THREE.Vector2(1.1, 1.1) });
   mossify(mat, 1.15 * terrain.profile.flora.moss);     // Moos nur auf Welten mit Pflanzen
+  const ivyOn = terrain.profile.flora.moss > 0, ivyMat = ivyOn ? ivyMaterial() : null, ivyCol = ivyColors(terrain.profile);
   const sites = new Map();          // Zelle → Platz oder null (keine Ruine)
   const R = terrain.radius, N = cellN(terrain), d = [0, 0, 0], q = [0, 0, 0], basis = new THREE.Matrix4();
   const last = { x: 1e12, y: 0, z: 0 };
@@ -154,7 +189,8 @@ export function createRuins(scene, terrain) {
       terrain.surfacePoint(q[0] / l, q[1] / l, q[2] / l, P);
       return (P.x - s.p.x) * dx + (P.y - s.p.y) * dy + (P.z - s.p.z) * dz;
     };
-    [hall, tower, corner][s.kind](parts, r, gy);
+    const rec = { cols: [], walls: [] };
+    [hall, tower, corner][s.kind](parts, r, gy, rec);
     const g = mergeGeometries(parts.map((p) => { p.deleteAttribute('uv'); return p; }));
     parts.forEach((p) => p.dispose());
     g.rotateY(-s.rot);
@@ -164,11 +200,20 @@ export function createRuins(scene, terrain) {
     // lokale Achsen: X = e1, Y = oben, Z = e2
     basis.makeBasis(new THREE.Vector3(...s.e1), new THREE.Vector3(dx, dy, dz), new THREE.Vector3(...s.e2));
     m.quaternion.setFromRotationMatrix(basis);
+    if (ivyOn) {
+      const vg = ruinVines(rec, s.seed, ivyCol, terrain.profile.flora.moss);
+      if (vg) {
+        vg.rotateY(-s.rot);
+        const vm = new THREE.Mesh(vg, ivyMat);
+        vm.castShadow = true; vm.receiveShadow = true; vm.userData.noAO = true;
+        m.add(vm);
+      }
+    }
     scene.add(m);
     anchor(m, s.p.x, s.p.y, s.p.z);
     s.mesh = m;
   }
-  function drop(s) { if (s?.mesh) { scene.remove(s.mesh); release(s.mesh); s.mesh.geometry.dispose(); s.mesh = null; } }
+  function drop(s) { if (s?.mesh) { scene.remove(s.mesh); release(s.mesh); s.mesh.geometry.dispose(); s.mesh.children.forEach((c) => c.geometry.dispose()); s.mesh = null; } }
 
   function update(focus) {
     if (Math.hypot(focus.x - last.x, focus.y - last.y, focus.z - last.z) < 64) return;
@@ -193,6 +238,6 @@ export function createRuins(scene, terrain) {
 
   return {
     update, nearest,
-    dispose() { for (const s of sites.values()) drop(s); sites.clear(); mat.dispose(); },
+    dispose() { for (const s of sites.values()) drop(s); sites.clear(); mat.dispose(); ivyMat?.dispose(); },
   };
 }

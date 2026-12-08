@@ -5,7 +5,10 @@
    festen Stelle des Planeten und senkrecht zur Planetenmitte. Die Instanzen hängen an einem Anker nahe der
    Kamera (Floating Origin), der bei jedem Neuverteilen mitwandert.
    Prompt 07a: Wald und Büsche folgen den Biomen (js/world/planetshape.js): dichter Wald mit Unterholz,
-   einzelne Büsche auf Wiesen, dichtes Gesträuch im Hochland und im Sumpf, kaum etwas in Steppe und Tundra. */
+   einzelne Büsche auf Wiesen, dichtes Gesträuch im Hochland und im Sumpf, kaum etwas in Steppe und Tundra.
+   Prompt 07b: Auf anderen Planeten kommen exotische Pflanzen aus dem Pflanzen-Generator (js/world/exoflora.js)
+   dazu (Kakteen, Riesenpilze, Kristalle, Palmen, Baumriesen …), je nach Familien im Steckbrief. Felsbrocken
+   tragen auf grünen Welten Ranken. */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, mixSeed } from '../core/rng.js';
@@ -18,6 +21,7 @@ import { inOutpost } from './outpost.js';
 import { makeBarkTexture, makeLeafTexture, makeNeedleTexture, makeGroundTextures } from '../render/textures.js';
 import { createSectored } from '../render/sectors.js';
 import { rockTint } from './terrain.js';
+import { createExoKinds, exofloraTick, ivyColors, ivyMaterial, vinesOnRock } from './exoflora.js';
 
 const CLOSE = 160;         // bis hier volle Bäume mit Schatten (Schattenbereich ist kleiner)
 const NEAR = 380;          // bis hier volle Bäume ohne Schatten
@@ -216,7 +220,7 @@ function windify(mat, strength) {
 }
 const windTime = { value: 0 };
 
-export function vegetationTime(t) { windTime.value = t; }
+export function vegetationTime(t) { windTime.value = t; exofloraTick(t); }
 
 /* ---------- Verteilung ---------- */
 export function createVegetation(scene, terrain) {
@@ -247,6 +251,7 @@ export function createVegetation(scene, terrain) {
       close: createSectored(group, nearParts, { sectors: 1, perSector: MAX_CLOSE, castShadow: true }),
       mid: createSectored(group, nearParts, { sectors: 4, perSector: MAX_MID }),
       far: createSectored(group, [{ geo: far.bark, mat: farBarkMat }, { geo: far.leaf, mat: farLeafMat, color: true }], { sectors: 4, perSector: MAX_FAR, receiveShadow: false }),
+      reach: build === bush ? BUSH_FAR : FAR, tint: build === bush,
     });
   };
   addKind(broadleaf, leafMats[0], mixSeed(seed, 101), farLeafMats[0]);
@@ -255,8 +260,28 @@ export function createVegetation(scene, terrain) {
   addKind(conifer, leafMats[2], mixSeed(seed, 104), farLeafMats[2]);
   addKind(conifer, leafMats[2], mixSeed(seed, 105), farLeafMats[2]);
   addKind(bush, leafMats[1], mixSeed(seed, 106), farLeafMats[1]);         // Art 5: Büsche
+  // Exotische Arten (07b): ab Index EXO, je Art nah/mittel/fern wie die Bäume
+  const EXO = kinds.length, exo = createExoKinds(terrain.profile, seed);
+  for (const e of exo) {
+    kinds.push({
+      close: createSectored(group, e.near, { sectors: 1, perSector: MAX_CLOSE, castShadow: true }),
+      // kleine Pflanzen: volle Form nur bis CLOSE, dahinter schon die einfache Form
+      mid: createSectored(group, e.spec.big ? e.near : e.far, { sectors: 4, perSector: MAX_MID }),
+      far: createSectored(group, e.far, { sectors: 4, perSector: MAX_FAR, receiveShadow: false }),
+      reach: e.spec.reach || (e.spec.big ? FAR : BUSH_FAR), tint: false,
+    });
+  }
   const rockGeos = [0, 1, 2].map((i) => boulder(mixSeed(seed, 200 + i), terrain.nz));
   const rockKinds = rockGeos.map((geo) => createSectored(group, [{ geo, mat: rockMat }], { sectors: 4, perSector: MAX_ROCKS, castShadow: true }));
+  // Ranken auf Felsen (07b): eigene Felsarten 3–5 mit denselben Brocken plus Efeu, nur auf Welten mit Moos und Pflanzen
+  const vines = flora.moss > 0 && (flora.grass > 0 || flora.trees > 0);
+  const ivyMat = vines ? ivyMaterial() : null, ivyCol = ivyColors(terrain.profile);
+  const vineGeos = vines ? rockGeos.map((g, i) => vinesOnRock(g, mixSeed(seed, 210 + i), ivyCol)) : [];
+  vineGeos.forEach((vg, i) => {
+    const parts = [{ geo: rockGeos[i], mat: rockMat }];
+    if (vg) parts.push({ geo: vg, mat: ivyMat, noAO: true });
+    rockKinds.push(createSectored(group, parts, { sectors: 4, perSector: MAX_ROCKS, castShadow: true }));
+  });
   const allSets = () => [...kinds.flatMap((k) => [k.close, k.mid, k.far]), ...rockKinds];
 
   /* Pro Zelle: Liste von Bäumen/Felsen (einmal berechnet, dann zwischengespeichert).
@@ -266,9 +291,14 @@ export function createVegetation(scene, terrain) {
   const shape = terrain.shape;
   const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   // Büsche: wo Bäume wachsen, sonst ein paar auf grasigen Welten
-  const bushAmt = flora.trees ? Math.min(1.3, flora.trees) : flora.grass * 0.5;
+  // Büsche: wo Bäume wachsen, sonst ein paar auf grasigen Welten (nicht, wo exotische Pflanzen das Unterholz stellen)
+  const bushAmt = flora.trees ? Math.min(1.3, flora.trees) : exo.length ? 0 : flora.grass * 0.5;
+  const exoAmt = (flora.exo || 0) * 1.3, giants = terrain.profile.plants?.giants;
   const gt = terrain.profile.grassTint, gl = gt[0] * 0.2126 + gt[1] * 0.7152 + gt[2] * 0.0722 || 1;
   const bushTint = new THREE.Color(gt[0] / gl, gt[1] / gl, gt[2] / gl);
+  // Obergrenze der Annahme je Versuch (schneller Vorab-Test ohne Höhenabfrage)
+  for (const e of exo) e.maxBio = Math.max(...e.spec.bio);
+  const exoTop = Math.min(1, exo.reduce((a, e) => a + e.spec.amount * e.maxBio * (e.spec.clump ? 1.8 : 1), 0) * exoAmt);
   let useNo = 0;
   /* Bodenpunkt in Richtung D aus der schon bekannten Höhe (spart eine Höhenabfrage) */
   const onGround = (h, lift) => { const r = R + Math.max(0, h) + lift; P.x = D[0] * r; P.y = D[1] * r - R; P.z = D[2] * r; };
@@ -322,6 +352,47 @@ export function createVegetation(scene, terrain) {
       const low = B[3] + B[5], s = (0.6 + sc * 0.75) * (1 - low * 0.3);
       trees.push(P.x, P.y, P.z, D[0], D[1], D[2], s * (0.9 + pick * 0.25), rot, 5);
     }
+    // Exotische Pflanzen (07b): ein gemeinsamer Versuch je Stelle, die Art wird nach Biom, Gruppen und Menge gewählt
+    if (exo.length) {
+      const er = rng(mixSeed(seed, c.face, c.i, c.j, 41)), want = new Float64Array(exo.length), clump = new Float64Array(exo.length);
+      for (let i = 0; i < 480; i++) {
+        const fu = er(), fv = er(), roll = er(), sc = er(), rot = er() * 6.283;
+        if (roll > exoTop) continue;
+        cellDir(c.face, c.i, c.j, N, fu, fv, D);
+        // Vorab-Test ohne Höhenabfrage: Gruppen-Rauschen und beste Biom-Vorliebe je Art (spart die meisten Abfragen)
+        const x = D[0] * R, y = D[1] * R, z = D[2] * R;
+        let top = 0;
+        for (let e = 0; e < exo.length; e++) {
+          const sp = exo[e].spec;
+          clump[e] = sp.clump ? 0.15 + 1.65 * sstep(-0.25, 0.35, terrain.nz2.n3(x / sp.clump + e * 17.3, y / sp.clump, z / sp.clump)) : 1;
+          top += sp.amount * exo[e].maxBio * clump[e] * exoAmt;
+        }
+        if (roll >= top) continue;
+        const h = terrain.heightDir(D[0], D[1], D[2]);
+        if (h < 0.6) continue;
+        terrain.weightsDir(D[0], D[1], D[2], 0.1, h, W);
+        const B = shape.bio;
+        let sum = 0;
+        for (let e = 0; e < exo.length; e++) {
+          const sp = exo[e].spec, pb = sp.bio;
+          sum += (B[0] * pb[0] + B[1] * pb[1] + B[2] * pb[2] + B[3] * pb[3] + B[4] * pb[4] + B[5] * pb[5] + B[6] * pb[6]) * sp.amount * exoAmt * clump[e];
+          want[e] = sum;
+        }
+        if (roll >= sum) continue;
+        let e = 0;
+        while (want[e] <= roll) e++;
+        const sp = exo[e].spec;
+        if (h < (sp.coast ? 0.6 : 1.2) || (sp.coast && h > 9)) continue;
+        if (W[2] > (sp.rock ?? 0.45) || (!sp.snow && W[4] > 0.3) || (!sp.sand && W[3] > 0.5)) continue;
+        if (terrain.slopeDir(D[0], D[1], D[2], h) > (sp.big ? 0.42 : 0.6)) continue;
+        onGround(h, sp.big ? -0.15 : -0.05);
+        if (blocked(P)) continue;
+        let s = sp.scale[0] + (sp.scale[1] - sp.scale[0]) * sc;
+        if (giants && sp.giant && sc > 0.6) s *= 1 + (sc - 0.6) * 3;        // Besonderheit „Baumriesen“: einzelne Riesen
+        trees.push(P.x, P.y, P.z, D[0], D[1], D[2], s, rot, EXO + e);
+      }
+    }
+    const vr = rng(mixSeed(seed, c.face, c.i, c.j, 6));
     for (let i = 0; i < 60; i++) {
       const fu = r(), fv = r(), roll = r(), sc = r(), rot = r() * 6.283, kind = r.int(0, 2);
       cellDir(c.face, c.i, c.j, N, fu, fv, D);
@@ -333,7 +404,9 @@ export function createVegetation(scene, terrain) {
       const s = (0.35 + Math.pow(sc, 2.2) * 2.6) * (1 + W[2]);
       onGround(h, -s * 0.3);
       if (blocked(P)) continue;
-      rocks.push(P.x, P.y, P.z, D[0], D[1], D[2], s, rot, kind);
+      // Ranken: eher auf grösseren Brocken im Grünen (eigener Zufall, die Felsen selbst bleiben gleich)
+      const ivy = vines && vr() < W[0] * 0.6 * Math.min(1, s * 0.8);
+      rocks.push(P.x, P.y, P.z, D[0], D[1], D[2], s, rot, ivy ? kind + 3 : kind);
     }
     // Schwebende Felsen (exotische Welten, Besonderheit „Schwebende Felsen“): grosse Brocken hoch über dem Boden
     if (flora.floaters) {
@@ -384,7 +457,7 @@ export function createVegetation(scene, terrain) {
     if (color) {
       const v = ((t[i] * 13.1 + t[i + 2] * 7.7 + t[i + 1] * 3.3) % 1 + 1) % 1;
       col.setRGB(0.85 + v * 0.3, 0.88 + v * 0.22, 0.8 + v * 0.15);
-      if (t[i + 8] >= 5) col.multiply(bushTint);         // Büsche in der Farbe des Bewuchses (fremde Planeten)
+      if (kinds[t[i + 8]].tint) col.multiply(bushTint);         // Büsche in der Farbe des Bewuchses (fremde Planeten)
     }
     set.add(tx, tz, m4, color ? col : undefined);
   }
@@ -416,7 +489,7 @@ export function createVegetation(scene, terrain) {
       for (let i = 0; i < t.length; i += 9) {
         const dd = dist(t, i, F);
         // Büsche sind klein: in der Ferne nicht mehr zu sehen, nur bis BUSH_FAR
-        if (dd >= NEAR - FAR_STEP && dd <= (t[i + 8] === 5 ? BUSH_FAR : FAR)) place(t, i, kinds[t[i + 8]].far, true);
+        if (dd >= NEAR - FAR_STEP && dd <= kinds[t[i + 8]].reach) place(t, i, kinds[t[i + 8]].far, true);
       }
       const ro = it.rocks;
       for (let i = 0; i < ro.length; i += 9) if (dist(ro, i, F) <= FAR * 0.6) place(ro, i, rockKinds[ro[i + 8]]);
@@ -449,6 +522,9 @@ export function createVegetation(scene, terrain) {
     },
     setVisible(v) { group.visible = v; },
     count: () => kinds.reduce((n, k) => n + k.close.total() + k.mid.total() + k.far.total(), 0),
-    dispose() { scene.remove(group); group.traverse((o) => { if (o.isInstancedMesh) o.dispose(); }); rockGeos.forEach((g) => g.dispose()); },
+    dispose() {
+      scene.remove(group); group.traverse((o) => { if (o.isInstancedMesh) o.dispose(); });
+      rockGeos.forEach((g) => g.dispose()); vineGeos.forEach((g) => g?.dispose()); ivyMat?.dispose(); exo.forEach((e) => e.dispose());
+    },
   };
 }

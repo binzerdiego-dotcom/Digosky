@@ -109,19 +109,19 @@ function groundColors(type, pal, earth) {
   return null;
 }
 
-/* Grasfarbe (Faktor auf das bisherige Grün) und Pflanzen-Menge je Typ */
+/* Grasfarbe (Faktor auf das bisherige Grün) und Pflanzen-Menge je Typ; exo = Menge der exotischen Pflanzen (07b) */
 const FLORA = {
   gemaessigt: { trees: 1, grass: 1, flowers: 1, moss: 1 },
-  ozean: { trees: 0.8, grass: 1, flowers: 1, moss: 1 },
-  dschungel: { trees: 1.8, grass: 1, flowers: 0.6, moss: 1.3 },
-  wueste: { trees: 0, grass: 0.35, flowers: 0, moss: 0 },
-  eis: { trees: 0, grass: 0, flowers: 0, moss: 0 },
-  vulkan: { trees: 0, grass: 0, flowers: 0, moss: 0 },
-  giftig: { trees: 0, grass: 0.8, flowers: 0, moss: 0.5 },
-  kristall: { trees: 0, grass: 0.5, flowers: 0, moss: 0 },
-  pilz: { trees: 0, grass: 1, flowers: 0.35, moss: 1.2 },
+  ozean: { trees: 0.8, grass: 1, flowers: 1, moss: 1, exo: 1 },
+  dschungel: { trees: 1.8, grass: 1, flowers: 0.6, moss: 1.3, exo: 1 },
+  wueste: { trees: 0, grass: 0.35, flowers: 0, moss: 0, exo: 0.8 },
+  eis: { trees: 0, grass: 0, flowers: 0, moss: 0, exo: 0.5 },
+  vulkan: { trees: 0, grass: 0, flowers: 0, moss: 0, exo: 0.5 },
+  giftig: { trees: 0, grass: 0.8, flowers: 0, moss: 0.5, exo: 1 },
+  kristall: { trees: 0, grass: 0.5, flowers: 0, moss: 0, exo: 1 },
+  pilz: { trees: 0, grass: 1, flowers: 0.35, moss: 1.2, exo: 1.2 },
   tot: { trees: 0, grass: 0, flowers: 0, moss: 0 },
-  exotisch: { trees: 0, grass: 0.9, flowers: 0.5, moss: 0.6, floaters: 1 },
+  exotisch: { trees: 0, grass: 0.9, flowers: 0.5, moss: 0.6, floaters: 1, exo: 1 },
 };
 
 /* Blütenfarben (07a): Erde mit eigenen Wiesenblumen (null), sonst aus der Akzentfarbe des Steckbriefs –
@@ -161,7 +161,7 @@ export function terrainProfile(planet, { home = false } = {}) {
   if (planet && !earth && S.liquid !== 'none' && S.liquid !== 'lava') S.sea = seaFor(planet.waterCover);
   if (S.liquid === 'water' && planet && !planet.colors.water) S.liquid = 'none';
   const colors = planet ? groundColors(type, planet.colors, earth) : null;
-  const fl = { trees: 0, grass: 0, flowers: 0, moss: 0, floaters: 0, ...(FLORA[type] || FLORA.gemaessigt) };
+  const fl = { trees: 0, grass: 0, flowers: 0, moss: 0, floaters: 0, exo: 0, ...(FLORA[type] || FLORA.gemaessigt) };
   if (planet?.specials?.includes('Schwebende Felsen')) fl.floaters = 1;
   // Grasfarbe: Verhältnis Bewuchs-Farbe zu Erd-Grün (das Gras wird genauso umgefärbt wie der Boden)
   const grassTint = colors ? colors.cover.map((c, i) => c / [0.062, 0.1, 0.022][i]) : [1, 1, 1];
@@ -179,8 +179,20 @@ export function terrainProfile(planet, { home = false } = {}) {
     key: type + ':' + (planet?.name || 'Erde') + ':' + (planet ? hashSeed(planet.name + planet.radiusKm) : 0),
     type, earth, ...S,
     maria: type === 'tot' && (planet?.radiusKm ?? 0) >= 500 ? 1 : 0,     // grosse Monde: dunkle Basalt-Ebenen
-    colors, grassTint, flora: fl, bloom: bloomColors(planet?.colors, earth), air, clouds, cloudCol, liquidCol,
+    colors, grassTint, flora: fl, plants: plantsFor(planet, earth), bloom: bloomColors(planet?.colors, earth), air, clouds, cloudCol, liquidCol,
     roughRock: type === 'kristall' ? 0.42 : type === 'vulkan' ? 0.6 : type === 'eis' ? 0.75 : 1,
+  };
+}
+
+/* Exotische Pflanzen (07b): Familien und Farben aus dem Steckbrief, nur für Planeten ausser der Erde.
+   giants: Besonderheit „Baumriesen“ (Riesen werden noch grösser), glowy: leuchtende Nächte (Pflanzen leuchten stärker) */
+function plantsFor(planet, earth) {
+  if (!planet || earth) return null;
+  const sp = planet.specials || [];
+  return {
+    families: [...(planet.flora || [])], colors: planet.colors,
+    giants: sp.some((s) => /Baumriesen|Riesenbäume|Riesenpilze/.test(s)) ? 1 : 0,
+    glowy: sp.some((s) => /Leuchtend|Glühwürmchen|Glühende/.test(s)) ? 1 : 0,
   };
 }
 
