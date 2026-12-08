@@ -16,6 +16,10 @@ import { terrainProfile } from './world/planettypes.js';
 import { createWeather } from './world/weather.js';
 import { initAudio, updateAudio, thunder } from './audio/audio.js';
 import { createVegetation, vegetationTime } from './world/vegetation.js';
+import { createRocks, rocksTick } from './world/rocks.js';
+import { createMining } from './player/mining.js';
+import { serializeInventory, restoreInventory } from './player/inventory.js';
+import { initInventory, openInventory, pickupTick } from './ui/inventory.js';
 import { createGrass, grassTime } from './world/grass.js';
 import { createRuins } from './world/ruins.js';
 import { createOutpost, outpostSite } from './world/outpost.js';
@@ -45,7 +49,7 @@ const K = (id) => '[' + label(id) + ']';
    Die „Erde“ im Heimatsystem hat den Seed der Welt und den Aussenposten; jeder andere Körper bekommt einen
    eigenen Seed, seinen Radius und das Profil seines Typs (Prompt 05c). Planetenmitte immer bei (0, -Radius, 0). */
 const terrainRef = { current: null };
-let terrainKey = null, veg = null, grass = null, ruins = null, outpost = null;
+let terrainKey = null, veg = null, rocks = null, grass = null, ruins = null, outpost = null;
 const HOME = { system: 0, name: 'Erde' };
 let here = { ...HOME }, herePlanet = null, spots = {};
 const isHome = (ref) => ref.system === 0 && ref.name === 'Erde';
@@ -62,12 +66,13 @@ function findBody(galaxy, ref) {
 function useTerrain(seed, planet = null, ref = HOME) {
   const key = seed + ':' + (planet ? ref.system + ':' + planet.name : '');
   if (terrainKey === key && terrainRef.current) return;
-  terrainRef.current?.clear(); veg?.dispose(); grass?.dispose(); ruins?.dispose(); outpost?.dispose();
+  terrainRef.current?.clear(); veg?.dispose(); rocks?.dispose(); grass?.dispose(); ruins?.dispose(); outpost?.dispose();
   const home = !planet || isHome(ref);
   const profile = terrainProfile(planet, { home });
   const radius = planet ? planet.radiusKm * 1000 : RADIUS;
   terrainRef.current = createTerrain(scene, seed, { radius, profile, gravity: planet?.gravity ?? 1, home });
   veg = createVegetation(scene, terrainRef.current);
+  rocks = createRocks(scene, terrainRef.current);
   grass = createGrass(scene, terrainRef.current);
   ruins = createRuins(scene, terrainRef.current);
   outpost = home ? createOutpost(scene, terrainRef.current) : null;      // der Aussenposten steht nur auf der Heimatwelt
@@ -105,6 +110,8 @@ useTerrain(hashSeed('DigoSky Menü'));
 
 const foot = createFoot(scene, terrainRef, () => outpost?.solids || []);
 const ship = createShip(scene, terrainRef);
+/* Abbauen (Prompt 07c): Gestein und Pflanzen mit dem Abbau-Laser */
+const mining = createMining(scene, { terrainRef, rocks: () => rocks, veg: () => veg, foot });
 foot.show(false); ship.model.visible = false;
 
 /* Startpunkt einer neuen Welt: flache Stelle nahe dem Ursprung, neben dem Aussenposten */
@@ -156,6 +163,7 @@ defineState('menu', {
     weather.update(dt, f, day.day, 16.3, performance.now() / 1000);
     t.update(f);
     veg.update(f);
+    rocks.update(f);
     ruins.update(f);
     // Gras zwischen Kamera und Blickpunkt: deckt den Vordergrund und die Szene ab
     grassAt.x = camW.x + (f.x - camW.x) * 0.55; grassAt.z = camW.z + (f.z - camW.z) * 0.55; grassAt.y = gy;
@@ -167,17 +175,33 @@ defineState('menu', {
 
 defineState('foot', {
   enter() { foot.show(true); ship.model.visible = true; hud.showShip(false); },
+  exit() { mining.stop(); hud.setMining(null); },
   fixed(dt) { foot.fixed(dt); ship.fixed(dt, false); },
   frame(dt) {
     beginFrame(foot.focus(), dt);
     foot.frame(dt); ship.frame(dt, false);
     const near = ship.distTo(foot.p.wp) < 7;
-    hud.setHint(near ? K('interact') + ' Einsteigen' : '');
+    // Abbauen läuft nur, wenn das Spiel nicht pausiert ist (in der Pause ist dt = 0)
+    const mineHint = dt > 0 ? mining.frame(dt, label('mine')) : '';
+    hud.setMining(mining.status());
+    hud.setHint(near ? K('interact') + ' Einsteigen' : mineHint);
     if (near && hit('interact')) { setState('ship'); return; }
-    if (hit('inventory')) hud.toast('Das Inventar kommt in einem späteren Update');
+    if (hit('inventory')) { openInv(); return; }
     if (hit('map')) setState('map');
   },
 });
+
+/* Inventar (Prompt 07c): öffnet als Fenster, das Spiel steht solange still */
+function openInv() {
+  mining.stop(); hud.setMining(null); hud.setHint('');
+  setPaused(true);
+  unlockPointer();
+  openInventory(label('mine'), () => {
+    pauseT = performance.now();            // dieselbe Esc-Taste soll nicht gleich die Pause öffnen
+    setPaused(false);
+    lockPointer();
+  });
+}
 
 defineState('ship', {
   enter(data) { foot.show(false); ship.model.visible = true; if (!data?.fromMap) ship.resetCam(); },
@@ -264,10 +288,11 @@ function beginFrame(focusW, dt) {
   setAltitude(alt, Math.sqrt(Math.max(0, ra * ra - R * R)));
   const high = alt > 2500, grassOff = alt > 50;      // Gras reicht nur ~40 m weit: von weiter oben nicht sichtbar
   let force = false;
-  if (high !== highUp) { highUp = high; veg.setVisible(!high); force = !high; }
+  if (high !== highUp) { highUp = high; veg.setVisible(!high); rocks.setVisible(!high); force = !high; }
   if (grassOff !== grassHidden) { grassHidden = grassOff; grass.setVisible(!grassOff); }
   if (!high) {
     veg.update(focusW, force);
+    rocks.update(focusW, force);
     ruins.update(focusW);
   }
   if (!grassOff) grass.update(focusW);
@@ -276,10 +301,18 @@ function beginFrame(focusW, dt) {
 }
 
 /* ---------- Welt öffnen / speichern ---------- */
+/* Abgebaute Felsen (r) und Pflanzen (p) je Planet: { 'system:name': { r: [Nummern], p: [Nummern] } } */
+let removedAll = {};
+function stashRemoved() {
+  const r = rocks.removedList(), p = veg.removedList();
+  if (r.length || p.length) removedAll[spotKey(here)] = { r, p }; else delete removedAll[spotKey(here)];
+}
 function collect() {
   if (game.state === 'menu') return null;
   const mode = game.state === 'map' ? mapReturn : game.state;
-  return { planet: { ...here }, mode: mode === 'ship' ? 'ship' : 'foot', foot: foot.serialize(), ship: ship.serialize(), time: day.day, spots };
+  stashRemoved();
+  return { planet: { ...here }, mode: mode === 'ship' ? 'ship' : 'foot', foot: foot.serialize(), ship: ship.serialize(), time: day.day, spots,
+    inv: serializeInventory(), removed: removedAll };
 }
 save.setCollector(collect);
 save.startAutosave(() => !!save.currentWorld() && inGame());
@@ -292,6 +325,8 @@ function arrive(w, ref, st) {
   if (!planet || !planet.landable) { ref = { ...HOME }; planet = findBody(galaxy, ref); st = null; }
   here = { system: ref.system, name: ref.name }; herePlanet = planet;
   useTerrain(bodySeed(w.seed, ref), planet, ref);
+  const rm = removedAll[spotKey(ref)];
+  rocks.setRemoved(rm?.r); veg.setRemoved(rm?.p);
   weather.force(null);
   if (st && st.foot && st.ship) {
     ship.restore(st.ship);
@@ -306,6 +341,7 @@ function arrive(w, ref, st) {
   setOrigin(f);
   terrainRef.current.prime(f);
   veg.update(f, true);
+  rocks.update(f, true);
   showVeil();
   hud.setPlace(planet.name + ' · ' + w.name);
   return mode;
@@ -316,6 +352,8 @@ function play(id) {
   if (!w) return;
   const d = w.data;
   spots = d?.spots && typeof d.spots === 'object' ? d.spots : {};
+  removedAll = d?.removed && typeof d.removed === 'object' ? d.removed : {};
+  restoreInventory(d?.inv);
   const ref = d?.planet && Number.isFinite(d.planet.system) ? d.planet : HOME;
   // Uhrzeit: gespeicherte Zeit der Welt, neue Welten beginnen am Morgen
   if (d && Number.isFinite(d.time)) day.set(d.time); else day.setHourAt(UP_START, 8.5);
@@ -377,6 +415,7 @@ canvas.addEventListener('click', () => { if (inGame() && !game.paused) lockPoint
 initMenu({ play, resume: () => pauseGame(false), quit: quitToMenu, settings: openSettings });
 initControls();
 initSettings({ gfx: applyGfx });
+initInventory();
 applyGfx(gfxName());
 menuSceneAtOutpost();
 
@@ -399,14 +438,15 @@ const stats = startLoop({
     if (hit('timeskip') && hud.debugOn()) { day.day += 1 / 24; day.update(); hud.toast('Test: Uhrzeit ' + day.clockAt(lastUp), 1.2); }
     if (hit('weather') && hud.debugOn()) hud.toast('Test: Wetter ' + weather.cycle(), 1.5);
     const t = performance.now() / 1000;
-    grassTime(t); vegetationTime(t);
+    grassTime(t); vegetationTime(t); rocksTick();
     stateFrame(dt, alpha);
     if (game.state !== 'map') updateSky(day, dt);
     if (inGame()) hud.setTime(day.clockAt(lastUp), day.hourAt(lastUp));
     updateAudio(dt, weather.mix, inGame() && !game.paused);
     padNav(dt);
     menuTick();                 // nach dem Spielzustand: ein „Weiter“ per Knopf löst nicht gleich einen Sprung aus
-    hud.hudTick(dt);
+    hud.hudTick(dt); pickupTick(dt);
+    mining.tick(game.paused ? 0 : dt, origin);
     if (game.state !== 'map') render();
     if (hud.debugOn()) hud.setDebug(debugText());
     endFrame();
@@ -458,6 +498,7 @@ function debugText() {
   return [
     `FPS ${stats.fps.toFixed(0)} · Bild ${stats.frameMs.toFixed(1)} ms · Physik-Schritte ${stats.steps}`,
     `Zeichenaufrufe ${i.calls} · Dreiecke ${(i.triangles / 1000).toFixed(0)}k · Kacheln ${terrainRef.current.chunkCount()}/${terrainRef.current.tileTotal()} · Gelände ${(terrainRef.current.tileTris() / 1000).toFixed(0)}k · Gras ${grass.count()} · Blumen ${grass.flowers()}`,
+    `Felsen ${rocks.count()} · Gesteine: ${rocks.kinds().join(', ')}`,
     `Grafik ${QUALITY[gfxName()].label}`,
     padDebug(),
     `Zustand ${game.state}${game.paused ? ' (Pause)' : ''}`,
@@ -472,6 +513,6 @@ function debugText() {
   ].join('\n');
 }
 
-if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, teleport, stats, setPaused, setState, pauseGame, travel, play, save, here: () => here, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy(), day, setRings, render, weather };
+if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, teleport, stats, setPaused, setState, pauseGame, travel, play, save, here: () => here, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, rocks: () => rocks, mining, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy(), day, setRings, render, weather };
 
 bus.on('saveError', () => hud.toast('Speichern fehlgeschlagen – Browser-Speicher voll?', 4));

@@ -28,6 +28,7 @@ export const ACTIONS = [
   { id: 'punch', label: 'Schlagen', group: 'Zu Fuss', states: FOOT, keys: ['KeyF'], pad: 'B7' },
   { id: 'surrender', label: 'Ergeben', group: 'Zu Fuss', states: FOOT, keys: ['KeyG'], pad: 'B14' },
   { id: 'inventory', label: 'Inventar', group: 'Zu Fuss', states: FOOT, keys: ['Tab'], pad: 'B3' },
+  { id: 'mine', label: 'Abbauen (halten)', group: 'Zu Fuss', states: FOOT, keys: ['Mouse0'], pad: 'B6' },
   // Schiff
   { id: 'thrust', label: 'Schub', group: 'Schiff', states: SHIP, keys: ['KeyW'], pad: 'B7' },
   { id: 'brake', label: 'Bremsen / rückwärts', group: 'Schiff', states: SHIP, keys: ['KeyS'], pad: 'B6' },

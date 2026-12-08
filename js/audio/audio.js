@@ -99,3 +99,72 @@ export function thunder(dist) {
     c.start(now); c.stop(now + 1);
   }
 }
+
+/* ---------- Abbauen (Prompt 07c) ----------
+   Abbau-Laser: zwei leicht verstimmte Sägezähne (Summen mit Schwebung) durch einen Tiefpass, dazu Knistern
+   (Rauschen durch einen Bandpass, im Takt wackelnd). Härteres Gestein und Metall klingen heller.
+   Dazu Einmal-Klänge: Zerbröseln (Fels), Rascheln (Pflanze) und ein kurzes Klingeln beim Aufsammeln. */
+let laser = null;
+function makeLaser() {
+  const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), lp = filter('lowpass', 900, 2), g = gain(0);
+  o1.type = 'sawtooth'; o2.type = 'sawtooth'; o1.frequency.value = 92; o2.frequency.value = 138.6;
+  o1.connect(lp); o2.connect(lp); lp.connect(g); g.connect(master);
+  o1.start(); o2.start();
+  const crackle = ctx.createBufferSource(); crackle.buffer = beds.white; crackle.loop = true;
+  const bp = filter('bandpass', 2600, 1.2), cg = gain(0);
+  crackle.connect(bp); bp.connect(cg); cg.connect(master); crackle.start();
+  laser = { o1, o2, lp, g, bp, cg, t: 0 };
+}
+/* level 0..1 (0 = aus), bright 0..1 (Härte/Metall), dt für das Knistern */
+export function setMining(level, bright = 0.3, dt = 0) {
+  if (!ctx || !beds) return;
+  if (!laser) { if (level <= 0) return; makeLaser(); }
+  const now = ctx.currentTime, L = laser;
+  L.t += dt;
+  L.g.gain.setTargetAtTime(level * 0.07, now, 0.05);
+  L.o1.frequency.setTargetAtTime(88 + bright * 40 + Math.sin(L.t * 9) * 3, now, 0.05);
+  L.o2.frequency.setTargetAtTime((88 + bright * 40) * 1.505, now, 0.05);
+  L.lp.frequency.setTargetAtTime(700 + bright * 1400 + Math.sin(L.t * 23) * 200, now, 0.04);
+  const crack = 0.5 + 0.5 * Math.sin(L.t * 31) * Math.sin(L.t * 13.7);
+  L.cg.gain.setTargetAtTime(level * (0.05 + crack * 0.09), now, 0.03);
+  L.bp.frequency.setTargetAtTime(1800 + bright * 2600, now, 0.05);
+}
+/* Fels zerfällt (size: Grösse in m) */
+export function crumble(size = 1) {
+  if (!ctx || !active) return;
+  const now = ctx.currentTime, k = Math.min(1, 0.5 + size * 0.25);
+  const src = ctx.createBufferSource(); src.buffer = beds.brown;
+  const lp = filter('lowpass', 700 - size * 120), g = gain(0);
+  src.connect(lp); lp.connect(g); g.connect(master);
+  g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(0.75 * k, now + 0.03); g.gain.setTargetAtTime(0, now + 0.1, 0.35);
+  src.start(now, 1.3); src.stop(now + 2);
+  // einzelne Brocken: kurze, helle Klacker
+  for (let i = 0; i < 6; i++) {
+    const c = ctx.createBufferSource(); c.buffer = beds.white;
+    const bp = filter('bandpass', 900 + i * 310, 3), cg = gain(0), t = now + 0.05 + i * 0.07 + (i % 2) * 0.03;
+    c.connect(bp); bp.connect(cg); cg.connect(master);
+    cg.gain.setValueAtTime(0, t); cg.gain.linearRampToValueAtTime(0.25 * k, t + 0.005); cg.gain.setTargetAtTime(0, t + 0.01, 0.03);
+    c.start(t, i * 0.37); c.stop(t + 0.3);
+  }
+}
+/* Pflanze geerntet: Rascheln */
+export function rustle() {
+  if (!ctx || !active) return;
+  const now = ctx.currentTime, src = ctx.createBufferSource(); src.buffer = beds.white;
+  const bp = filter('bandpass', 3200, 0.8), g = gain(0);
+  src.connect(bp); bp.connect(g); g.connect(master);
+  g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(0.22, now + 0.06); g.gain.setTargetAtTime(0, now + 0.25, 0.18);
+  src.start(now, 0.7); src.stop(now + 1.2);
+}
+/* Rohstoff aufgesammelt: zwei kurze Töne nach oben */
+export function pickupSound() {
+  if (!ctx || !active) return;
+  const now = ctx.currentTime;
+  [[880, 0], [1320, 0.07]].forEach(([f, d]) => {
+    const o = ctx.createOscillator(), g = gain(0);
+    o.type = 'sine'; o.frequency.value = f;
+    o.connect(g); g.connect(master);
+    g.gain.setValueAtTime(0, now + d); g.gain.linearRampToValueAtTime(0.08, now + d + 0.01); g.gain.setTargetAtTime(0, now + d + 0.03, 0.07);
+    o.start(now + d); o.stop(now + d + 0.5);
+  });
+}

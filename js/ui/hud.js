@@ -37,3 +37,13 @@ export function hudTick(dt) { if (toastT > 0 && (toastT -= dt) <= 0) toastEl.cla
 export const debugOn = () => !dbg.hidden;
 export function toggleDebug() { dbg.hidden = !dbg.hidden; }
 export function setDebug(t) { if (!dbg.hidden) dbg.textContent = t; }
+
+/* Abbauen (07c): Name des Ziels und Fortschritt (st = { name, p } oder null) */
+let mineName = '';
+export function setMining(st) {
+  const el = $('hud-mine');
+  if (!st) { if (!el.hidden) el.hidden = true; mineName = ''; return; }
+  if (el.hidden) el.hidden = false;
+  if (st.name !== mineName) { mineName = st.name; $('mine-name').textContent = 'Abbauen · ' + st.name; }
+  $('mine-fill').style.width = (st.p * 100).toFixed(1) + '%';
+}

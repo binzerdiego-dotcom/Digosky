@@ -158,6 +158,31 @@ kbd, .key { display: inline-block; min-width: 26px; padding: 2px 8px; margin: 0 
 #toast { position: absolute; top: 18%; left: 0; right: 0; text-align: center; font-size: 20px; font-weight: 800; text-shadow: 0 2px 10px rgba(0, 30, 60, .55); opacity: 0; transition: opacity .3s; }
 #toast.on { opacity: 1; }
 
+/* Abbauen (07c): Name des Ziels mit Fortschrittsbalken über dem Hinweis, Aufsammel-Meldungen rechts */
+#hud-mine { position: absolute; bottom: 92px; left: 50%; transform: translateX(-50%); padding: 9px 16px 11px; min-width: 220px; text-align: center; font-size: 15px; font-weight: 700; animation: rise .25s var(--ease); }
+.mine-bar { display: block; height: 6px; margin-top: 7px; border-radius: 99px; background: rgba(255, 255, 255, .16); overflow: hidden; }
+#mine-fill { display: block; height: 100%; width: 0; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--accent-hi)); box-shadow: 0 0 10px rgba(255, 160, 90, .7); }
+#pickups { position: absolute; right: 18px; top: 38%; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.pickup { display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 8px; border-radius: 14px; font-size: 15px; animation: pickin .35s var(--ease); transition: opacity .4s, transform .4s; }
+.pickup b { color: var(--accent-hi); font-weight: 800; }
+.pickup small { margin-left: 4px; padding: 2px 8px; border-radius: 99px; background: rgba(255, 255, 255, .1); color: var(--muted); font-size: 12px; font-weight: 700; }
+.pickup.bump { animation: pickbump .3s var(--ease); }
+.pickup.out { opacity: 0; transform: translateX(16px); }
+@keyframes pickin { from { opacity: 0; transform: translateX(24px); } }
+@keyframes pickbump { 40% { transform: scale(1.06); } }
+.res-ico { flex: 0 0 auto; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .35)); }
+
+/* Inventar */
+.inv h2 { margin-bottom: 2px; }
+.inv .sub { margin-bottom: 14px; }
+#inv-list { max-height: 58vh; overflow: auto; padding-right: 4px; scrollbar-width: thin; }
+#inv-list h3 { margin: 14px 0 8px; }
+.inv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; }
+.inv-slot { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 8px 10px; border-radius: var(--r-md); background: linear-gradient(180deg, rgba(255, 255, 255, .09), rgba(255, 255, 255, .03)); border: 1px solid rgba(255, 255, 255, .09); animation: rise .3s var(--ease) backwards; }
+.inv-name { font-size: 13px; font-weight: 700; text-align: center; color: #e8eef4; line-height: 1.2; }
+.inv-n { position: absolute; top: 7px; right: 8px; min-width: 24px; padding: 1px 7px; border-radius: 99px; background: rgba(255, 255, 255, .92); color: #1c2c3a; font-size: 12px; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; }
+.inv-empty { margin: 18px 0 6px; color: var(--muted); font-size: 15px; line-height: 1.7; text-align: center; }
+
 /* F3 */
 #debug { position: fixed; top: 64px; left: 16px; z-index: 30; margin: 0; padding: 10px 12px; border-radius: 10px; background: rgba(10, 20, 30, .72); color: #cfeaff; font: 12px/1.45 Consolas, monospace; pointer-events: none; }
 

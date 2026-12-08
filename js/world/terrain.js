@@ -66,8 +66,14 @@ export function setGroundLook(profile) {
   waterU.uWaves.value = profile.liquid === 'lava' ? 0 : 1;
   setWaterColor(profile.liquidCol);
 }
-/* Farb-Faktor des Felsens (für Felsbrocken, damit sie zum Boden passen) */
-export const rockTint = () => groundU.uMulR.value;
+/* Felstextur und Fels-Farbe des Planeten (für die Gesteinsarten in js/world/rocks.js):
+   tex = { map, normal }, avg = mittlere Farbe der Textur (linear), color = Albedo des Felsens am Boden (linear) */
+export function rockLook() {
+  groundTex ??= makeGroundTextures();
+  texAvg ??= { g: textureAverage(groundTex.grass.map), d: textureAverage(groundTex.dirt.map), r: textureAverage(groundTex.rock.map) };
+  const t = groundU.uMulR.value, a = texAvg.r;
+  return { tex: groundTex.rock, avg: a, color: [a[0] * t.x, a[1] * t.y, a[2] * t.z] };
+}
 /* Wasserfarbe des Planeten (Farbe aus dem Steckbrief, z. B. '#2a7fb0'); flach heller und grünlicher, tief dunkel */
 export function setWaterColor(hex) {
   const c = new THREE.Color(hex || '#2f86a8');

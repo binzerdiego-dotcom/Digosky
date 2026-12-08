@@ -61,6 +61,7 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     grounded: true, phase: 0, speed: 0, swim: false,
     jet: false, jetOn: false,     // Jetpack aktiv (nach Doppelsprung) / schiebt gerade
     crouch: false, punchT: 0, hands: false,
+    aim: null,                    // Welt-Punkt, auf den die Figur den Abbau-Laser richtet (07c), sonst null
   };
   const ter = () => terrainRef.current;
   // Schwerkraft des Planeten (1 = Erde); sehr leichte Monde nicht ganz so schwebend, damit man noch gut läuft
@@ -128,7 +129,12 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     else if (gap > 0.25) p.grounded = false;
     else if (p.vy <= 0) { lift(-gap); p.vy = 0; p.grounded = true; }   // Hang hinunter: am Boden bleiben
     p.speed = Math.hypot(p.vx, p.vz);
-    if (p.speed > 0.3) {
+    // Beim Abbauen schaut die Figur zum Ziel, sonst in Laufrichtung
+    if (p.aim) {
+      tmp.set(p.aim.x - p.wp.x, p.aim.y - p.wp.y, p.aim.z - p.wp.z).applyQuaternion(qa.copy(p.frame).invert());
+      let d = Math.atan2(tmp.x, tmp.z) - p.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+      p.yaw += d * Math.min(1, dt * 14);
+    } else if (p.speed > 0.3) {
       const want = Math.atan2(p.vx, p.vz);
       let d = want - p.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
       p.yaw += d * Math.min(1, dt * 12);
@@ -156,6 +162,12 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     if (!p.grounded) { fig.legL.rotation.x = 0.4; fig.legR.rotation.x = -0.2; }
     if (p.punchT > 0) fig.armR.rotation.x = -Math.sin((1 - p.punchT / 0.35) * Math.PI) * 1.7;     // Schlag nach vorn
     if (p.hands) { fig.armL.rotation.x = fig.armR.rotation.x = Math.PI * 0.95; }                  // Hände hoch
+    if (p.aim) {
+      // Abbau-Laser: rechter Arm zeigt nach vorn, leicht zur Höhe des Ziels geneigt
+      tmp.set(p.aim.x - p.wp.x, p.aim.y - p.wp.y, p.aim.z - p.wp.z).applyQuaternion(qa.copy(p.frame).invert());
+      const pitch = Math.atan2(tmp.y - 1.35, Math.max(0.3, Math.hypot(tmp.x, tmp.z)));
+      fig.armR.rotation.x = -Math.PI / 2 - Math.max(-0.9, Math.min(0.9, pitch));
+    }
     // Ducken: Figur tiefer und etwas gestaucht
     const cr = p.crouch ? 1 : 0;
     fig.g.scale.y += ((1 - cr * 0.28) - fig.g.scale.y) * Math.min(1, dt * 12);
