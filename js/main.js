@@ -1,6 +1,6 @@
 /* DigoSky – Einstieg. Verbindet Kern (Zustände, Schleife, Spielstand), Grafik, Welt, Spieler und Oberfläche. */
 import * as THREE from 'three';
-import { VERSION } from './core/version.js?v=4.22';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
+import { VERSION } from './core/version.js?v=4.23';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
 import { bus } from './core/bus.js';
 import { game, defineState, setState, setPaused, inGame, stateFixed, stateFrame } from './core/state.js';
 import { startLoop } from './core/loop.js';
@@ -29,6 +29,8 @@ import { PLANET_AXIS } from './world/planetshape.js';
 import { createShip } from './player/ship.js';
 import { createReentry } from './render/reentry.js';
 import { createParticles } from './render/particles.js';
+import { createHyperFx } from './render/hyperfx.js';
+import { createHyper } from './player/hyper.js';
 import { projectWaypoint } from './ui/waypoint.js';
 import { initMenu, showMenu, showPause, menuTick } from './ui/menu.js';
 import * as hud from './ui/hud.js';
@@ -66,7 +68,7 @@ function worldGalaxy() {
   if (!galaxy || galaxy.seed !== seed) galaxy = createGalaxy(seed);
   return galaxy;
 }
-let here = { ...HOME }, herePlanet = null, spots = {};
+let here = { ...HOME }, herePlanet = null;
 const isHome = (ref) => ref.system === 0 && ref.name === 'Erde';
 const spotKey = (ref) => ref.system + ':' + ref.name + (ref.station ? '@' + ref.station : '');
 /* Seed des Geländes: Erde = Seed der Welt (alte Spielstände bleiben gleich), sonst gemischt */
@@ -331,7 +333,7 @@ function openInv() {
 }
 
 defineState('ship', {
-  enter(data) { foot.show(false); ship.model.visible = true; if (!data?.fromMap) ship.resetCam(); gearWarnT = 0; deckOf = null; },
+  enter(data) { foot.show(false); ship.model.visible = true; if (!data?.keepCam) ship.resetCam(); gearWarnT = 0; deckOf = null; },
   exit() { hud.showShip(false); hud.showLanding(null); reentry.hide(); setFlight({ on: false }); ship.frame(0, false); },
   fixed(dt) { ship.fixed(dt, true); },
   frame(dt) {
@@ -358,6 +360,7 @@ defineState('ship', {
       : s.grounded && s.ground === 'wasser' ? `Auf dem Wasser kann man nicht aussteigen · ${K('rise')} abheben`
       : gearUp && s.grounded ? `${K('gear')} Fahrwerk ausfahren`
       : s.grounded && s.slideV > 0.5 ? `Zu steil – das Schiff rutscht · ${K('rise')} abheben`
+      : jumpTarget && !s.grounded && s.zone !== 'boden' ? `${K('hyper')} Hyperraum-Sprung nach ${jumpLabel(jumpTarget)} · ${K('thrust')}/${K('brake')} Schub · ${steer} · ${K('boost')} Boost · ${K('camera')} Kamera`
       : s.zone === 'boden' ? `Schweben · ${K('thrust')}/${K('brake')} vor/zurück · ${K('rollL')}/${K('rollR')} seitlich · ${K('rise')}/${K('sink')} steigen/sinken · ${steer} · ${K('gear')} Fahrwerk`
       : `${K('thrust')}/${K('brake')} Schub · ${steer} · ${K('rollL')}/${K('rollR')} rollen · ${K('boost')} Boost · ${K('rise')}/${K('sink')} steigen/sinken · ${K('camera')} Kamera`);
     if (hit('gear')) {
@@ -365,7 +368,7 @@ defineState('ship', {
       if (g !== null) gearSound(g);
       hud.toast(g === null ? 'Am Boden bleibt das Fahrwerk draussen' : g ? 'Fahrwerk ausgefahren' : 'Fahrwerk eingefahren', 1.4);
     }
-    if (hit('hyper')) hud.toast('Der Hyperraum kommt in einem späteren Update');
+    if (hit('hyper')) { startJump(); return; }
     if (hit('map')) { setState('map'); return; }
     if (ex && hit('interact')) {
       const e = ship.exitPoint();
@@ -383,17 +386,19 @@ let gearWarnT = 0, landShowT = 0;
 
 /* Sternenkarte: Galaxie der aktuellen Welt (aus ihrem Seed, erst beim ersten Öffnen erzeugt).
    Solange sie offen ist, steht die Welt still und das 3D-Bild wird nicht gezeichnet. */
-let mapReturn = 'foot', travelTo = null;
+let mapReturn = 'foot', jumpNow = false;
 defineState('map', {
   enter(data, from) {
     mapReturn = from === 'ship' ? 'ship' : 'foot';
     hud.showHud(false); unlockPointer();
-    // Bis zum Hyperraum (Prompt 10) reist man über die Karte: „Hinreisen“ beim Steckbrief eines begehbaren Körpers
-    travelTo = null;
+    // Hyperraum (Prompt 10): Sprungziel wählen; im Schiff springt der Knopf sofort (Karte zu, Ausrichten, Aufladen …)
+    jumpNow = false;
     openStarmap(worldGalaxy(), { system: here.system, planet: here.name, station: here.station || null }, () => {
-      if (travelTo) travel(travelTo); else setState(mapReturn, { fromMap: true });
+      setState(mapReturn, { keepCam: true });
+      if (jumpNow) startJump();
     }, {
-      travel: (system, name, station) => { travelTo = station ? { system, name, station } : { system, name }; closeStarmap(); },
+      jump: { get: () => jumpTarget, set: (t) => setJumpTarget(t), inShip: mapReturn === 'ship',
+        now: (t) => { setJumpTarget(t, true); jumpNow = true; closeStarmap(); } },
       // Wegpunkt (09a): Körper im selben System, Station oder Ankunftsort auf diesem Körper
       waypoint: { get: () => waypoint, set: (w) => { setWaypoint(w); } },
     });
@@ -405,8 +410,111 @@ defineState('map', {
   },
 });
 
+/* ---------- Hyperraum (Prompt 10) ----------
+   Sprungziel = { system, name, station? }, gewählt auf der Sternenkarte; gesprungen wird im Schiff mit [H].
+   Ablauf und Effekte: js/player/hyper.js, js/render/hyperfx.js. */
+let jumpTarget = null;
+const hyperFx = createHyperFx(scene);
+const jumpLabel = (t) => t.station || t.name;
+function setJumpTarget(t, quiet = false) {
+  jumpTarget = t ? { system: t.system, name: t.name, ...(t.station ? { station: t.station } : {}) } : null;
+  if (!quiet) hud.toast(t ? 'Sprungziel: ' + jumpLabel(t) + ' · im Schiff mit ' + K('hyper') + ' springen' : 'Sprungziel entfernt', 2.2);
+}
+function startJump() {
+  if (game.state !== 'ship') return;
+  if (!jumpTarget) { hud.toast('Kein Sprungziel · wähle eins auf der Sternenkarte', 2.4); setState('map'); return; }
+  const s = ship.s;
+  if (jumpTarget.system === here.system && jumpTarget.name === here.name && (jumpTarget.station || null) === (here.station || null)) {
+    hud.toast('Du bist schon hier', 1.8); return;
+  }
+  if (s.grounded) { hud.toast('Für den Sprung erst abheben', 2); return; }
+  if (ship.altitude() < 400) { hud.toast('Zu nah am Boden · für den Sprung mindestens 400 m hoch', 2.4); return; }
+  setState('hyper');
+}
+/* Richtung zum Ziel (Welt): anderer Körper im System aus den Bahnen, anderes System aus der Galaxie.
+   Zeigt sie in den Boden, wird sie über den Horizont gehoben. */
+const jdV = new THREE.Vector3();
+function jumpDir() {
+  const t = jumpTarget, up = ship.up(), out = jdV;
+  let ok = false;
+  if (t.system === here.system) ok = t.name !== here.name && skyBodies.dirTo(t.name, out) >= 0;
+  else { const g = worldGalaxy(), a = g.systems[here.system], b = g.systems[t.system]; ok = skyBodies.dirToGalaxy(b.x - a.x, b.y - a.y, out); }
+  if (!ok) out.set(0, 0, -1).applyQuaternion(ship.s.q).addScaledVector(up, 0.6).normalize();
+  const e = out.dot(up);
+  if (e < 0.25) out.addScaledVector(up, 0.25 - e).normalize();
+  return out;
+}
+/* Ankunft (unter dem Blitz beim Eintritt in den Tunnel): Zielsystem erzeugen, Schiff in den Himmel des Ziels setzen.
+   Planet/Mond: über dem Ankunftsort (Aussenposten bzw. Startpunkt), mit Luft 30 km hoch, ohne Luft tiefer, gut 2 Höhen
+   davor, Nase leicht nach unten auf den Ort. Station: 3 km vor dem Deck. Rückgabe: Reisetempo nach dem Austritt. */
+const hqA = new THREE.Quaternion(), hm4 = new THREE.Matrix4(), hZero = new THREE.Vector3();
+function jumpArrive(ref) {
+  const w = save.currentWorld();
+  stashRemoved();
+  arrive(w, ref, null, false);
+  const t = terrainRef.current, s = ship.s, R = t.radius;
+  const P = { x: 0, y: 0, z: 0 }, T = { x: 0, y: 0, z: 0 };
+  let speed;
+  const stn = here.station && stations.find((x) => x.def.name === here.station);
+  if (stn) {
+    const d = stn.deck, u = t.upAt(d, new THREE.Vector3()), side = new THREE.Vector3(1, 0, 0.3).addScaledVector(u, -u.x - u.z * 0.3).normalize();
+    P.x = d.x + side.x * 3000 + u.x * 80; P.y = d.y + side.y * 3000 + u.y * 80; P.z = d.z + side.z * 3000 + u.z * 80;
+    T.x = d.x; T.y = d.y + 10; T.z = d.z;
+    speed = 140;
+  } else {
+    const air = (t.profile?.air?.density ?? 0) > 0;
+    const alt = air ? 30000 : Math.min(15000, Math.max(2500, R * 0.6));
+    const sp = outpostSite(t).pad, d = [0, 0, 0];
+    t.dirOf({ x: sp.x, y: 0, z: sp.z }, d);
+    const dv = new THREE.Vector3(d[0], d[1], d[2]);
+    const axis = new THREE.Vector3().crossVectors(dv, new THREE.Vector3(0.3, 0, 1)).normalize();
+    const back = dv.clone().applyAxisAngle(axis, -Math.min(0.8, 2.2 * alt / R));
+    t.surfacePoint(back.x, back.y, back.z, P, alt);
+    t.surfacePoint(d[0], d[1], d[2], T, alt * 0.35);
+    speed = air ? 480 : 320;
+  }
+  s.wp.x = P.x; s.wp.y = P.y; s.wp.z = P.z;
+  const f = new THREE.Vector3(T.x - P.x, T.y - P.y, T.z - P.z).normalize();
+  hm4.lookAt(hZero, f, t.upAt(s.wp, new THREE.Vector3()));
+  s.q.setFromRotationMatrix(hm4);
+  s.vel.set(0, 0, 0); s.grounded = false; s.gearDown = false; s.gearT = 0; s.heat = 0; s.camInit = false;
+  setOrigin(s.wp);
+  t.prime(s.wp);
+  // Der Ankunftsort (bzw. die Station) wird zum Wegpunkt
+  waypoint = { system: here.system, name: here.name, ...(here.station ? { station: here.station } : {}) }; wpCache = null;
+  if (jumpTarget && jumpTarget.system === ref.system && jumpTarget.name === ref.name) jumpTarget = null;
+  return { speed };
+}
+const hyper = createHyper({
+  ship, fx: hyperFx, hud,
+  arrive: jumpArrive,
+  settled: () => veilUntil === 0,
+  seen: () => !!save.settings().hyperSeen,
+  done() {
+    save.settings().hyperSeen = true; save.saveSettings();
+    setState('ship', { keepCam: true });
+    hud.toast(here.station ? 'Willkommen auf ' + here.station + ' · ' + herePlanet.name : 'Willkommen auf ' + herePlanet.name + ' · ' + herePlanet.typeLabel, 3);
+    save.saveNow('sprung');
+  },
+  cancelled() { setState('ship', { keepCam: true }); hud.toast('Sprung abgebrochen', 1.6); },
+});
+defineState('hyper', {
+  enter() {
+    hud.showShip(false); hud.showLanding(null); hud.setHint(''); reentry.hide();
+    const t = jumpTarget, g = worldGalaxy();
+    const sysName = t.system !== here.system ? ' · ' + g.systems[t.system].name : '';
+    hyper.start({ ...t }, jumpDir(), jumpLabel(t) + sysName);
+  },
+  exit() { hyper.stop(); setFlight({ on: false }); },
+  fixed(dt) { hyper.fixed(dt); },
+  frame(dt) {
+    beginFrame(ship.focus(), dt);
+    hyper.frame(dt);
+  },
+});
+
 /* Vorbereitet für spätere Prompts – noch ohne Inhalt */
-for (const s of ['vehicle', 'station', 'hyper', 'dialog']) defineState(s, {});
+for (const s of ['vehicle', 'station', 'dialog']) defineState(s, {});
 
 /* Gemeinsam für alle Spielzustände: Ursprung mitziehen, Gelände nachladen, Licht folgen lassen */
 let highUp = false, grassHidden = false;
@@ -416,7 +524,8 @@ const veil = document.createElement('div');
 veil.className = 'veil';
 document.body.appendChild(veil);
 let veilUntil = 0, veilLevel = 0, veilSteady = 0;
-function showVeil() { veil.classList.add('on'); veilUntil = performance.now() + 4000; veilLevel = 0; veilSteady = 0; }
+/* veilOn = false: nur abwarten, bis das Gelände steht, ohne abzudecken (der Hyperraum-Tunnel deckt selbst ab) */
+function showVeil(veilOn = true) { if (veilOn) veil.classList.add('on'); veilUntil = performance.now() + (veilOn ? 4000 : 6000); veilLevel = 0; veilSteady = 0; }
 function updateVeil() {
   if (!veilUntil) return;
   // Fertig, wenn die feinste gezeigte Stufe 30 Bilder lang nicht mehr wächst und nichts mehr in Arbeit ist
@@ -480,17 +589,17 @@ function stashRemoved() {
 }
 function collect() {
   if (game.state === 'menu') return null;
-  const mode = game.state === 'map' ? mapReturn : game.state;
+  const mode = game.state === 'map' ? mapReturn : game.state === 'hyper' ? 'ship' : game.state;
   stashRemoved();
-  return { planet: { ...here }, mode: mode === 'ship' ? 'ship' : 'foot', foot: foot.serialize(), ship: ship.serialize(), time: day.day, spots,
-    inv: serializeInventory(), removed: removedAll, ...(waypoint ? { wp: waypoint } : {}) };
+  return { planet: { ...here }, mode: mode === 'ship' ? 'ship' : 'foot', foot: foot.serialize(), ship: ship.serialize(), time: day.day,
+    inv: serializeInventory(), removed: removedAll, ...(waypoint ? { wp: waypoint } : {}), ...(jumpTarget ? { jt: jumpTarget } : {}) };
 }
 save.setCollector(collect);
 save.startAutosave(() => !!save.currentWorld() && inGame());
 
 /* Auf einem Planeten ankommen: Gelände, Luft und Wetter dieses Körpers, Figur und Schiff an den
    gespeicherten Ort (st) oder an den Startpunkt. Gibt den Spielzustand zurück ('foot' oder 'ship'). */
-function arrive(w, ref, st) {
+function arrive(w, ref, st, veilOn = true) {
   const galaxy = worldGalaxy();
   let planet = findBody(galaxy, ref);
   // Gasriesen betritt man nur über ihre Andock-Plattform; unbekannte Ziele führen nach Hause
@@ -522,7 +631,7 @@ function arrive(w, ref, st) {
   terrainRef.current.prime(f);
   veg.update(f, true);
   rocks.update(f, true);
-  showVeil();
+  showVeil(veilOn);
   hud.setPlace((ref.station ? ref.station + ' · ' + planet.name : planet.name) + ' · ' + w.name);
   return mode;
 }
@@ -531,11 +640,11 @@ function play(id) {
   const w = save.openWorld(id);
   if (!w) return;
   const d = w.data;
-  spots = d?.spots && typeof d.spots === 'object' ? d.spots : {};
   removedAll = d?.removed && typeof d.removed === 'object' ? d.removed : {};
   restoreInventory(d?.inv);
   waypoint = d?.wp && Number.isFinite(d.wp.system) && typeof d.wp.name === 'string' ? d.wp : null;
   wpCache = null;
+  jumpTarget = d?.jt && Number.isFinite(d.jt.system) && typeof d.jt.name === 'string' ? d.jt : null;
   const ref = d?.planet && Number.isFinite(d.planet.system) ? d.planet : HOME;
   // Uhrzeit: gespeicherte Zeit der Welt, neue Welten beginnen am Morgen
   if (d && Number.isFinite(d.time)) day.set(d.time); else day.setHourAt(UP_START, 8.5);
@@ -546,20 +655,6 @@ function play(id) {
   lockPointer();
   hud.toast(d ? 'Willkommen zurück' : 'Willkommen in ' + w.name);
   save.saveNow('start');
-}
-
-/* Reise zu einem anderen Planeten (bis zum Hyperraum in Prompt 10 direkt über die Sternenkarte).
-   Der Ort auf dem alten Planeten wird gemerkt; war man schon einmal am Ziel, geht es dort weiter. */
-function travel(ref) {
-  const w = save.currentWorld();
-  if (!w) return;
-  const st = collect();
-  if (st) spots[spotKey(here)] = { mode: st.mode, foot: st.foot, ship: st.ship };
-  const mode = arrive(w, ref, spots[spotKey(ref)]);
-  setState(mode);
-  hud.showHud(true); lockPointer();
-  hud.toast(here.station ? 'Willkommen auf ' + here.station + ' · ' + herePlanet.name : 'Willkommen auf ' + herePlanet.name + ' · ' + herePlanet.typeLabel, 3);
-  save.saveNow('reise');
 }
 
 function quitToMenu() {
@@ -636,7 +731,10 @@ const stats = startLoop({
     if (inGame() && !game.paused) { stationTick(dt); padTick(dt); }
     if (game.state !== 'map') particles.update(game.paused ? 0 : dt, camera, renderer.domElement.height);
     updateWaypoint();
-    if (game.state !== 'map') render();
+    if (game.state !== 'map') {
+      if (hyper.inTunnel()) hyperFx.renderTunnel(renderer, camera); else render();
+      hyperFx.renderOverlay(renderer);
+    }
     if (hud.debugOn()) hud.setDebug(debugText());
     endFrame();
   },
@@ -671,7 +769,7 @@ function wpWorld() {
   return wpCache;
 }
 function updateWaypoint() {
-  if (!waypoint || waypoint.system !== here.system || !inGame() || game.state === 'map') { hud.setWaypoint(null); return; }
+  if (!waypoint || waypoint.system !== here.system || !inGame() || game.state === 'map' || game.state === 'hyper') { hud.setWaypoint(null); return; }
   const cx = camera.position.x + origin.x, cy = camera.position.y + origin.y, cz = camera.position.z + origin.z;
   let target, dist, name;
   if (waypoint.name === here.name) {
@@ -751,7 +849,7 @@ function placeText(f) {
   return `Breite ${lat.toFixed(2)}° · Länge ${lon.toFixed(2)}° · Boden ${h.toFixed(0)} m ü. M. · über Grund ${t.altitude(f).toFixed(1)} m · ${fromStart.toFixed(1)} km vom Start`;
 }
 function debugText() {
-  const f = game.state === 'ship' || (game.state === 'map' && mapReturn === 'ship') ? ship.focus() : game.state === 'menu' ? menuCam.focus : foot.focus();
+  const f = game.state === 'ship' || game.state === 'hyper' || (game.state === 'map' && mapReturn === 'ship') ? ship.focus() : game.state === 'menu' ? menuCam.focus : foot.focus();
   const i = renderer.info.render, w = save.currentWorld();
   return [
     `FPS ${stats.fps.toFixed(0)} · Bild ${stats.frameMs.toFixed(1)} ms · Physik-Schritte ${stats.steps}`,
@@ -772,6 +870,6 @@ function debugText() {
   ].join('\n');
 }
 
-if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, teleport, stats, setPaused, setState, pauseGame, travel, play, save, here: () => here, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, rocks: () => rocks, mining, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy(), day, setRings, render, weather, skyBodies, setWaypoint: (w) => setWaypoint(w), photo: (p) => { photo = p; if (!p) { camera.fov = 62; camera.updateProjectionMatrix(); } } };
+if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, teleport, stats, setPaused, setState, pauseGame, setJumpTarget, startJump, play, save, here: () => here, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, rocks: () => rocks, mining, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy(), day, setRings, render, weather, skyBodies, setWaypoint: (w) => setWaypoint(w), photo: (p) => { photo = p; if (!p) { camera.fov = 62; camera.updateProjectionMatrix(); } } };
 
 bus.on('saveError', () => hud.toast('Speichern fehlgeschlagen – Browser-Speicher voll?', 4));

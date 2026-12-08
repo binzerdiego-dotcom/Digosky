@@ -24,7 +24,8 @@ const fitZoom = () => Math.min(W * dpr - PANEL(), H * dpr) / (GALAXY_RADIUS * 2.
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 /* ---------- Öffnen / Schliessen ---------- */
-/* options.travel(systemId, name): „Hinreisen“ zu einem begehbaren Planeten oder Mond (bis zum Hyperraum) */
+/* options.jump (Prompt 10): Sprungziel für den Hyperraum. { get() → Ziel oder null, set(ziel|null),
+   inShip (im Schiff geöffnet: Knopf springt sofort), now(ziel) } – Ziel = { system, name, station? } */
 export function openStarmap(galaxy, where, close, options = {}) {
   if (G !== galaxy) { G = galaxy; buildLayers(); }
   here = where; onClose = close; isOpen = true; opts = options;
@@ -359,7 +360,38 @@ function bodyLabel(p, x, y) {
   ctx.textAlign = 'start';
 }
 const isHere = (p) => here && v.sys && v.sys.id === here.system && (p.name === here.planet);
-const canTravel = (p) => !!opts.travel && p.landable && !(isHere(p) && !here.station);
+/* Hyperraum (Prompt 10): begehbare Körper und Stationen (Gasriesen über ihre Plattform) sind Sprungziele */
+const jumpRef = (p, station = null) => {
+  const st = station || (!p.landable && p.stations?.length ? p.stations[0].name : null);
+  return { system: v.sys.id, name: p.name, ...(st ? { station: st } : {}) };
+};
+const canJump = (p, station = null) => {
+  if (!opts.jump || !v.sys) return false;
+  const r = jumpRef(p, station);
+  if (!p.landable && !r.station) return false;
+  return !(isHere(p) && (here.station || null) === (r.station || null));
+};
+const isJumpTarget = (p, station = null) => {
+  const t = opts.jump?.get(), r = v.sys && jumpRef(p, station);
+  return !!t && !!r && t.system === r.system && t.name === r.name && (t.station || null) === (r.station || null);
+};
+const hyperKey = () => label('hyper');
+function jumpAction(p, station = null) {
+  if (!canJump(p, station)) return;
+  const r = jumpRef(p, station);
+  if (opts.jump.inShip) { opts.jump.now(r); return; }
+  opts.jump.set(isJumpTarget(p, station) ? null : r);
+  renderInfo();
+}
+function jumpBtn(p, station = null, attr = 'id="sm-jump"', small = false) {
+  const tgt = isJumpTarget(p, station), pad = device.last === 'pad' && !small ? ' · Ⓐ' : '';
+  const what = station ? 'zur Station' : '';
+  const [t, sub] = opts.jump.inShip
+    ? [`Hyperraum-Sprung ${what}`.trim(), `Ausrichten, aufladen, springen${pad}`]
+    : tgt ? ['Sprungziel gewählt', `Im Schiff mit ${hyperKey()} springen · Klick entfernt das Ziel${pad}`]
+      : [station ? 'Station als Sprungziel' : 'Als Sprungziel wählen', `Springen im Schiff mit ${hyperKey()}${pad}`];
+  return `<button class="btn ${small ? 'sm' : 'primary'}${tgt && !opts.jump.inShip ? ' on' : ''}" ${attr}><svg class="ic"><use href="#i-planet"/></svg><span class="lbl">${esc(t)}<small>${esc(sub)}</small></span></button>`;
+}
 /* Wegpunkt (09a): nur im eigenen System. station = Name einer Station oder null (dann der Körper selbst) */
 const canMark = (p) => !!opts.waypoint && v.sys && here && v.sys.id === here.system && (!isHere(p) || p.landable);
 const isMarked = (p, station = null) => { const w = opts.waypoint?.get(); return !!w && w.system === v.sys.id && w.name === p.name && (w.station || null) === station; };
@@ -368,7 +400,6 @@ function toggleMark(p, station = null) {
   renderInfo();
 }
 const markBtn = (p, attr, station = null) => `<button class="btn sm" ${attr}><svg class="ic"><use href="#i-pin"/></svg><span class="lbl">${isMarked(p, station) ? 'Wegpunkt entfernen' : isHere(p) && !station ? 'Ankunftsort als Wegpunkt' : 'Als Wegpunkt markieren'}</span></button>`;
-function travelHere(p) { if (canTravel(p)) opts.travel(v.sys.id, p.name); else if (opts.travel && p.stations?.length && !p.landable) opts.travel(v.sys.id, p.name, p.stations[0].name); }
 
 function pickPlanet(sx, sy) {
   let best = null, bd = Infinity;
@@ -455,7 +486,7 @@ function renderInfo() {
       <p class="eyebrow">${p.moon ? 'Mond · ' + p.typeLabel : p.comet || p.type === 'asteroid' ? 'Kleiner Körper · ' + p.typeLabel : 'Planet · ' + p.typeLabel}</p>
       <h2>${esc(p.name)}</h2>
       <p class="story">${esc(p.history)}</p>
-      ${canTravel(p) || (opts.travel && !p.landable && p.stations?.length && !isHere(p)) ? `<button class="btn primary" id="sm-travel"><svg class="ic"><use href="#i-planet"/></svg><span class="lbl">Hinreisen<small>Schnellreise, bis es den Hyperraum gibt${device.last === 'pad' ? ' · Ⓐ' : ''}</small></span></button>` : isHere(p) ? '<p class="hint">Du bist hier.</p>' : ''}
+      ${canJump(p) ? jumpBtn(p) : isHere(p) ? '<p class="hint">Du bist hier.</p>' : ''}
       ${canMark(p) ? markBtn(p, 'id="sm-mark"') : ''}
       <div class="grid2">
         ${row('Radius', fmt(p.radiusKm) + ' km')}${row('Schwerkraft', p.gravity.toFixed(2).replace('.', ',') + ' g')}
@@ -473,13 +504,13 @@ function renderInfo() {
       <h3>Wetter</h3>${chips(p.weather)}
       <h3>Bewohner</h3><p class="txt">${esc(p.inhabitants)}${p.faction ? ' · ' + esc(p.faction) : ''}</p>
       ${p.cities.length ? `<h3>Orte</h3>${chips([...p.cities, ...p.places])}` : `<h3>Orte</h3>${chips(p.places)}`}
-      ${p.stations?.length ? `<h3>Stationen</h3>${p.stations.map((st, i) => `<div class="station"><p class="txt"><b>${esc(st.name)}</b> · ${st.kind === 'orbital' ? 'Raumstation, ' + fmt(st.altKm) + ' km hoch' : 'Andock-Plattform über den Wolken'}</p><p class="hint">${esc(st.text)}</p>${opts.travel && !(here && here.station === st.name) ? `<button class="btn sm" data-st="${i}"><span class="lbl">Zur Station reisen</span></button>` : ''}${opts.waypoint && isHere(p) ? markBtn(p, `data-stm="${i}"`, st.name) : ''}</div>`).join('')}` : ''}
+      ${p.stations?.length ? `<h3>Stationen</h3>${p.stations.map((st, i) => `<div class="station"><p class="txt"><b>${esc(st.name)}</b> · ${st.kind === 'orbital' ? 'Raumstation, ' + fmt(st.altKm) + ' km hoch' : 'Andock-Plattform über den Wolken'}</p><p class="hint">${esc(st.text)}</p>${p.landable && canJump(p, st.name) ? jumpBtn(p, st.name, `data-st="${i}"`, true) : ''}${opts.waypoint && isHere(p) ? markBtn(p, `data-stm="${i}"`, st.name) : ''}</div>`).join('')}` : ''}
       ${p.moons.length ? `<h3>Monde</h3><div class="plist">${p.moons.map((m, i) => `<button class="btn sm pl" data-m="${i}"><span class="lbl">${esc(m.name)}<small>${m.typeLabel}</small></span></button>`).join('')}</div>` : ''}`;
     info.querySelectorAll('[data-m]').forEach((b) => b.addEventListener('click', () => setLevel('planet', p.moons[+b.dataset.m])));
-    $('sm-travel')?.addEventListener('click', () => travelHere(p));
+    $('sm-jump')?.addEventListener('click', () => jumpAction(p));
     $('sm-mark')?.addEventListener('click', () => toggleMark(p));
     info.querySelectorAll('[data-stm]').forEach((b) => b.addEventListener('click', () => toggleMark(p, p.stations[+b.dataset.stm].name)));
-    info.querySelectorAll('[data-st]').forEach((b) => b.addEventListener('click', () => opts.travel(v.sys.id, p.name, p.stations[+b.dataset.st].name)));
+    info.querySelectorAll('[data-st]').forEach((b) => b.addEventListener('click', () => jumpAction(p, p.stations[+b.dataset.st].name)));
   }
   info.scrollTop = 0;
 }
@@ -578,5 +609,5 @@ function padInput(dt) {
     // im Steckbrief: zum nächsten Planeten des Systems blättern
     const list = [...v.sys.planets.flatMap((p) => [p, ...p.moons]), ...(v.sys.belt?.rocks || []), ...(v.sys.comets || [])], i = list.indexOf(v.planet), d = padPressed(5) ? 1 : -1;
     setLevel('planet', list[(i + d + list.length) % list.length]);
-  } else if (padPressed(0)) travelHere(v.planet);
+  } else if (padPressed(0)) jumpAction(v.planet);
 }

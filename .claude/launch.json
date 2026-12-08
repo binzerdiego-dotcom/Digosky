@@ -4,21 +4,40 @@
     {
       "name": "digosky",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["tools/devserver.py", "8347"],
+      "runtimeArgs": [
+        "tools/devserver.py",
+        "8347"
+      ],
       "port": 8347
     },
     {
       "name": "digosky-2",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["tools/devserver.py", "8349"],
+      "runtimeArgs": [
+        "tools/devserver.py",
+        "8349"
+      ],
       "port": 8349,
       "autoPort": false
     },
     {
       "name": "digosky-3",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["tools/devserver.py", "8351"],
+      "runtimeArgs": [
+        "tools/devserver.py",
+        "8351"
+      ],
       "port": 8351,
+      "autoPort": false
+    },
+    {
+      "name": "digosky-4",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "tools/devserver.py",
+        "8353"
+      ],
+      "port": 8353,
       "autoPort": false
     }
   ]

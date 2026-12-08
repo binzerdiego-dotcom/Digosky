@@ -128,3 +128,17 @@ export function setMining(st) {
   if (st.name !== mineName) { mineName = st.name; $('mine-name').textContent = 'Abbauen · ' + st.name; }
   $('mine-fill').style.width = (st.p * 100).toFixed(1) + '%';
 }
+
+/* Hyperraum-Anzeige (Prompt 10). f = { name, status, k 0..1, key } oder null (ausblenden) */
+let hyOn = false;
+const hyTxt = {};
+function hySet(id, t, html = false) { if (hyTxt[id] !== t) { hyTxt[id] = t; if (html) $(id).innerHTML = t; else $(id).textContent = t; } }
+export function showHyper(f) {
+  const on = !!f;
+  if (on !== hyOn) { hyOn = on; $('hud-hyper').classList.toggle('on', on); }
+  if (!f) return;
+  hySet('hy-name', f.name);
+  hySet('hy-status', f.status);
+  $('hy-fill').style.width = (Math.max(0, Math.min(1, f.k)) * 100).toFixed(1) + '%';
+  hySet('hy-key', f.key.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])).replace(/\[([^\]]+)\]/g, '<kbd>$1</kbd>'), true);
+}

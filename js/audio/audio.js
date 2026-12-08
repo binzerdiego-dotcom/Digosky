@@ -275,3 +275,93 @@ export function warnBeep() {
     o.start(now + d); o.stop(now + d + 0.12);
   });
 }
+
+/* ---------- Hyperraum (Prompt 10) ----------
+   Aufladen: ansteigendes Heulen (Sägezahn durch sich öffnenden Tiefpass) mit schneller werdendem Pulsieren und
+   anschwellendem Rauschen. Sprung: Knall mit tiefem Fall und Rauschstoss. Tunnel: Dröhnen aus zwei tiefen,
+   verstimmten Tönen, wogendem Rauschen und hellem Schimmern. Austritt: fallendes Rauschen und ein dumpfer Schlag. */
+export function hyperCharge(dur) {
+  if (!ctx || !active) return;
+  const now = ctx.currentTime, end = now + dur;
+  const o = ctx.createOscillator(), o2 = ctx.createOscillator(), lp = filter('lowpass', 260, 3), g = gain(0), trem = gain(1);
+  o.type = 'sawtooth'; o2.type = 'square';
+  o.frequency.setValueAtTime(55, now); o.frequency.exponentialRampToValueAtTime(460, end);
+  o2.frequency.setValueAtTime(27.5, now); o2.frequency.exponentialRampToValueAtTime(115, end);
+  lp.frequency.setValueAtTime(240, now); lp.frequency.exponentialRampToValueAtTime(3400, end);
+  // Pulsieren: Lautstärke schwankt immer schneller
+  const lfo = ctx.createOscillator(), lg = gain(0.45);
+  lfo.frequency.setValueAtTime(5, now); lfo.frequency.exponentialRampToValueAtTime(24, end);
+  lfo.connect(lg); lg.connect(trem.gain);
+  o.connect(lp); o2.connect(lp); lp.connect(trem); trem.connect(g); g.connect(master);
+  g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(0.1, end); g.gain.setTargetAtTime(0, end, 0.06);
+  // Rauschen schwillt an und wird heller
+  const n = ctx.createBufferSource(); n.buffer = beds.white;
+  const bp = filter('bandpass', 700, 0.9), ng = gain(0);
+  bp.frequency.setValueAtTime(700, now); bp.frequency.exponentialRampToValueAtTime(5200, end);
+  n.connect(bp); bp.connect(ng); ng.connect(master);
+  ng.gain.setValueAtTime(0, now); ng.gain.linearRampToValueAtTime(0.11, end); ng.gain.setTargetAtTime(0, end, 0.08);
+  for (const s of [o, o2, lfo, n]) { s.start(now); s.stop(end + 0.6); }
+}
+export function hyperJump() {
+  if (!ctx || !active) return;
+  const now = ctx.currentTime;
+  const o = ctx.createOscillator(), og = gain(0);
+  o.type = 'sine'; o.frequency.setValueAtTime(150, now); o.frequency.exponentialRampToValueAtTime(26, now + 0.9);
+  o.connect(og); og.connect(master);
+  og.gain.setValueAtTime(0, now); og.gain.linearRampToValueAtTime(0.55, now + 0.015); og.gain.setTargetAtTime(0, now + 0.1, 0.35);
+  o.start(now); o.stop(now + 2);
+  const b = ctx.createBufferSource(); b.buffer = beds.brown;
+  const lp = filter('lowpass', 3200, 0.8), bg = gain(0);
+  lp.frequency.setValueAtTime(3200, now); lp.frequency.exponentialRampToValueAtTime(180, now + 1.2);
+  b.connect(lp); lp.connect(bg); bg.connect(master);
+  bg.gain.setValueAtTime(0, now); bg.gain.linearRampToValueAtTime(0.9, now + 0.01); bg.gain.setTargetAtTime(0, now + 0.08, 0.4);
+  b.start(now, 1.3); b.stop(now + 2.5);
+  const w = ctx.createBufferSource(); w.buffer = beds.white;
+  const hp = filter('bandpass', 900, 0.8), wg = gain(0);
+  hp.frequency.setValueAtTime(900, now); hp.frequency.exponentialRampToValueAtTime(7000, now + 0.35);
+  w.connect(hp); hp.connect(wg); wg.connect(master);
+  wg.gain.setValueAtTime(0, now); wg.gain.linearRampToValueAtTime(0.3, now + 0.05); wg.gain.setTargetAtTime(0, now + 0.2, 0.15);
+  w.start(now, 0.7); w.stop(now + 1.5);
+}
+let drone = null;
+function makeDrone() {
+  const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), lp = filter('lowpass', 240, 1.5), og = gain(0);
+  o1.type = 'sawtooth'; o2.type = 'sawtooth'; o1.frequency.value = 38; o2.frequency.value = 38.9;
+  o1.connect(lp); o2.connect(lp); lp.connect(og); og.connect(master); o1.start(); o2.start();
+  const r = ctx.createBufferSource(); r.buffer = beds.brown; r.loop = true;
+  const rf = filter('bandpass', 380, 0.7), rg = gain(0);
+  r.connect(rf); rf.connect(rg); rg.connect(master); r.start(0, 0.5);
+  const s = ctx.createBufferSource(); s.buffer = beds.white; s.loop = true;
+  const sf = filter('bandpass', 4600, 4), sg = gain(0);
+  s.connect(sf); sf.connect(sg); sg.connect(master); s.start(0, 2.9);
+  drone = { og, lp, rf, rg, sf, sg, t: 0 };
+}
+/* Dröhnen im Tunnel, level 0..1 (0 = aus) */
+export function setHyperDrone(level, dt = 0) {
+  if (!ctx || !beds) return;
+  if (!drone) { if (level <= 0) return; makeDrone(); }
+  const now = ctx.currentTime, D = drone;
+  D.t += dt;
+  const on = active ? level : 0, sw = 0.5 + 0.5 * Math.sin(D.t * 1.7) * Math.sin(D.t * 0.63 + 0.8);
+  D.og.gain.setTargetAtTime(on * 0.16, now, 0.15);
+  D.lp.frequency.setTargetAtTime(170 + sw * 160, now, 0.2);
+  D.rg.gain.setTargetAtTime(on * (0.18 + sw * 0.22), now, 0.15);
+  D.rf.frequency.setTargetAtTime(260 + sw * 700, now, 0.2);
+  D.sg.gain.setTargetAtTime(on * (0.025 + 0.03 * (0.5 + 0.5 * Math.sin(D.t * 9.3))), now, 0.05);
+  D.sf.frequency.setTargetAtTime(3800 + sw * 1800, now, 0.2);
+}
+export function hyperExit() {
+  if (!ctx || !active) return;
+  const now = ctx.currentTime;
+  const w = ctx.createBufferSource(); w.buffer = beds.white;
+  const bp = filter('bandpass', 5000, 0.9), wg = gain(0);
+  bp.frequency.setValueAtTime(5000, now); bp.frequency.exponentialRampToValueAtTime(260, now + 1.1);
+  w.connect(bp); bp.connect(wg); wg.connect(master);
+  wg.gain.setValueAtTime(0, now); wg.gain.linearRampToValueAtTime(0.32, now + 0.04); wg.gain.setTargetAtTime(0, now + 0.3, 0.35);
+  w.start(now, 1.9); w.stop(now + 2.5);
+  const o = ctx.createOscillator(), og = gain(0);
+  o.type = 'sine'; o.frequency.setValueAtTime(95, now); o.frequency.exponentialRampToValueAtTime(36, now + 0.6);
+  o.connect(og); og.connect(master);
+  og.gain.setValueAtTime(0, now); og.gain.linearRampToValueAtTime(0.4, now + 0.02); og.gain.setTargetAtTime(0, now + 0.08, 0.25);
+  o.start(now); o.stop(now + 1.5);
+}

@@ -383,9 +383,10 @@ export function createShip(scene, terrainRef, opts = {}) {
   };
 
   let probeT = 0;
-  function frame(dt, piloted) {
+  /* auto = true: das Schiff fliegt ohne Eingabe (Hyperraum-Sprung), Kamera und Anzeige laufen normal */
+  function frame(dt, piloted, auto = false) {
     if ((probeT -= dt) <= 0 && gap() < 600) { probeT = 0.1; probeGround(); }
-    if (piloted) {
+    if (piloted && !auto) {
       steer(dt);
       if (hit('boost')) rumble(0.15, 0.35, 120);
       if (hit('camera')) { s.camMode = s.camMode === 'chase' ? 'cockpit' : 'chase'; s.camInit = false; }

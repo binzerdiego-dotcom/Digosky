@@ -206,6 +206,18 @@ kbd, .key { display: inline-block; min-width: 26px; padding: 2px 8px; margin: 0 
 #toast.on { opacity: 1; }
 
 /* Abbauen (07c): Name des Ziels mit Fortschrittsbalken über dem Hinweis, Aufsammel-Meldungen rechts */
+/* Hyperraum (Prompt 10): ruhige Anzeige unten in der Mitte (der Blick nach vorn bleibt frei), Fortschritt in kühlem Blau */
+#hud-hyper { position: absolute; bottom: 84px; left: 50%; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 270px; padding: 10px 22px 12px;
+  text-align: center; opacity: 0; transform: translate(-50%, 8px); transition: opacity .35s var(--ease), transform .35s var(--ease); pointer-events: none; }
+#hud-hyper.on { opacity: 1; transform: translate(-50%, 0); }
+#hud-hyper .hy-eye { font-size: 11px; font-weight: 800; letter-spacing: .26em; text-transform: uppercase; color: var(--focus); }
+#hy-name { font-size: 22px; font-weight: 800; letter-spacing: .02em; }
+#hy-status { font-size: 13px; font-weight: 700; color: var(--muted); }
+.hy-bar { display: block; width: 100%; height: 4px; margin-top: 5px; border-radius: 99px; background: rgba(255, 255, 255, .14); overflow: hidden; }
+#hy-fill { display: block; height: 100%; width: 0; border-radius: 99px; background: linear-gradient(90deg, #5fb4ff, #dff3ff); box-shadow: 0 0 12px rgba(140, 205, 255, .9); }
+#hy-key { font-size: 12px; font-weight: 700; color: var(--muted); margin-top: 3px; }
+#hy-key:empty { display: none; }
+#hy-key kbd { font: inherit; font-weight: 800; color: var(--fg); padding: 1px 7px; border-radius: 6px; background: rgba(255, 255, 255, .14); border: 1px solid var(--line); }
 #hud-mine { position: absolute; bottom: 92px; left: 50%; transform: translateX(-50%); padding: 9px 16px 11px; min-width: 220px; text-align: center; font-size: 15px; font-weight: 700; animation: rise .25s var(--ease); }
 .mine-bar { display: block; height: 6px; margin-top: 7px; border-radius: 99px; background: rgba(255, 255, 255, .16); overflow: hidden; }
 #mine-fill { display: block; height: 100%; width: 0; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--accent-hi)); box-shadow: 0 0 10px rgba(255, 160, 90, .7); }
@@ -294,3 +306,5 @@ kbd, .key { display: inline-block; min-width: 26px; padding: 2px 8px; margin: 0 
 @media (max-width: 900px) {
   .sm-info { top: auto; left: 12px; right: 12px; bottom: 52px; width: auto; max-height: 42vh; }
 }
+/* Sternenkarte: gewähltes Sprungziel (Prompt 10) */
+#starmap .btn.primary.on { background: linear-gradient(180deg, #e8f6ff, #9fd6ff); border-color: rgba(200, 235, 255, .8); color: #0e2a40; box-shadow: 0 8px 24px rgba(95, 180, 255, .3); }

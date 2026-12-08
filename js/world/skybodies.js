@@ -230,6 +230,14 @@ export function createSkyBodies() {
       return `Sonne ${state.hostAU.toFixed(2)} AE · Scheiben ${SKYB.n.value}` + (state.hostIsComet ? ` · Schweif ${(state.cometActivity * 100).toFixed(0)} %` : '');
     },
     moonPeriodOf: (b) => moonPeriod(b),
+    /* Hyperraum (Prompt 10): Welt-Richtung zu einem anderen Sternsystem. dx, dy = Abstand in der Galaxie-Ebene;
+       die Galaxie-Ebene ist um 60° gegen die Bahnebene gekippt. Rückgabe false, solange der Himmel nicht steht. */
+    dirToGalaxy(dx, dy, out) {
+      if (!rot) return false;
+      const l = Math.hypot(dx, dy) || 1;
+      toWorld(dx / l, dy / l * 0.5, dy / l * 0.866, out);
+      return true;
+    },
     /* Wegpunkt (09a): Welt-Richtung zu einem anderen Körper des Systems in out, Rückgabe Abstand in km (−1 = unbekannt) */
     dirTo(name, out) {
       if (!sys || !host || !rot) return -1;
