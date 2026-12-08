@@ -10,7 +10,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { held, hit, twice, axis, look, steps, rumble } from '../core/input.js';
 import { toLocal, wpos } from '../core/origin.js';
 import { camera } from '../render/renderer.js';
-import { collideSolids, outpostDist } from '../world/outpost.js';
+import { collideSolids } from '../world/outpost.js';
 import { tangentBasis } from '../world/sphere.js';
 
 const WALK = 4.4, SPRINT = 8.5, CROUCH = 2.2, ACC = 14, AIR_ACC = 3, GRAV = 18, JUMP = 6.6;
@@ -83,6 +83,15 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     p.jet = p.jetOn = p.hands = false;
   }
 
+  /* Genau an eine Welt-Position stellen (Deck einer Station, Prompt 08); „oben“ von der Planetenmitte weg */
+  function placeOn(pos, yaw = 0) {
+    p.wp.x = pos.x; p.wp.y = pos.y; p.wp.z = pos.z;
+    ter().upAt(p.wp, up);
+    frameAt(up, p.frame);
+    p.vx = p.vy = p.vz = 0; p.yaw = yaw; p.camYaw = yaw + Math.PI; p.grounded = true;
+    p.jet = p.jetOn = p.hands = false;
+  }
+
   /* Höhe der Füsse über dem Boden (m), Bauten am Aussenposten mitgerechnet. Schiebt die Figur aus Kästen. */
   /* Abstand zum Boden. Im Wasser (06b) liegt der „Boden“ unter der Oberfläche: man sinkt bis zur Brust ein und schwimmt */
   const SWIM_DEPTH = 1.25;
@@ -91,9 +100,10 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     const wd = gap < 2 ? ter().waterDepth(p.wp) : 0;
     p.swim = wd > 0.6 && gap < 0.3;
     if (wd > 0) gap += Math.min(SWIM_DEPTH, wd);
-    if (outpostDist(ter(), p.wp) < 60) {
-      // Rund um den Posten ist „oben“ +Y: Kästen arbeiten mit y als Höhe
-      const top = collideSolids(solids(), p.wp);
+    // Bauten in der Nähe (Aussenposten, Stationen): dort ist „oben“ +Y, Kästen arbeiten mit y als Höhe
+    const near = solids(p.wp);
+    if (near.length) {
+      const top = collideSolids(near, p.wp);
       if (top > -Infinity) gap = Math.min(gap, p.wp.y - top);
     }
     return gap;
@@ -181,7 +191,13 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     camera.position.copy(target).add(tmp);
     // nicht in den Boden: Höhe der Kamera über Grund prüfen und notfalls nach oben schieben
     camW.x = p.wp.x + camera.position.x - fig.g.position.x; camW.y = p.wp.y + camera.position.y - fig.g.position.y; camW.z = p.wp.z + camera.position.z - fig.g.position.z;
-    const ga = ter().altitude(camW);
+    let ga = ter().altitude(camW);
+    // Deck einer Station: Kamera nicht unter das Deck (dort ist „oben“ +Y)
+    for (const b of solids(camW)) {
+      if (!b.deck) continue;
+      const dx = camW.x - b.x, dz = camW.z - b.z, lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c;
+      if (Math.abs(lx) < b.hw + 2 && Math.abs(lz) < b.hd + 2 && camW.y > b.bottom - 3) ga = Math.min(ga, camW.y - b.top);
+    }
     if (ga < 0.4) camera.position.addScaledVector(ter().upAt(camW, cur), 0.4 - ga);
     camera.up.copy(up);
     camera.lookAt(target);
@@ -190,7 +206,7 @@ export function createFoot(scene, terrainRef, solids = () => []) {
   return {
     p, fig,
     show(v) { fig.g.visible = v; },
-    placeAt, fixed, frame,
+    placeAt, placeOn, fixed, frame,
     focus: () => p.wp,
     up: () => ter().upAt(p.wp, new THREE.Vector3()),
     serialize: () => ({ x: p.wp.x, y: p.wp.y, z: p.wp.z, yaw: p.yaw, camYaw: p.camYaw, camPitch: p.camPitch, camDist: p.camDist, frame: p.frame.toArray() }),

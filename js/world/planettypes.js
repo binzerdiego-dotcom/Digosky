@@ -48,6 +48,10 @@ const BASE = {
   spikes: 0,          // scharfe Kristallgrate
   domes: 0,           // runde Pilzhut-Hügel
   terraces: 0,        // Terrassen überall (exotisch)
+  lumpy: 0,           // kleine Körper (08): unregelmässige Kartoffel-Form, eigene Krater in passender Grösse
+  iceSpots: 0,        // Kometen (08): helle Eisflecken und Eis in Senken auf dunkler Kruste
+  noGround: 0,        // Gasriesen (08): kein Gelände, Boden flach auf gasFloor
+  gasFloor: 0,
   startLand: [80e3, 400e3],   // Startgebiet sicher Land: bis hier ganz, bis dort auslaufend (m)
   snow: 3300,         // Schneegrenze am Äquator (m); Infinity = nie Schnee
   polarIce: 1,        // Meereis an den Polen
@@ -71,6 +75,11 @@ const SHAPES = {
   pilz: { moist: 0.2, landH: 800, hills: 1.2, chains: 0.4, plateaus: 0.2, rivers: 0.8, craters: 0.2, domes: 1, snow: 4500, polarIce: 0 },
   tot: { sea: -0.15, landH: 500, deepH: 1800, hills: 0.6, chains: 0.4, plateaus: 0.4, rivers: 0, craters: 2.2, smallCraters: 1, canyons: 0.6, snow: Infinity, polarIce: 0, liquid: 'none', barren: 1, sandBand: 0 },
   exotisch: { moist: 0.05, landH: 900, chains: 0.8, plateaus: 0.4, rivers: 0.7, craters: 0.3, terraces: 1, snow: 3800, polarIce: 0 },
+  // Kleine Körper (Prompt 08): keine Kontinente, keine Ketten, keine Luft; Form und Krater kommen aus lumpy
+  komet: { sea: -0.6, landH: 0, hills: 1.6, chains: 0, plateaus: 0, rivers: 0, craters: 0, lumpy: 1, iceSpots: 1, startLand: [1.5e3, 6e3], snow: Infinity, polarIce: 0, liquid: 'none', barren: 1, sandBand: 0 },
+  // Gasriese (Prompt 08): kein Boden zum Betreten; „Boden“ ist die Wolkendecke (Höhe 0), die der Himmel zeichnet; die Plattform schwebt 7,5 km darüber, über der Wolkenschicht
+  gas: { noGround: 1, gasFloor: 0, sea: -0.6, landH: 0, hills: 0, chains: 0, plateaus: 0, rivers: 0, craters: 0, snow: Infinity, polarIce: 0, liquid: 'none', barren: 1, sandBand: 0 },
+  asteroid: { sea: -0.6, landH: 0, hills: 1.3, chains: 0, plateaus: 0, rivers: 0, craters: 0, lumpy: 1, startLand: [1.5e3, 6e3], snow: Infinity, polarIce: 0, liquid: 'none', barren: 1, sandBand: 0 },
 };
 
 /* Bodenfarben je Typ: Bewuchs (Gras-Schicht), Erde, Fels, Sand, Schnee/Eis – lineare Albedo-Werte.
@@ -103,6 +112,14 @@ function groundColors(type, pal, earth) {
       const grey = lum(lerp3([0.2, 0.19, 0.18], g[1], 0.6), L);
       return { cover: grey, dirt: lum(lerp3(grey, g[2], 0.4), L * 0.9), rock: lum(lerp3([0.12, 0.115, 0.11], r[1], 0.4), L * 0.62), sand: lum(grey, L * 1.4), snow };
     }
+    case 'komet':
+      // dunkle, kohlige Kruste (Albedo um 0,05), darunter frisches Eis in Spalten und Senken
+      return { cover: [0.05, 0.046, 0.044], dirt: [0.038, 0.034, 0.032], rock: [0.03, 0.029, 0.03], sand: [0.07, 0.066, 0.064], snow: [0.4, 0.44, 0.5] };
+    case 'asteroid': {
+      const L = 0.09 + 0.12 * (g[1][0] * 0.2126 + g[1][1] * 0.7152 + g[1][2] * 0.0722);
+      const grey = lum(lerp3([0.2, 0.18, 0.16], g[1], 0.45), L);
+      return { cover: grey, dirt: lum(lerp3(grey, g[2], 0.4), L * 0.8), rock: lum(lerp3([0.13, 0.12, 0.11], r[1], 0.4), L * 0.65), sand: lum(grey, L * 1.35), snow };
+    }
     case 'exotisch':
       return { cover: lum(f[0], 0.12), dirt: lum(g[1], 0.12), rock: lum(r[1], 0.14), sand: lum(lerp3(a, [1, 1, 1], 0.4), 0.38), snow };
   }
@@ -122,6 +139,9 @@ const FLORA = {
   pilz: { trees: 0, grass: 1, flowers: 0.35, moss: 1.2, exo: 1.2 },
   tot: { trees: 0, grass: 0, flowers: 0, moss: 0 },
   exotisch: { trees: 0, grass: 0.9, flowers: 0.5, moss: 0.6, floaters: 1, exo: 1 },
+  komet: { trees: 0, grass: 0, flowers: 0, moss: 0 },
+  asteroid: { trees: 0, grass: 0, flowers: 0, moss: 0 },
+  gas: { trees: 0, grass: 0, flowers: 0, moss: 0 },
 };
 
 /* Blütenfarben (07a): Erde mit eigenen Wiesenblumen (null), sonst aus der Akzentfarbe des Steckbriefs –
@@ -138,7 +158,7 @@ function bloomColors(pal, earth) {
 const EARTH_BETA = [5.8e-6, 13.6e-6, 33.1e-6];
 const EARTH_SKY = hexToLinear('#3d8fd1');
 function airFor(type, p, earth) {
-  if (type === 'tot' || p.atmosphere === 'keine') return { betaR: [0, 0, 0], betaM: 0, density: 0 };
+  if (type === 'tot' || type === 'komet' || type === 'asteroid' || p.atmosphere === 'keine') return { betaR: [0, 0, 0], betaM: 0, density: 0 };
   if (earth) return { betaR: EARTH_BETA, betaM: 2.1e-5, density: 1 };
   const sky = hexToLinear(p.colors.sky[0]);
   // Verhältnis zur Erd-Himmelsfarbe. Die stärkste Farbe streut höchstens etwa 2/3 so stark wie Blau auf der Erde:
@@ -166,7 +186,7 @@ export function terrainProfile(planet, { home = false } = {}) {
   // Grasfarbe: Verhältnis Bewuchs-Farbe zu Erd-Grün (das Gras wird genauso umgefärbt wie der Boden)
   const grassTint = colors ? colors.cover.map((c, i) => c / [0.062, 0.1, 0.022][i]) : [1, 1, 1];
   const air = airFor(type, planet || { atmosphere: 'atembar' }, earth);
-  const clouds = !planet || earth ? 1 : Math.min(1.5, planet.clouds / 0.45);
+  const clouds = !planet || earth ? 1 : S.lumpy ? 0 : Math.min(1.5, (planet.clouds || 0) / 0.45);
   let cloudCol = [1, 1, 1];
   if (planet && !earth) {
     const c = hexToLinear(planet.colors.cloud), m = Math.max(c[0], c[1], c[2]) || 1;
@@ -177,7 +197,7 @@ export function terrainProfile(planet, { home = false } = {}) {
   const liquidCol = planet?.colors?.water || (type === 'vulkan' ? '#ff5a10' : '#2f86a8');
   return {
     key: type + ':' + (planet?.name || 'Erde') + ':' + (planet ? hashSeed(planet.name + planet.radiusKm) : 0),
-    type, earth, ...S,
+    type, earth, ...S, ore: planet?.ore || null,
     maria: type === 'tot' && (planet?.radiusKm ?? 0) >= 500 ? 1 : 0,     // grosse Monde: dunkle Basalt-Ebenen
     colors, grassTint, flora: fl, plants: plantsFor(planet, earth), bloom: bloomColors(planet?.colors, earth), air, clouds, cloudCol, liquidCol,
     roughRock: type === 'kristall' ? 0.42 : type === 'vulkan' ? 0.6 : type === 'eis' ? 0.75 : 1,

@@ -188,3 +188,58 @@ export function buildLamp() {
 }
 
 
+
+/* Bohrturm für Bergbau-Aussenposten auf Asteroiden (Prompt 08): Gittermast aus vier Stützen mit Streben,
+   Bohrgestänge in der Mitte, Antriebskopf oben, Arbeitsbühne mit Geländer, Erztrichter mit Förderband
+   und Warnleuchten. Grundfläche etwa 4 × 4 m, Höhe 11 m, Förderband nach +X. */
+export function buildDrillRig() {
+  const g = new THREE.Group(), add = adder(g);
+  const frame = MAT.paint(0xd9a032, { rough: 0.45, wear: 1.2 }), trim = MAT.dark(TRIM), metal = MAT.metal(), accent = MAT.paint(ACCENT, { rough: 0.4 });
+  const H = 10.5, B = 1.8, T = 0.7;            // Höhe, halbe Breite unten und oben
+  const corner = (sx, sz, y) => { const k = y / H, w = B + (T - B) * k; return [sx * w, y, sz * w]; };
+  // Sockel und Fundamente
+  add(roundedBox(4.6, 0.35, 4.6, 0.08), MAT.concrete(), 0, 0.17, 0);
+  for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    add(softCylinder(0.32, 0.3, 0.06, 18), trim, sx * B, 0.45, sz * B);
+    add(tube([corner(sx, sz, 0.4), corner(sx, sz, H)], 0.11, 10), frame);
+  }
+  // Streben: waagrechte Ringe und Kreuzstreben je Feld
+  const levels = [0.5, 2.9, 5.3, 7.7, H];
+  const sides = [[[-1, -1], [1, -1]], [[1, -1], [1, 1]], [[1, 1], [-1, 1]], [[-1, 1], [-1, -1]]];
+  for (let i = 0; i < levels.length; i++) {
+    for (const [a, b] of sides) {
+      add(tube([corner(...a, levels[i]), corner(...b, levels[i])], 0.06, 8), frame);
+      if (i < levels.length - 1) add(tube([corner(...a, levels[i]), corner(...b, levels[i + 1])], 0.045, 8), frame);
+    }
+  }
+  // Bohrgestänge mit Muffen, Bohrkopf im Boden
+  add(softCylinder(0.16, H + 0.6, 0.03, 16), metal, 0, (H + 0.6) / 2 - 0.3, 0);
+  for (let y = 1.2; y < H; y += 1.9) add(softCylinder(0.22, 0.22, 0.04, 16), trim, 0, y, 0);
+  add(lathe([[0.0, -0.1], [0.38, 0.0], [0.42, 0.25], [0.2, 0.5]], 20), trim, 0, 0.35, 0);
+  // Antriebskopf oben mit Motorgehäuse und Kühlrippen
+  add(roundedBox(1.7, 0.9, 1.7, 0.12), accent, 0, H + 0.45, 0);
+  add(roundedBox(1.1, 0.6, 1.1, 0.1), trim, 0, H + 1.15, 0);
+  for (let i = 0; i < 5; i++) add(roundedBox(1.2, 0.05, 0.06, 0.02), metal, 0, H + 0.95 + i * 0.09, 0.58);
+  add(tube([[0.5, H + 1.4, 0], [0.5, H + 2.4, 0]], 0.03, 6), metal);              // Antenne
+  add(new THREE.SphereGeometry(0.09, 12, 8), MAT.glow(0xff3020, 5), 0.5, H + 2.45, 0).castShadow = false;
+  // Arbeitsbühne mit Geländer auf 2,9 m
+  const py = 2.9;
+  add(roundedBox(3.0, 0.1, 3.0, 0.03), MAT.dark(0x3a4048), 0, py, 0);
+  for (const [a, b] of sides) {
+    const p0 = [a[0] * 1.5, py + 1.0, a[1] * 1.5], p1 = [b[0] * 1.5, py + 1.0, b[1] * 1.5];
+    add(tube([p0, p1], 0.035, 6), accent);
+    add(tube([[p0[0], py, p0[2]], p0], 0.03, 6), metal);
+  }
+  // Leiter nach oben
+  for (const sx of [-0.25, 0.25]) add(tube([[sx, 0.4, B + 0.1], [sx, py, B * 0.88 + 0.1]], 0.03, 6), metal);
+  for (let y = 0.7; y < py; y += 0.32) add(tube([[-0.25, y, B + 0.1 - (y / py) * B * 0.12], [0.25, y, B + 0.1 - (y / py) * B * 0.12]], 0.022, 6), metal);
+  // Erztrichter und Förderband nach +X
+  add(lathe([[0.35, 0], [0.4, 0.1], [1.0, 1.0], [1.05, 1.15]], 4), MAT.paint(0x6c7276, { wear: 1.4 }), 3.4, 1.0, 0).rotation.y = Math.PI / 4;
+  for (const z of [-0.8, 0.8]) for (const x of [2.9, 3.9]) add(tube([[x, 0.35, z], [x, 1.05, z * 0.6]], 0.05, 8), trim);
+  add(roundedBox(4.6, 0.22, 0.75, 0.05), trim, 6.0, 0.75, 0).rotation.z = 0.12;
+  add(roundedBox(4.4, 0.04, 0.6, 0.02), MAT.rubber(), 6.0, 0.88, 0).rotation.z = 0.12;
+  for (const x of [4.6, 7.4]) add(tube([[x, 0.3, 0], [x, 0.66 + (x - 6) * 0.12, 0]], 0.06, 8), trim);
+  // Warnleuchten an zwei Ecken der Bühne
+  for (const [sx, sz] of [[-1, -1], [1, 1]]) add(new THREE.SphereGeometry(0.08, 12, 8), MAT.glow(0xffa030, 4), sx * 1.5, py + 1.12, sz * 1.5).castShadow = false;
+  return g;
+}

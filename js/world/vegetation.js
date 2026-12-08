@@ -292,7 +292,8 @@ export function createVegetation(scene, terrain) {
   const exoTop = Math.min(1, exo.reduce((a, e) => a + e.spec.amount * e.maxBio * (e.spec.clump ? 1.8 : 1), 0) * exoAmt);
   let useNo = 0;
   /* Bodenpunkt in Richtung D aus der schon bekannten Höhe (spart eine Höhenabfrage) */
-  const onGround = (h, lift) => { const r = R + Math.max(0, h) + lift; P.x = D[0] * r; P.y = D[1] * r - R; P.z = D[2] * r; };
+  const dry = terrain.profile.liquid === 'none';       // ohne Flüssigkeit liegt der Boden auch unter 0
+  const onGround = (h, lift) => { const r = R + (dry ? h : Math.max(0, h)) + lift; P.x = D[0] * r; P.y = D[1] * r - R; P.z = D[2] * r; };
   function chunkItems(c) {
     let it = cache.get(c.key);
     if (it) { it.used = useNo; return it; }

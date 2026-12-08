@@ -49,7 +49,7 @@ function setLevel(level, data) {
   v.level = level; v.fade = 0; v.hover = null;
   if (level === 'system') {
     v.sys = data; v.sel = null;
-    const mine = new Set(data.planets.flatMap((p) => [p, ...p.moons]));
+    const mine = new Set([...data.planets.flatMap((p) => [p, ...p.moons]), ...(data.belt?.rocks || []), ...(data.comets || [])]);
     dropPlanetJobs((p) => mine.has(p));       // Oberflächen anderer Systeme nicht weiterrechnen
   }
   if (level === 'planet') { v.planet = data; planetRot = 0.6; }
@@ -256,6 +256,8 @@ function drawSystem() {
     ctx.strokeStyle = hov ? 'rgba(127,212,255,.5)' : 'rgba(255,255,255,.09)'; ctx.lineWidth = (hov ? 1.6 : 1) * dpr;
     ctx.beginPath(); ctx.ellipse(L.cx, L.cy, r, r * 0.62, 0, 0, 6.283); ctx.stroke();
   });
+  drawBelt(sys, L);
+  drawComets(sys, L);
   sys.planets.forEach((p, i) => {
     const r = L.orbit(i), a = i * 2.39 + v.t * 0.12 / Math.pow(i + 1, 0.9);
     const x = L.cx + Math.cos(a) * r, y = L.cy + Math.sin(a) * r * 0.62, s = planetSize(p);
@@ -281,9 +283,84 @@ function drawSystem() {
     if (hit) { ctx.font = `800 ${12 * dpr}px Nunito, system-ui, sans-serif`; ctx.fillStyle = '#fff'; ctx.fillText(v.hover.name, hit[1] + 10 * dpr, hit[2] - 8 * dpr); }
   }
 }
+/* Bahnradius in der Darstellung für einen Abstand in AE (zwischen den Planetenbahnen eingepasst) */
+function orbitForAU(sys, L, au) {
+  const P = sys.planets, n = P.length;
+  if (au <= P[0].orbitAU) return L.orbit(0) * Math.max(0.45, au / P[0].orbitAU);
+  for (let i = 1; i < n; i++) if (au <= P[i].orbitAU) {
+    const t = (au - P[i - 1].orbitAU) / (P[i].orbitAU - P[i - 1].orbitAU);
+    return L.orbit(i - 1) + (L.orbit(i) - L.orbit(i - 1)) * t;
+  }
+  return L.orbit(n - 1) * Math.min(1.25, au / P[n - 1].orbitAU);
+}
+/* Asteroidengürtel: Band aus vielen Punkten (fest aus dem Seed), die grossen, landbaren Brocken als Bildchen */
+function drawBelt(sys, L) {
+  const b = sys.belt;
+  if (!b) return;
+  const r0 = orbitForAU(sys, L, b.inner), r1 = orbitForAU(sys, L, b.outer);
+  let seed = (b.seed || 7) >>> 0;
+  const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  ctx.fillStyle = 'rgba(205,190,170,.42)';
+  for (let i = 0; i < 520; i++) {
+    const a = rnd() * 6.283 + v.t * 0.02, r = r0 + (r1 - r0) * (rnd() + rnd()) / 2, s = (0.6 + rnd() * 1.1) * dpr;
+    ctx.fillRect(L.cx + Math.cos(a) * r, L.cy + Math.sin(a) * r * 0.62, s, s);
+  }
+  b.rocks.forEach((p, k) => {
+    const a = (p.orbitDeg || k * 120) * Math.PI / 180 + v.t * 0.02, r = orbitForAU(sys, L, p.orbitAU);
+    const x = L.cx + Math.cos(a) * r, y = L.cy + Math.sin(a) * r * 0.62, s = 9 * dpr;
+    const img = planetThumb(p, s);
+    ctx.drawImage(img, x - img.width / 2, y - img.width / 2);
+    sysHits.push([p, x, y, 9 * dpr]);
+    if (v.hover === p || v.sel === p || isHere(p)) bodyLabel(p, x, y + 16 * dpr);
+  });
+}
+/* Kometen: lange, gestrichelte Ellipse um den Stern, Kopf mit Schweif weg vom Stern */
+function drawComets(sys, L) {
+  (sys.comets || []).forEach((c, k) => {
+    const o = c.comet, a = orbitForAU(sys, L, o.apo), p = orbitForAU(sys, L, o.peri);
+    const sa = (a + p) / 2, f = (a - p) / 2, sb = Math.sqrt(a * p), w = (o.argDeg || 0) * Math.PI / 180;
+    // Mittelpunkt der Ellipse liegt gegenüber dem Perihel
+    const cx = L.cx - Math.cos(w) * f, cy = L.cy - Math.sin(w) * f * 0.62;
+    const hov = v.hover === c || v.sel === c;
+    ctx.setLineDash([4 * dpr, 6 * dpr]);
+    ctx.strokeStyle = hov ? 'rgba(150,220,255,.55)' : 'rgba(150,200,255,.16)'; ctx.lineWidth = dpr;
+    ctx.beginPath();
+    for (let i = 0; i <= 96; i++) {
+      const e = i / 96 * 6.283, ex = Math.cos(e) * sa, ey = Math.sin(e) * sb;
+      const x = cx + ex * Math.cos(w) - ey * Math.sin(w), y = cy + (ex * Math.sin(w) + ey * Math.cos(w)) * 0.62;
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
+    ctx.stroke(); ctx.setLineDash([]);
+    // Lage auf der Bahn (Darstellung: gleichmässig in der exzentrischen Anomalie, am Stern schneller)
+    const M = (o.phase + v.t * 0.01 + k * 0.37) * 6.283;
+    let E = M; for (let j = 0; j < 6; j++) E = M + (f / sa) * Math.sin(E);
+    const ex = Math.cos(E) * sa, ey = Math.sin(E) * sb;
+    const x = cx + ex * Math.cos(w) - ey * Math.sin(w), y = cy + (ex * Math.sin(w) + ey * Math.cos(w)) * 0.62;
+    const dx = x - L.cx, dy = y - L.cy, dl = Math.hypot(dx, dy) || 1, near = Math.max(0, 1 - dl / (orbitForAU(sys, L, 4.2)));
+    const tail = (14 + 70 * near) * dpr;
+    ctx.globalCompositeOperation = 'lighter';
+    const g = ctx.createLinearGradient(x, y, x + dx / dl * tail, y + dy / dl * tail);
+    g.addColorStop(0, 'rgba(170,215,255,.75)'); g.addColorStop(1, 'rgba(170,215,255,0)');
+    ctx.strokeStyle = g; ctx.lineWidth = 3 * dpr; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + dx / dl * tail, y + dy / dl * tail); ctx.stroke();
+    const glow = ctx.createRadialGradient(x, y, 0, x, y, 8 * dpr);
+    glow.addColorStop(0, 'rgba(230,245,255,1)'); glow.addColorStop(1, 'rgba(160,210,255,0)');
+    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y, 8 * dpr, 0, 6.283); ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
+    sysHits.push([c, x, y, 10 * dpr]);
+    if (hov || isHere(c)) bodyLabel(c, x, y + 18 * dpr);
+  });
+}
+function bodyLabel(p, x, y) {
+  const hereP = isHere(p);
+  ctx.font = `800 ${12 * dpr}px Nunito, system-ui, sans-serif`; ctx.textAlign = 'center';
+  ctx.fillStyle = hereP ? '#ffb26a' : '#fff';
+  ctx.fillText(p.name + (hereP ? ' · Hier' : ''), x, y);
+  ctx.textAlign = 'start';
+}
 const isHere = (p) => here && v.sys && v.sys.id === here.system && (p.name === here.planet);
-const canTravel = (p) => !!opts.travel && p.landable && !isHere(p);
-function travelHere(p) { if (canTravel(p)) opts.travel(v.sys.id, p.name); }
+const canTravel = (p) => !!opts.travel && p.landable && !(isHere(p) && !here.station);
+function travelHere(p) { if (canTravel(p)) opts.travel(v.sys.id, p.name); else if (opts.travel && p.stations?.length && !p.landable) opts.travel(v.sys.id, p.name, p.stations[0].name); }
 
 function pickPlanet(sx, sy) {
   let best = null, bd = Infinity;
@@ -356,21 +433,30 @@ function renderInfo() {
       ${row('Fraktion', fac ? `<span class="dot" style="--c:${fac.color}"></span>${esc(fac.name)}` : 'Freies Gebiet')}
       <h3>Planeten und Monde</h3>
       <div class="plist">${sys.planets.map((p, i) => `<button class="btn sm pl" data-i="${i}"><span class="lbl">${esc(p.name)}<small>${p.typeLabel}${p.moons.length ? ' · ' + p.moons.length + (p.moons.length === 1 ? ' Mond' : ' Monde') : ''}</small></span>${isHere(p) ? '<span class="tag">Hier</span>' : ''}</button>`).join('')}</div>`;
-    info.querySelectorAll('.pl').forEach((b) => b.addEventListener('click', () => setLevel('planet', sys.planets[+b.dataset.i])));
+    info.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => setLevel('planet', sys.planets[+b.dataset.i])));
+    const small = [...(sys.belt?.rocks || []), ...(sys.comets || [])];
+    if (small.length) {
+      info.insertAdjacentHTML('beforeend', `<h3>Gürtel und Kometen</h3>
+        ${sys.belt ? `<p class="hint">${esc(sys.belt.name)} · ${String(sys.belt.inner).replace('.', ',')}–${String(sys.belt.outer).replace('.', ',')} AE</p>` : ''}
+        <div class="plist">${small.map((p, i) => `<button class="btn sm pl" data-s="${i}"><span class="lbl">${esc(p.name)}<small>${p.typeLabel}${p.ore ? ' · ' + esc(p.ore) : ''}</small></span>${isHere(p) ? '<span class="tag">Hier</span>' : ''}</button>`).join('')}</div>`);
+      info.querySelectorAll('[data-s]').forEach((b) => b.addEventListener('click', () => setLevel('planet', small[+b.dataset.s])));
+    }
   } else {
     const p = v.planet, c = p.colors;
     info.innerHTML = `
-      <p class="eyebrow">${p.moon ? 'Mond' : 'Planet'} · ${p.typeLabel}</p>
+      <p class="eyebrow">${p.moon ? 'Mond · ' + p.typeLabel : p.comet || p.type === 'asteroid' ? 'Kleiner Körper · ' + p.typeLabel : 'Planet · ' + p.typeLabel}</p>
       <h2>${esc(p.name)}</h2>
       <p class="story">${esc(p.history)}</p>
-      ${canTravel(p) ? `<button class="btn primary" id="sm-travel"><svg class="ic"><use href="#i-planet"/></svg><span class="lbl">Hinreisen<small>Schnellreise, bis es den Hyperraum gibt${device.last === 'pad' ? ' · Ⓐ' : ''}</small></span></button>` : isHere(p) ? '<p class="hint">Du bist hier.</p>' : ''}
+      ${canTravel(p) || (opts.travel && !p.landable && p.stations?.length && !isHere(p)) ? `<button class="btn primary" id="sm-travel"><svg class="ic"><use href="#i-planet"/></svg><span class="lbl">Hinreisen<small>Schnellreise, bis es den Hyperraum gibt${device.last === 'pad' ? ' · Ⓐ' : ''}</small></span></button>` : isHere(p) ? '<p class="hint">Du bist hier.</p>' : ''}
       <div class="grid2">
         ${row('Radius', fmt(p.radiusKm) + ' km')}${row('Schwerkraft', p.gravity.toFixed(2).replace('.', ',') + ' g')}
         ${row('Tag', String(p.dayH).replace('.', ',') + ' h')}${row('Temperatur', p.tempC + ' °C')}
         ${row('Wasser', Math.round(p.waterCover * 100) + ' %')}${row('Wolken', Math.round(p.clouds * 100) + ' %')}
       </div>
       ${row('Luft', esc(p.atmosphere))}
-      ${row('Begehbar', p.landable ? 'ja' : 'nein (Gasriese)')}
+      ${p.comet ? row('Bahn', `${String(p.comet.peri).replace('.', ',')} bis ${String(p.comet.apo).replace('.', ',')} AE · ${p.comet.period} Tage`) : ''}
+      ${p.ore ? row('Erz', esc(p.ore)) : ''}
+      ${row('Begehbar', p.landable ? 'ja' : p.stations?.length ? 'nur die Plattform' : 'nein (Gasriese)')}
       <h3>Farben</h3>
       <div class="sws">${swatch(c.sky[0], 'Himmel')}${swatch(c.ground[1], 'Boden')}${swatch(c.rock[1], 'Gestein')}${swatch(c.flora[0], 'Pflanzen')}${swatch(c.water, 'Wasser')}${swatch(c.accent, 'Akzent')}</div>
       <h3>Besonderheiten</h3>${chips(p.specials)}
@@ -378,9 +464,11 @@ function renderInfo() {
       <h3>Wetter</h3>${chips(p.weather)}
       <h3>Bewohner</h3><p class="txt">${esc(p.inhabitants)}${p.faction ? ' · ' + esc(p.faction) : ''}</p>
       ${p.cities.length ? `<h3>Orte</h3>${chips([...p.cities, ...p.places])}` : `<h3>Orte</h3>${chips(p.places)}`}
+      ${p.stations?.length ? `<h3>Stationen</h3>${p.stations.map((st, i) => `<div class="station"><p class="txt"><b>${esc(st.name)}</b> · ${st.kind === 'orbital' ? 'Raumstation, ' + fmt(st.altKm) + ' km hoch' : 'Andock-Plattform über den Wolken'}</p><p class="hint">${esc(st.text)}</p>${opts.travel && !(here && here.station === st.name) ? `<button class="btn sm" data-st="${i}"><span class="lbl">Zur Station reisen</span></button>` : ''}</div>`).join('')}` : ''}
       ${p.moons.length ? `<h3>Monde</h3><div class="plist">${p.moons.map((m, i) => `<button class="btn sm pl" data-m="${i}"><span class="lbl">${esc(m.name)}<small>${m.typeLabel}</small></span></button>`).join('')}</div>` : ''}`;
     info.querySelectorAll('[data-m]').forEach((b) => b.addEventListener('click', () => setLevel('planet', p.moons[+b.dataset.m])));
     $('sm-travel')?.addEventListener('click', () => travelHere(p));
+    info.querySelectorAll('[data-st]').forEach((b) => b.addEventListener('click', () => opts.travel(v.sys.id, p.name, p.stations[+b.dataset.st].name)));
   }
   info.scrollTop = 0;
 }
@@ -469,7 +557,7 @@ function padInput(dt) {
       if (padPressed(0)) { if (v.hover && v.hover !== v.sel) { v.sel = v.hover; renderInfo(); } else if (v.sel) enterSystem(v.sel); }
     }
   } else if (v.level === 'system') {
-    const list = v.sys.planets;
+    const list = [...v.sys.planets, ...(v.sys.belt?.rocks || []), ...(v.sys.comets || [])];
     if (padPressed(4) || padPressed(5)) {
       const i = list.indexOf(v.sel), d = padPressed(5) ? 1 : -1;
       v.sel = list[(i + d + list.length) % list.length] || list[0];
@@ -477,7 +565,7 @@ function padInput(dt) {
     if (padPressed(0) && v.sel) setLevel('planet', v.sel);
   } else if (padPressed(4) || padPressed(5)) {
     // im Steckbrief: zum nächsten Planeten des Systems blättern
-    const list = v.sys.planets.flatMap((p) => [p, ...p.moons]), i = list.indexOf(v.planet), d = padPressed(5) ? 1 : -1;
+    const list = [...v.sys.planets.flatMap((p) => [p, ...p.moons]), ...(v.sys.belt?.rocks || []), ...(v.sys.comets || [])], i = list.indexOf(v.planet), d = padPressed(5) ? 1 : -1;
     setLevel('planet', list[(i + d + list.length) % list.length]);
   } else if (padPressed(0)) travelHere(v.planet);
 }

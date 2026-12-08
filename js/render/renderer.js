@@ -4,8 +4,9 @@
 import * as THREE from 'three';
 import { bus } from '../core/bus.js';
 import { origin } from '../core/origin.js';
-import { ATMO, createSky, lightTransmittance, dayLight } from './atmosphere.js';
+import { ATMO, SKYB, createSky, lightTransmittance, dayLight } from './atmosphere.js';
 import { createClouds } from './clouds.js';
+import { createFlare } from './flare.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -34,6 +35,11 @@ export const sky = skyObj.mesh;
 scene.add(sky);
 scene.fog = new THREE.FogExp2(0xffffff, 0);
 const clouds = createClouds(scene);
+/* Sonne: Blendung und Lens Flare (Prompt 08). Die Sichtbarkeit (Gelände vor der Sonne) prüft das Spiel (setSunVisible). */
+const flare = createFlare();
+let sunVisTarget = 1, sunVis = 0;
+export function setSunVisible(v) { sunVisTarget = v; }
+const flareTint = new THREE.Color(), camDir = new THREE.Vector3(), sunScreen = new THREE.Vector3();
 /* Blitz (Gewitter): kurzes, helles Füllicht über allem, 0..1 (setzt js/world/weather.js) */
 let flash = 0;
 export function setFlash(v) { flash = v; ATMO.cloudW.w = v * 2.2; }
@@ -169,12 +175,10 @@ export function updateSky(day, dt) {
   A.center.set(planetW.x - origin.x, planetW.y - origin.y, planetW.z - origin.z);
   A.camRel.set(camera.position.x + origin.x - planetW.x, camera.position.y + origin.y - planetW.y, camera.position.z + origin.z - planetW.z);
   A.sunDir.copy(day.sunDir); A.moonDir.copy(day.moonDir); A.toSky.copy(day.toSky);
-  const u = skyObj.uniforms;
-  const bodies = day.skyBodies ? 1 : 0;
-  u.uMoonR.value = day.moonRadius * bodies;
-  day.planets.forEach((p, i) => { u.uPlanetDir.value[i].copy(p.dir); u.uPlanetCol.value[i].set(...p.color).multiplyScalar(p.bright * bodies); });
-  // Mondlicht nach Phase (Vollmond hell, Neumond dunkel), deutlich stärker als echt: Nächte sollen spielbar sein
-  const phase = day.moonPhase * bodies;
+  SKYB.px.value = camera.fov * Math.PI / 180 / Math.max(200, renderer.domElement.height) * (camera.view ? camera.view.height / camera.view.fullHeight : 1);
+  // Nachtlicht nach Phase (voll hell, neu dunkel), deutlich stärker als echt: Nächte sollen spielbar sein.
+  // Seit Prompt 08 der hellste Begleiter am Himmel (Luna, die Erde von Luna aus, Jovaris von seinen Monden …)
+  const phase = day.moonPhase * Math.min(1.5, day.moonLight);
 
   // Licht am Ort der Kamera
   const r = A.camRel.length(), alt = r - A.radius;
@@ -195,7 +199,7 @@ export function updateSky(day, dt) {
   } else {
     setKeyDir(A.moonDir);
     sun.color.copy(MOON_TINT).multiply(tmpC.setRGB(moonT.x, moonT.y, moonT.z));
-    sun.intensity = 1.05 * phase * night;
+    sun.intensity = 1.05 * day.moonPhase * Math.min(2, day.moonLight) * night;
   }
   A.keyDir.copy(KEY_DIR);
   // Bei dichten, dunklen Wolken weniger Himmelslicht; Blitze hellen kurz alles auf
@@ -207,6 +211,20 @@ export function updateSky(day, dt) {
   scene.environmentIntensity = 0.75 * gloom * airFill;
   // Belichtung: nachts heller stellen (wie ein Auge, das sich an die Dunkelheit gewöhnt), unter dunklen Wolken etwas
   renderer.toneMappingExposure = THREE.MathUtils.lerp(1.5, 0.33, dayness) * (1 + 0.35 * overcast + 0.25 * A.cloudP.w);
+  // Himmelskörper sind immer voll von der Sonne beschienen: bei Tag (kleine Belichtung) heller zeichnen
+  SKYB.gain.value = THREE.MathUtils.clamp(0.62 / renderer.toneMappingExposure, 1, 2.2);
+
+  // Lens Flare: Sonne vor der Kamera und nicht verdeckt; unter dichten Wolken verschwindet sie
+  camera.getWorldDirection(camDir);
+  sunScreen.copy(camera.position).addScaledVector(A.sunDir, 1000).project(camera);
+  const below = 1 - THREE.MathUtils.smoothstep(alt, A.cloudP.x, A.cloudP.y);
+  const target = camDir.dot(A.sunDir) > 0.05 ? sunVisTarget * (1 - below * THREE.MathUtils.smoothstep(A.cloudP.z, 0.25, 0.85)) : 0;
+  sunVis += (target - sunVis) * Math.min(1, Math.max(dt, 0.016) * 9);
+  const tl = sunT.x * 0.3 + sunT.y * 0.55 + sunT.z * 0.15;
+  const sv = SKYB.sun.value;
+  flareTint.setRGB(sunT.x / Math.max(tl, 1e-3) * sv.y, sunT.y / Math.max(tl, 1e-3) * sv.z, sunT.z / Math.max(tl, 1e-3) * sv.w);
+  const m = Math.max(flareTint.r, flareTint.g, flareTint.b, 1e-3); flareTint.multiplyScalar(1 / m);
+  flare.update(sunScreen.x, sunScreen.y, sunVis * Math.min(1, tl * 1.3), flareTint, camera.aspect);
 
   // Umgebungslicht neu, wenn Sonne/Mond merklich gewandert sind, man weit gereist oder viel gestiegen ist
   envTimer -= dt;
@@ -259,8 +277,8 @@ setQuality('hoch');
    Nah am Boden: Nahebene 0,2 m. Weit oben: Fernebene bis über den Horizont des Planeten, Nahebene etwas weiter weg
    (genauere Tiefe). Dunst und Weltall-Himmel kommen seit 06a aus der Atmosphäre selbst. */
 let viewKey = '';
-export function setAltitude(alt, horizon) {
-  const a = Math.max(0, alt);
+export function setAltitude(alt, horizon, nearAlt = alt) {
+  const a = Math.max(0, nearAlt);
   const near = Math.min(3, Math.max(0.2, a * 0.002));
   const far = Math.max(12000, horizon * 1.1 + 15000);
   const key = near.toPrecision(2) + '/' + far.toPrecision(2);
@@ -273,4 +291,5 @@ export function setAltitude(alt, horizon) {
 export function render() {
   clouds.render(renderer, camera);
   if (composer) composer.render(); else renderer.render(scene, camera);
+  flare.render(renderer);
 }

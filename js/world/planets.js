@@ -58,8 +58,18 @@ export const TYPES = {
     flora: [],
     weather: ['Orkane', 'Ewige Stürme'],
     special: ['Riesensturm', 'Farbige Wolkenbänder', 'Helle Ringe'] },
+  /* Kleine Körper (Prompt 08): nur ausdrücklich erzeugt (Kometen und Gürtel), nie über die Temperatur */
+  komet: { label: 'Komet', hue: [195, 225], sat: [0.06, 0.16], light: [0.16, 0.24], sky: [200, 225], skySat: 0.2, skyDark: true, water: null, clouds: [0, 0], temp: [-200, -60],
+    flora: [],
+    weather: ['Gasfontänen', 'Staubschauer'],
+    special: ['Eisfontänen', 'Gas- und Staubschweif', 'Sublimationsgruben', 'Uralte Eiskruste', 'Glitzernder Reif'] },
+  asteroid: { label: 'Asteroid', hue: [18, 45], sat: [0.05, 0.2], light: [0.3, 0.42], sky: [210, 230], skySat: 0.15, skyDark: true, water: null, clouds: [0, 0], temp: [-120, -30],
+    flora: [],
+    weather: ['Kein Wetter', 'Meteoritenschauer'],
+    special: ['Erzadern', 'Tiefe Krater', 'Taumelnde Drehung', 'Nachbarn am Himmel', 'Bergbau-Aussenposten'] },
 };
-export const LANDABLE_TYPES = Object.keys(TYPES).filter((k) => TYPES[k].landable !== false);
+export const SMALL_TYPES = ['komet', 'asteroid'];
+export const LANDABLE_TYPES = Object.keys(TYPES).filter((k) => TYPES[k].landable !== false && !SMALL_TYPES.includes(k));
 
 /* Welche Typen passen zu welcher Temperatur (°C)? Mit Gewichten, damit es Abwechslung gibt. */
 export function typesForTemp(t, big) {
@@ -139,15 +149,16 @@ export function makePlanet(opts) {
   }
   const T = TYPES[typeKey];
   const gas = typeKey === 'gas';
+  const small = SMALL_TYPES.includes(typeKey);
   const radiusKm = opts.radiusKm ?? Math.round(gas ? r.range(9000, 22000) : opts.moon ? r.range(300, 1400) : r.range(700, 4200));
   // Schwerkraft: wächst mit der Grösse, dazu eine Dichte (Spiel-Massstab, angenehm spielbar)
-  const gravity = opts.gravity ?? +(gas ? r.range(1.4, 2.6) : Math.min(1.8, Math.max(0.12, Math.pow(radiusKm / 2600, 0.8) * r.range(0.8, 1.2)))).toFixed(2);
+  const gravity = opts.gravity ?? +(gas ? r.range(1.4, 2.6) : Math.min(1.8, Math.max(small ? 0.01 : 0.12, Math.pow(radiusKm / 2600, 0.8) * r.range(0.8, 1.2)))).toFixed(small ? 3 : 2);
   const dayH = opts.dayH ?? +(gas ? r.range(8, 16) : r.range(9, 52)).toFixed(1);
   const pal = palette(r, T);
   const clouds = +r.range(T.clouds[0], T.clouds[1]).toFixed(2);
   const waterCover = !pal.water ? 0 : T.waterHigh ? r.range(0.75, 0.95) : T.waterRare ? r.range(0.02, 0.12) : r.range(0.2, 0.6);
   const tC = Math.round(opts.tempC + r.range(-6, 6));
-  const atm = gas ? 'Wasserstoff und Helium' : typeKey === 'tot' ? 'keine' : typeKey === 'giftig' ? 'giftig, Atemmaske nötig'
+  const atm = gas ? 'Wasserstoff und Helium' : typeKey === 'tot' || small ? 'keine' : typeKey === 'giftig' ? 'giftig, Atemmaske nötig'
     : typeKey === 'vulkan' ? 'heiss und schwefelig' : r() < 0.75 ? 'atembar' : 'dünn, Atemgerät empfohlen';
   // Besonderheiten: 1–2 aus der Liste des Typs (fest vorgegeben möglich)
   const specials = opts.specials ? [...opts.specials] : [];
@@ -168,7 +179,7 @@ export function makePlanet(opts) {
   const cities = opts.cities ?? (inhabited ? Array.from({ length: r.int(1, 3) }, () => cityName(r)) : []);
   const places = Array.from({ length: 2 }, () => placeName(r));
   const history = opts.history ?? `${r.pick(PAST)} ${r.pick(WHAT)}. ${r.pick(NOW)}`;
-  const rings = opts.rings ?? (gas ? r() < 0.6 : r() < 0.08);
+  const rings = opts.rings ?? (gas ? r() < 0.6 : !small && r() < 0.08);
   return {
     name: opts.name || word(r),
     type: typeKey, typeLabel: T.label, landable: T.landable !== false,
@@ -177,6 +188,7 @@ export function makePlanet(opts) {
     colors: pal, clouds, waterCover: +waterCover.toFixed(2),
     flora, weather, specials, inhabitants, cities, places, faction: inhabited ? opts.faction : null,
     history, rings, moons: [],
+    stations: opts.stations || [],      // Raumstationen und Andock-Plattformen (Prompt 08)
   };
 }
 

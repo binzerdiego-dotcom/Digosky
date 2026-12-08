@@ -378,6 +378,9 @@ const ROCK_SETS = {
   pilz: { w: { moosstein: 1, leucht: 0.5, schicht: 0.6, granit: 0.5, erz_kupfer: 0.08 }, field: 0, arch: 0.02, erratic: 0.18 },
   tot: { w: { basalt: 1, granit: 0.8, schicht: 0.5, obsidian: 0.15, erz_eisen: 0.12, erz_titan: 0.1, erz_gold: 0.04 }, field: 0.02, arch: 0, erratic: 0.3 },
   exotisch: { w: { leucht: 0.8, marmor: 0.7, quarz: 0.4, granit: 0.6, schicht: 0.4, erz_gold: 0.06, erz_titan: 0.06 }, field: 0.02, arch: 0.06, erratic: 0.15 },
+  // Kleine Körper (Prompt 08): Kometen aus Eis und dunklem Gestein, Asteroiden voller Brocken und Erz
+  komet: { w: { eis: 1.4, basalt: 0.9, obsidian: 0.3, schicht: 0.4 }, field: 0, arch: 0.015, erratic: 0.45 },
+  asteroid: { w: { basalt: 1, granit: 0.7, schicht: 0.45, obsidian: 0.2, erz_eisen: 0.1, erz_kupfer: 0.06, erz_titan: 0.08, erz_gold: 0.03 }, field: 0.03, arch: 0.015, erratic: 0.6 },
 };
 /* Vorliebe einer Art für Biom (B: Küste, Wiese, Wald, Hochland, Steppe, Tundra, Sumpf) und Boden (W: Bewuchs, Erde, Fels, Sand, Schnee) */
 function affinity(key, B, W, iceWorld) {
@@ -485,8 +488,12 @@ function makeMaterials(P, moss, nightGlow) {
 /* ---------- Verteilung ---------- */
 export function createRocks(scene, terrain) {
   const seed = terrain.seed, profile = terrain.profile, flora = profile.flora;
-  const P = palette(profile), set = ROCK_SETS[profile.type] || ROCK_SETS.gemaessigt;
-  const iceWorld = profile.type === 'eis';
+  const P = palette(profile);
+  let set = ROCK_SETS[profile.type] || ROCK_SETS.gemaessigt;
+  // Asteroiden: das Erz aus dem Steckbrief kommt viel häufiger vor (dafür baut man dort ab)
+  const oreKey = profile.ore ? 'erz_' + profile.ore.toLowerCase() : null;
+  if (oreKey && KINDS[oreKey]) set = { ...set, w: { ...set.w, [oreKey]: 0.55 } };
+  const iceWorld = profile.type === 'eis' || profile.type === 'komet';
   const mats = makeMaterials(P, flora.moss, ROCK_U.glow);
   const group = new THREE.Group();
   scene.add(group);
@@ -541,7 +548,9 @@ export function createRocks(scene, terrain) {
   const R = terrain.radius, N = cellN(terrain), cache = new Map(), shape = terrain.shape;
   const W = [0, 0, 0, 0, 0], D = [0, 0, 0], Pt = {};
   const amt = profile.barren ? 1.4 : 1;
-  const onGround = (h, lift) => { const r = R + Math.max(0, h) + lift; Pt.x = D[0] * r; Pt.y = D[1] * r - R; Pt.z = D[2] * r; };
+  // ohne Flüssigkeit (Monde, Kometen, Asteroiden) liegt der Boden auch unter 0
+  const dry = profile.liquid === 'none';
+  const onGround = (h, lift) => { const r = R + (dry ? h : Math.max(0, h)) + lift; Pt.x = D[0] * r; Pt.y = D[1] * r - R; Pt.z = D[2] * r; };
   const smallList = smallKeys.map((k) => ({ key: k, w: set.w[k], clump: KINDS[k].clump, salt: k.charCodeAt(0) * 7.31 + k.length * 3.7 }));
   const wsum = new Float64Array(smallList.length);
   let useNo = 0;

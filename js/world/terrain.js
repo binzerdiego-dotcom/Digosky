@@ -493,13 +493,17 @@ export function createTerrain(scene, seed, opts = {}) {
     n.children.forEach(prune);
   }
 
+  // Gasriesen (Prompt 08): kein fester Boden, keine Kacheln – die Wolkendecke zeichnet der Himmel
+  const noGround = !!profile.noGround;
   function update() {
+    if (noGround) return;
     refresh();
     dispatch();
   }
 
   /* Beim Start: die nötigen Kacheln sofort hier rechnen (höchstens ~0,7 s), der Rest kommt aus den Workern */
   function prime(focus) {
+    if (noGround) return;
     const t0 = performance.now();
     for (let pass = 0; pass < 40 && performance.now() - t0 < 700; pass++) {
       refresh(focus);

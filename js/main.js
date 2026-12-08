@@ -9,7 +9,7 @@ import { origin, updateOrigin, setOrigin, toLocal } from './core/origin.js';
 import * as input from './core/input.js';
 import { initInput, pollInput, hit, label, endFrame, lockPointer, unlockPointer, locked, device, findConflicts, padDebug } from './core/input.js';
 import * as save from './core/save.js';
-import { renderer, scene, camera, canvas, followCamera, render, setQuality, setViewShift, setAltitude, setLocalUp, QUALITY, updateSky, setPlanet, setRings, setAir } from './render/renderer.js';
+import { renderer, scene, camera, canvas, followCamera, render, setQuality, setViewShift, setAltitude, setLocalUp, QUALITY, updateSky, setPlanet, setRings, setAir, setSunVisible } from './render/renderer.js';
 import { createDayCycle } from './world/daycycle.js';
 import { createTerrain, RADIUS } from './world/terrain.js';
 import { terrainProfile } from './world/planettypes.js';
@@ -22,7 +22,8 @@ import { serializeInventory, restoreInventory } from './player/inventory.js';
 import { initInventory, openInventory, pickupTick } from './ui/inventory.js';
 import { createGrass, grassTime } from './world/grass.js';
 import { createRuins } from './world/ruins.js';
-import { createOutpost, outpostSite } from './world/outpost.js';
+import { createOutpost, outpostSite, outpostDist } from './world/outpost.js';
+import { createStation } from './world/station.js';
 import { createFoot, frameAt } from './player/foot.js';
 import { PLANET_AXIS } from './world/planetshape.js';
 import { createShip } from './player/ship.js';
@@ -32,7 +33,10 @@ import { initControls } from './ui/controls.js';
 import { initSettings, openSettings } from './ui/settings.js';
 import { subOpen } from './ui/screens.js';
 import { padNav } from './ui/padnav.js';
-import { createGalaxy } from './world/galaxy.js';
+import { createGalaxy, systemBodies } from './world/galaxy.js';
+import { createSkyBodies } from './world/skybodies.js';
+import { createBeltRocks } from './world/beltrocks.js';
+import { createCometJets } from './world/cometjets.js';
 import { openStarmap, closeStarmap, starmapTick, starmapOpen } from './ui/starmap.js';
 
 console.info('DigoSky Beta ' + VERSION + ' · three.js r' + THREE.REVISION);
@@ -50,38 +54,53 @@ const K = (id) => '[' + label(id) + ']';
    eigenen Seed, seinen Radius und das Profil seines Typs (Prompt 05c). Planetenmitte immer bei (0, -Radius, 0). */
 const terrainRef = { current: null };
 let terrainKey = null, veg = null, rocks = null, grass = null, ruins = null, outpost = null;
+let stations = [];          // Stationen und Andock-Plattformen über dem Startpunkt (Prompt 08)
 const HOME = { system: 0, name: 'Erde' };
+/* Galaxie der aktuellen Welt (aus ihrem Seed, erst bei Bedarf erzeugt) */
+let galaxy = null;
+function worldGalaxy() {
+  const seed = save.currentWorld()?.seed ?? 1;
+  if (!galaxy || galaxy.seed !== seed) galaxy = createGalaxy(seed);
+  return galaxy;
+}
 let here = { ...HOME }, herePlanet = null, spots = {};
 const isHome = (ref) => ref.system === 0 && ref.name === 'Erde';
-const spotKey = (ref) => ref.system + ':' + ref.name;
+const spotKey = (ref) => ref.system + ':' + ref.name + (ref.station ? '@' + ref.station : '');
 /* Seed des Geländes: Erde = Seed der Welt (alte Spielstände bleiben gleich), sonst gemischt */
 const bodySeed = (worldSeed, ref) => (isHome(ref) ? worldSeed : mixSeed(worldSeed, ref.system, hashSeed(ref.name)));
 function findBody(galaxy, ref) {
-  for (const p of galaxy.getSystem(ref.system).planets) {
-    if (p.name === ref.name) return p;
-    for (const m of p.moons) if (m.name === ref.name) return m;
-  }
-  return null;
+  return systemBodies(galaxy.getSystem(ref.system)).find((b) => b.name === ref.name) || null;
 }
 function useTerrain(seed, planet = null, ref = HOME) {
   const key = seed + ':' + (planet ? ref.system + ':' + planet.name : '');
   if (terrainKey === key && terrainRef.current) return;
   terrainRef.current?.clear(); veg?.dispose(); rocks?.dispose(); grass?.dispose(); ruins?.dispose(); outpost?.dispose();
+  for (const st of stations) st.dispose();
+  stations = [];
   const home = !planet || isHome(ref);
   const profile = terrainProfile(planet, { home });
   const radius = planet ? planet.radiusKm * 1000 : RADIUS;
-  terrainRef.current = createTerrain(scene, seed, { radius, profile, gravity: planet?.gravity ?? 1, home });
+  // Auf der Plattform eines Gasriesen gilt höchstens 1,2 g (die Plattform gleicht aus)
+  const gravity = planet?.type === 'gas' ? Math.min(1.2, planet.gravity) : planet?.gravity ?? 1;
+  terrainRef.current = createTerrain(scene, seed, { radius, profile, gravity, home });
   veg = createVegetation(scene, terrainRef.current);
   rocks = createRocks(scene, terrainRef.current);
   grass = createGrass(scene, terrainRef.current);
   ruins = createRuins(scene, terrainRef.current);
-  outpost = home ? createOutpost(scene, terrainRef.current) : null;      // der Aussenposten steht nur auf der Heimatwelt
+  // Aussenposten auf der Heimatwelt, Bergbau-Aussenposten mit Bohrturm auf Asteroiden
+  const mining = planet?.type === 'asteroid';
+  outpost = home || mining ? createOutpost(scene, terrainRef.current, { mining }) : null;
+  stations = (planet?.stations || []).map((d) => createStation(scene, terrainRef.current, d));
   grass.setQuality(QUALITY[gfxName()].grass);
   // Luft, Himmel und Ringe dieses Planeten; Luna und die Nachbarplaneten nur am Himmel der Erde
   setPlanet({ x: 0, y: -radius, z: 0 }, radius, PLANET_AXIS);
   setAir(profile);
   setRings(planet?.rings ? radius * 1.6 : 0, planet?.rings ? radius * 2.5 : 0, 0.75);
-  day.skyBodies = home;
+  // Himmelskörper (Prompt 08): was man von diesem Körper aus am Himmel sieht
+  const g = worldGalaxy(), sysRef = planet ? ref : HOME;
+  skyBodies.setHere(g.getSystem(sysRef.system), planet || findBody(g, HOME));
+  beltRocks.setBelt(planet?.type === 'asteroid' ? g.getSystem(sysRef.system).belt || null : null);
+  cometJets.setHost(terrainRef.current, planet?.type === 'komet', seed);
   weather.setPlanet(seed, planet, { clouds: profile.clouds, air: profile.air.density });
   terrainKey = key;
 }
@@ -95,8 +114,11 @@ function applyGfx(name) {
 }
 setQuality(gfxName());
 
-/* Tag und Nacht (Prompt 06a): Uhrzeit der Welt, Sonne, Mond, Sterne */
+/* Tag und Nacht (Prompt 06a): Uhrzeit der Welt, Sonne, Sterne; Monde, Planeten, Kometen aus den Bahnen (Prompt 08) */
 const day = createDayCycle();
+const skyBodies = createSkyBodies();
+const beltRocks = createBeltRocks(scene);      // Gürtel-Brocken am Himmel eines Asteroiden
+const cometJets = createCometJets(scene);      // Gasfontänen auf einem Kometen
 const lastUp = new THREE.Vector3(0, 1, 0);
 const UP_START = new THREE.Vector3(0, 1, 0);
 
@@ -108,8 +130,16 @@ initAudio();
 /* Hauptmenü-Welt: die Erde mit eigenem Seed */
 useTerrain(hashSeed('DigoSky Menü'));
 
-const foot = createFoot(scene, terrainRef, () => outpost?.solids || []);
-const ship = createShip(scene, terrainRef);
+/* Feste Körper in der Nähe von p: Aussenposten oder Station (sonst eine leere Liste) */
+const NO_SOLIDS = [];
+function solidsNear(p) {
+  if (outpost && outpostDist(terrainRef.current, p) < 60) return outpost.solids;
+  for (const st of stations) if (st.near(p)) return st.solids;
+  return NO_SOLIDS;
+}
+const stationAt = (p) => stations.find((st) => st.near(p)) || null;
+const foot = createFoot(scene, terrainRef, solidsNear);
+const ship = createShip(scene, terrainRef, (p) => stationAt(p)?.floorBelow(p) ?? -Infinity);
 /* Abbauen (Prompt 07c): Gestein und Pflanzen mit dem Abbau-Laser */
 const mining = createMining(scene, { terrainRef, rocks: () => rocks, veg: () => veg, foot });
 foot.show(false); ship.model.visible = false;
@@ -229,21 +259,16 @@ defineState('ship', {
 
 /* Sternenkarte: Galaxie der aktuellen Welt (aus ihrem Seed, erst beim ersten Öffnen erzeugt).
    Solange sie offen ist, steht die Welt still und das 3D-Bild wird nicht gezeichnet. */
-let galaxy = null, mapReturn = 'foot', travelTo = null;
-function worldGalaxy() {
-  const seed = save.currentWorld()?.seed ?? 1;
-  if (!galaxy || galaxy.seed !== seed) galaxy = createGalaxy(seed);
-  return galaxy;
-}
+let mapReturn = 'foot', travelTo = null;
 defineState('map', {
   enter(data, from) {
     mapReturn = from === 'ship' ? 'ship' : 'foot';
     hud.showHud(false); unlockPointer();
     // Bis zum Hyperraum (Prompt 10) reist man über die Karte: „Hinreisen“ beim Steckbrief eines begehbaren Körpers
     travelTo = null;
-    openStarmap(worldGalaxy(), { system: here.system, planet: here.name }, () => {
+    openStarmap(worldGalaxy(), { system: here.system, planet: here.name, station: here.station || null }, () => {
       if (travelTo) travel(travelTo); else setState(mapReturn, { fromMap: true });
-    }, { travel: (system, name) => { travelTo = { system, name }; closeStarmap(); } });
+    }, { travel: (system, name, station) => { travelTo = station ? { system, name, station } : { system, name }; closeStarmap(); } });
   },
   exit() { closeStarmap(); hud.showHud(true); lockPointer(); },
   frame(dt) {
@@ -285,7 +310,9 @@ function beginFrame(focusW, dt) {
   weather.update(dt, focusW, day.day, day.hourAt(upV), performance.now() / 1000);
   // Höhe über Grund: Sichtweite anpassen; weit oben keine Pflanzen (zu klein, kosten nur Zeit)
   const R = t.radius, alt = t.altitude(focusW), ra = R + Math.max(0, alt);
-  setAltitude(alt, Math.sqrt(Math.max(0, ra * ra - R * R)));
+  // Auf einer Station zählt für die Nahebene der Abstand zum Deck (sonst wäre sie in 420 km Höhe fast 1 m weit weg)
+  const stn = stationAt(focusW);
+  setAltitude(alt, Math.sqrt(Math.max(0, ra * ra - R * R)), stn ? Math.min(alt, Math.abs(focusW.y - stn.deck.y)) : alt);
   const high = alt > 2500, grassOff = alt > 50;      // Gras reicht nur ~40 m weit: von weiter oben nicht sichtbar
   let force = false;
   if (high !== highUp) { highUp = high; veg.setVisible(!high); rocks.setVisible(!high); force = !high; }
@@ -298,6 +325,19 @@ function beginFrame(focusW, dt) {
   if (!grassOff) grass.update(focusW);
   toLocal(focusW, focusLocal);
   followCamera(focusLocal);
+}
+
+/* Steht Gelände zwischen Kamera und Sonne? (für den Lens Flare) Einige Punkte entlang des Strahls prüfen */
+const SUN_STEPS = [2, 6, 15, 35, 80, 180, 400, 900, 2000, 4500, 9000];
+const sunProbe = { x: 0, y: 0, z: 0 };
+function sunClear() {
+  const t = terrainRef.current, sd = day.sunDir;
+  const cx = camera.position.x + origin.x, cy = camera.position.y + origin.y, cz = camera.position.z + origin.z;
+  for (const s of SUN_STEPS) {
+    sunProbe.x = cx + sd.x * s; sunProbe.y = cy + sd.y * s; sunProbe.z = cz + sd.z * s;
+    if (t.altitude(sunProbe) < 0) return 0;
+  }
+  return 1;
 }
 
 /* ---------- Welt öffnen / speichern ---------- */
@@ -322,8 +362,10 @@ save.startAutosave(() => !!save.currentWorld() && inGame());
 function arrive(w, ref, st) {
   const galaxy = worldGalaxy();
   let planet = findBody(galaxy, ref);
-  if (!planet || !planet.landable) { ref = { ...HOME }; planet = findBody(galaxy, ref); st = null; }
-  here = { system: ref.system, name: ref.name }; herePlanet = planet;
+  // Gasriesen betritt man nur über ihre Andock-Plattform; unbekannte Ziele führen nach Hause
+  if (planet && !planet.landable && !ref.station && planet.stations?.length) ref = { ...ref, station: planet.stations[0].name };
+  if (!planet || (!planet.landable && !ref.station)) { ref = { ...HOME }; planet = findBody(galaxy, ref); st = null; }
+  here = { system: ref.system, name: ref.name, ...(ref.station ? { station: ref.station } : {}) }; herePlanet = planet;
   useTerrain(bodySeed(w.seed, ref), planet, ref);
   const rm = removedAll[spotKey(ref)];
   rocks.setRemoved(rm?.r); veg.setRemoved(rm?.p);
@@ -331,6 +373,11 @@ function arrive(w, ref, st) {
   if (st && st.foot && st.ship) {
     ship.restore(st.ship);
     foot.restore(st.foot);
+  } else if (ref.station && stations.find((x) => x.def.name === ref.station)) {
+    // Ankunft auf einer Station: Figur vor der Halle, Schiff auf dem Landefeld
+    const stn = stations.find((x) => x.def.name === ref.station), fs = stn.footSpot(), ss = stn.shipSpot();
+    foot.placeOn(fs, fs.yaw);
+    ship.placeOn(ss, ss.heading);
   } else {
     const sp = findSpawn();
     foot.placeAt({ x: sp.x, y: 0, z: sp.z }, 0);
@@ -343,7 +390,7 @@ function arrive(w, ref, st) {
   veg.update(f, true);
   rocks.update(f, true);
   showVeil();
-  hud.setPlace(planet.name + ' · ' + w.name);
+  hud.setPlace((ref.station ? ref.station + ' · ' + planet.name : planet.name) + ' · ' + w.name);
   return mode;
 }
 
@@ -376,7 +423,7 @@ function travel(ref) {
   const mode = arrive(w, ref, spots[spotKey(ref)]);
   setState(mode);
   hud.showHud(true); lockPointer();
-  hud.toast('Willkommen auf ' + herePlanet.name + ' · ' + herePlanet.typeLabel, 3);
+  hud.toast(here.station ? 'Willkommen auf ' + here.station + ' · ' + herePlanet.name : 'Willkommen auf ' + herePlanet.name + ' · ' + herePlanet.typeLabel, 3);
   save.saveNow('reise');
 }
 
@@ -440,20 +487,43 @@ const stats = startLoop({
     const t = performance.now() / 1000;
     grassTime(t); vegetationTime(t); rocksTick();
     stateFrame(dt, alpha);
-    if (game.state !== 'map') updateSky(day, dt);
+    if (photo) aimPhoto();
+    if (game.state !== 'map') { skyBodies.update(day); beltRocks.update(camera.position, day.rot, performance.now() / 1000); cometJets.update(dt, skyBodies.cometActivity); setSunVisible(sunClear()); updateSky(day, dt); }
     if (inGame()) hud.setTime(day.clockAt(lastUp), day.hourAt(lastUp));
     updateAudio(dt, weather.mix, inGame() && !game.paused);
     padNav(dt);
     menuTick();                 // nach dem Spielzustand: ein „Weiter“ per Knopf löst nicht gleich einen Sprung aus
     hud.hudTick(dt); pickupTick(dt);
     mining.tick(game.paused ? 0 : dt, origin);
+    if (inGame() && !game.paused) stationTick(dt);
     if (game.state !== 'map') render();
     if (hud.debugOn()) hud.setDebug(debugText());
     endFrame();
   },
 });
 
+/* Stationen: Blinklichter; wer vom Deck fällt (Figur oder abgestelltes Schiff), kommt zurück aufs Deck */
+function stationTick(dt) {
+  for (const st of stations) {
+    st.update(dt);
+    if (game.state === 'foot' && st.fellOff(foot.p.wp)) {
+      const fs = st.footSpot();
+      foot.placeOn(fs, fs.yaw);
+      hud.toast('Zurück auf ' + st.def.name, 2);
+    }
+  }
+}
+
 /* ---------- Test- und Leistungsanzeige (F3) ---------- */
+/* Test-Kamera (nur mit ?dev): Blick in eine feste Welt-Richtung, z. B. auf einen Mond. photo = { dir, fov } */
+let photo = null;
+function aimPhoto() {
+  // photo.at: feste Welt-Position der Kamera (Test), sonst bleibt sie, wo sie ist; photo.look: Welt-Ziel statt Richtung
+  if (photo.at) toLocal(photo.at, camera.position);
+  const t = photo.look ? toLocal(photo.look, new THREE.Vector3()) : camera.position.clone().add(photo.dir);
+  camera.lookAt(t);
+  if (photo.fov && camera.fov !== photo.fov) { camera.fov = photo.fov; camera.updateProjectionMatrix(); }
+}
 /* Test: dist Meter in Blickrichtung über die Kugel springen (F4: 10 km) */
 function teleport(dist) {
   const isShip = game.state === 'ship', p = isShip ? ship.s.wp : foot.p.wp, t = terrainRef.current;
@@ -504,7 +574,8 @@ function debugText() {
     `Zustand ${game.state}${game.paused ? ' (Pause)' : ''}`,
     `Welt-Position  x ${f.x.toFixed(2)}  y ${f.y.toFixed(2)}  z ${f.z.toFixed(2)}`,
     placeText(f),
-    `Uhrzeit ${day.clockAt(lastUp)} · Tag ${Math.floor(day.day) + 1} · Mond ${(day.moonPhase * 100).toFixed(0)} % · Belichtung ${renderer.toneMappingExposure.toFixed(2)}`,
+    `Uhrzeit ${day.clockAt(lastUp)} · Tag ${Math.floor(day.day) + 1} · Nachtlicht ${(day.moonPhase * 100).toFixed(0)} % × ${day.moonLight.toFixed(2)} · Belichtung ${renderer.toneMappingExposure.toFixed(2)}`,
+    `Himmel: ${skyBodies.describe()}`,
     `Wetter ${weather.label} · Wolken ${(weather.mix.cover * 100).toFixed(0)} % · Wind ${(weather.mix.wind * 100).toFixed(0)} % · Regen ${(weather.mix.rain * 100).toFixed(0)} %`,
     `Zeichen-Ursprung  ${origin.x} / ${origin.y} / ${origin.z}`,
     `Kamera lokal  ${camera.position.x.toFixed(1)} / ${camera.position.y.toFixed(1)} / ${camera.position.z.toFixed(1)}`,
@@ -513,6 +584,6 @@ function debugText() {
   ].join('\n');
 }
 
-if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, teleport, stats, setPaused, setState, pauseGame, travel, play, save, here: () => here, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, rocks: () => rocks, mining, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy(), day, setRings, render, weather };
+if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, teleport, stats, setPaused, setState, pauseGame, travel, play, save, here: () => here, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, rocks: () => rocks, mining, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy(), day, setRings, render, weather, skyBodies, photo: (p) => { photo = p; if (!p) { camera.fov = 62; camera.updateProjectionMatrix(); } } };
 
 bus.on('saveError', () => hud.toast('Speichern fehlgeschlagen – Browser-Speicher voll?', 4));

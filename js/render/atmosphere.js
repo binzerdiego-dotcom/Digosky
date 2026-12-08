@@ -48,6 +48,36 @@ export const ATMO = {
 export const NOISE3 = makeNoise3D(9137);
 NOISE3.clone = function () { return this; };
 
+/* Himmelskörper am Himmel (Prompt 08), gefüllt von js/world/skybodies.js. Bis zu 8 Scheiben (Planeten, Monde)
+   als echte Kugeln, 8 Lichtpunkte (ferne Planeten), 2 Kometen mit Schweifen, das Gürtelband, die Sonne
+   (Grösse und Farbe je Abstand und Sterntyp) und – auf einer Gasriesen-Plattform – die Wolkenbänder unten. */
+const v3 = () => new THREE.Vector3(), v4 = () => new THREE.Vector4();
+const arr = (n, f) => Array.from({ length: n }, f);
+export const MAX_DISCS = 8, MAX_POINTS = 8, MAX_COMETS = 2;
+export const SKYB = {
+  n: { value: 0 },
+  dir: { value: arr(MAX_DISCS, v3) },      // Richtung (Welt)
+  geo: { value: arr(MAX_DISCS, v4) },      // Winkel-Radius, Art, Seed, Drehung
+  c1: { value: arr(MAX_DISCS, v3) }, c2: { value: arr(MAX_DISCS, v3) }, c3: { value: arr(MAX_DISCS, v3) },
+  atm: { value: arr(MAX_DISCS, v3) },      // Farbe des Atmosphären-Rands
+  par: { value: arr(MAX_DISCS, v4) },      // je Art (Wasser, Wolken, Rand-Stärke, Glut)
+  axis: { value: arr(MAX_DISCS, v3) },     // Drehachse (Welt)
+  ring: { value: arr(MAX_DISCS, v4) },     // Ringe innen, aussen (× Radius), Deckkraft, an
+  ringC: { value: arr(MAX_DISCS, v3) },
+  ptDir: { value: arr(MAX_POINTS, v3) }, ptCol: { value: arr(MAX_POINTS, v3) },
+  cHead: { value: arr(MAX_COMETS, v3) }, cIon: { value: arr(MAX_COMETS, v3) }, cDust: { value: arr(MAX_COMETS, v3) },
+  cPar: { value: arr(MAX_COMETS, v4) },    // Helligkeit, Koma-Radius, Schweifbreite, an
+  here: { value: v4() },                   // auf einem Kometen: Aktivität, –, –, an
+  hereIon: { value: v3() }, hereDust: { value: v3() },
+  belt: { value: v4() },                   // Gürtelband: Normale (Welt), Stärke
+  sun: { value: new THREE.Vector4(0.0055, 1, 1, 1) },   // Winkel-Radius, Farbe (r, g, b)
+  gas: { value: v4() },                    // Gasriese unten: an, Seed, Bänder, Sturm
+  gasC1: { value: v3() }, gasC2: { value: v3() }, gasC3: { value: v3() },
+  time: { value: 0 },
+  px: { value: 0.001 },                    // Winkel eines Bildpunkts (für weiche Ränder)
+  gain: { value: 1 },                      // Helligkeit der Körper (bei Tag angehoben: sie sind immer voll von der Sonne beschienen)
+};
+
 /* Gemeinsamer GLSL-Teil: Daten der Atmosphäre und die Streuungs-Rechnung */
 const COMMON = /* glsl */`
 struct AtmoP {
@@ -272,8 +302,14 @@ export const ATMO_GLSL = COMMON;
 /* ---------- Himmel ---------- */
 const SKY_FRAG = /* glsl */`
 ${COMMON}
-uniform mat3 uToSky; uniform float uMoonR; uniform vec4 uRing; uniform vec3 uAxis;
-uniform vec3 uPlanetDir[3]; uniform vec3 uPlanetCol[3];
+uniform mat3 uToSky; uniform vec4 uRing; uniform vec3 uAxis;
+uniform int uBN; uniform vec3 uBDir[8]; uniform vec4 uBGeo[8]; uniform vec3 uBC1[8]; uniform vec3 uBC2[8]; uniform vec3 uBC3[8];
+uniform vec3 uBAtm[8]; uniform vec4 uBPar[8]; uniform vec3 uBAxis[8]; uniform vec4 uBRing[8]; uniform vec3 uBRingC[8];
+uniform vec3 uPtDir[8]; uniform vec3 uPtCol[8];
+uniform vec3 uCHead[2]; uniform vec3 uCIon[2]; uniform vec3 uCDust[2]; uniform vec4 uCPar[2];
+uniform vec4 uCHere; uniform vec3 uCHereIon; uniform vec3 uCHereDust;
+uniform vec4 uBelt; uniform vec4 uSun; uniform vec4 uGas; uniform vec3 uGasC1; uniform vec3 uGasC2; uniform vec3 uGasC3;
+uniform float uTime; uniform float uPx; uniform float uBodyGain;
 varying vec3 vDir;
 
 float hash13(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -295,6 +331,168 @@ vec3 starLayer(vec3 sd, float scale, float thresh) {
   float b = pow((h.z - thresh) / (1.0 - thresh), 4.0);
   vec3 col = mix(vec3(1.0, 0.78, 0.6), vec3(0.72, 0.84, 1.0), h.x);
   return col * b * exp(-dist * dist * 55.0);
+}
+
+
+// Drehung um eine Achse (Rodrigues)
+vec3 rotAx(vec3 v, vec3 k, float a) { float c = cos(a), s = sin(a); return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c); }
+// Basis um eine Achse (für Breite/Länge auf Kugeln)
+void axBasis(vec3 ax, out vec3 b1, out vec3 b2) {
+  b1 = normalize(cross(ax, abs(ax.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+  b2 = cross(ax, b1);
+}
+
+// Gasriese: Wolkenbänder mit Verwirbelung, feine Streifen, ein grosser Sturm und kleine Wirbel.
+// q = Richtung auf der Kugel, ax = Drehachse, par.x = Zahl der Bänder, par.y = Sturmgrösse, seed = Zufall
+vec3 gasSurface(vec3 q, vec3 ax, vec3 c1, vec3 c2, vec3 c3, vec4 par, float seed) {
+  vec3 b1, b2; axBasis(ax, b1, b2);
+  float y = dot(q, ax), lon = atan(dot(q, b2), dot(q, b1));
+  vec3 sp = q * 2.6 + seed;
+  float warp = fbm(sp, 4) - 0.5;
+  float jet = fbm(vec3(y * 9.0, lon * 1.3, seed), 3) - 0.5;          // Strahlströme: Verwirbelung entlang der Bänder
+  float yy = y + warp * 0.09 + jet * 0.05 * sin(lon * 3.0 + seed);
+  float band = sin(yy * par.x + seed) * 0.5 + 0.5;
+  float fine = sin(yy * par.x * 2.9 + 1.3 + warp * 5.0) * 0.5 + 0.5;
+  vec3 col = mix(c2, c1, smoothstep(0.2, 0.8, band));
+  col = mix(col, mix(c1, c2, 0.35) * 1.08, fine * 0.28);
+  col *= 0.9 + 0.2 * fbm(q * 14.0 + seed * 3.1, 3);
+  // Grosser Sturm: ovales Auge mit Spiralen auf der Südhalbkugel
+  float lat0 = -0.33, lon0 = seed * 1.7;
+  float dl = atan(sin(lon - lon0), cos(lon - lon0));
+  vec2 sv = vec2(dl * 0.55, (y - lat0) * 2.0) / max(par.y, 0.02);
+  float sd = length(sv);
+  if (sd < 2.2) {
+    float sw = atan(sv.y, sv.x) + sd * 3.2;
+    float spiral = 0.5 + 0.5 * sin(sw * 2.0 + fbm(vec3(sv * 3.0, seed), 2) * 3.0);
+    float eye = 1.0 - smoothstep(0.55, 1.0, sd);
+    col = mix(col, mix(c3, c3 * 0.75 + c1 * 0.25, spiral), eye * 0.85);
+    col = mix(col, c1 * 1.1, (1.0 - smoothstep(0.9, 1.5, sd)) * smoothstep(0.85, 1.0, sd) * 0.5);    // heller Saum
+  }
+  // kleine weisse Wirbel entlang einiger Bänder
+  float ov = fbm(vec3(lon * 6.0, y * 40.0, seed + 5.0), 2);
+  col = mix(col, c1 * 1.15, smoothstep(0.72, 0.8, ov) * smoothstep(0.6, 0.9, fine) * 0.6);
+  return col;
+}
+
+// Farbe einer Himmels-Scheibe (rgb) und Deckung (a) für den Blickstrahl d
+vec4 bodyColor(int i, vec3 d) {
+  vec3 C = uBDir[i];
+  vec4 G = uBGeo[i];
+  float s = sin(G.x);
+  vec3 o = -C;                                  // Kamera relativ zur Kugel (Abstand 1)
+  float a = length(cross(d, C));
+  float px = uPx;                               // Winkel eines Bildpunkts
+  vec2 hs = apSphere(o, d, s);
+  bool hit = hs.x > 0.0 || a < s;
+  vec3 ax = uBAxis[i];
+  vec3 n = hs.x > 0.0 ? (o + d * hs.x) / s : normalize(d - C * dot(d, C));
+  float cover = clamp((s - a) / px + 0.5, 0.0, 1.0);    // weicher Rand (Kantenglättung)
+  vec4 res = vec4(0.0);
+  float kind = G.y, seed = G.z;
+  vec3 sunD = uAtmo.sunDir;
+  if (cover > 0.0) {
+    vec3 q = rotAx(n, ax, G.w);                 // Oberfläche dreht sich mit dem Körper
+    float lit = dot(n, sunD);
+    float mu = max(dot(n, -d), 0.0);
+    vec3 alb, em = vec3(0.0);
+    vec4 P = uBPar[i];
+    if (kind < 0.5) {                           // Gestein: Maria, Krater, helle Strahlen
+      float m = smoothstep(0.42, 0.62, fbm(q * 2.2 + seed, 4)) * P.x;
+      float cr = fbm(q * 9.0 + seed * 1.3, 3);
+      float pits = smoothstep(0.62, 0.7, fbm(q * 22.0 + seed, 2));
+      alb = mix(uBC1[i], uBC2[i], m) * (0.8 + 0.34 * cr) * (1.0 - 0.25 * pits);
+      alb = mix(alb, uBC3[i], P.y * smoothstep(0.6, 0.9, fbm(q * 5.0 - seed, 3)));      // Eis/Reif (Kometen)
+    } else if (kind < 1.5) {                    // belebte Welt: Meere, Land, Pole, Wolken
+      float h = fbm(q * 1.7 + seed, 5) + 0.12 * fbm(q * 6.0 + seed, 3);
+      float thr = 0.53 + (P.x - 0.5) * 0.34;
+      float land = smoothstep(thr - 0.006, thr + 0.006, h);
+      vec3 ground = mix(uBC2[i], uBC2[i] * vec3(0.72, 0.78, 0.7), smoothstep(0.4, 0.7, fbm(q * 5.0 - seed, 3)));
+      ground = mix(ground, vec3(0.42, 0.34, 0.24), smoothstep(0.2, 0.5, h - thr) * 0.5);
+      vec3 sea = mix(uBC1[i], uBC1[i] * 0.55, smoothstep(0.0, 0.12, thr - h));
+      alb = mix(sea, ground, land);
+      float lat = abs(dot(q, ax));
+      alb = mix(alb, vec3(0.85, 0.88, 0.92), smoothstep(0.86, 0.92, lat + 0.06 * fbm(q * 8.0, 2)) * P.w);
+      // Glanz der Sonne auf dem Wasser
+      float sp = pow(max(dot(reflect(d, n), sunD), 0.0), 60.0) * (1.0 - land) * 0.9;
+      em += vec3(1.0, 0.95, 0.85) * sp * max(lit, 0.0);
+      // Wolken: in die Länge gezogen, ziehen langsam
+      vec3 qc = rotAx(q, ax, uTime * 0.004);
+      vec3 b1, b2; axBasis(ax, b1, b2);
+      vec3 qs = vec3(dot(qc, b1) * 2.0, dot(qc, ax) * 5.0, dot(qc, b2) * 2.0);
+      float cl = smoothstep(0.58 - P.y * 0.3, 0.74 - P.y * 0.3, fbm(qs + seed * 2.0 + fbm(qc * 3.0, 2) * 1.5, 5));
+      alb = mix(alb, uBC3[i], cl * 0.92);
+      em *= 1.0 - cl;
+    } else if (kind < 2.5) {                    // Gasriese
+      alb = gasSurface(q, ax, uBC1[i], uBC2[i], uBC3[i], P, seed);
+      alb *= 0.72 + 0.28 * mu;                  // Randverdunkelung
+    } else if (kind < 3.5) {                    // Eis: hell, Risse
+      float crack = 1.0 - smoothstep(0.0, 0.04, abs(fbm(q * 6.0 + seed, 4) - 0.5));
+      alb = mix(uBC1[i] * (0.88 + 0.2 * fbm(q * 3.0, 3)), uBC2[i], crack * 0.6);
+    } else {                                    // Lava: dunkle Kruste, glühende Adern
+      float v = 1.0 - abs(fbm(q * 4.0 + seed, 5) * 2.0 - 1.0);
+      alb = uBC1[i] * (0.6 + 0.5 * fbm(q * 10.0, 3));
+      em = uBC2[i] * smoothstep(0.86, 0.97, v) * P.w;
+    }
+    // Ringschatten auf der Kugel
+    vec4 R = uBRing[i];
+    if (R.w > 0.5 && hs.x > 0.0) {
+      vec3 ph = o + d * hs.x;
+      float t2 = -dot(ph, ax) / dot(sunD, ax);
+      if (t2 > 0.0) { float rr = length(ph + sunD * t2) / s; if (rr > R.x && rr < R.y) alb *= 1.0 - R.z * 0.6; }
+    }
+    float wrap = smoothstep(-0.06, 0.3, lit) * max(lit, 0.0) + 0.012 * smoothstep(-0.3, 0.1, lit);
+    vec3 col = alb * wrap * 1.05 + em;
+    // Atmosphären-Rand: zur Sonne hin hell, auf der Nachtseite ein feiner Saum
+    float rim = pow(1.0 - mu, 3.0) * uBPar[i].z;
+    col += uBAtm[i] * rim * (smoothstep(-0.25, 0.35, lit) * 0.7 + 0.02);
+    res = vec4(col * uBodyGain, cover);
+  }
+  // Lichtsaum ausserhalb der Scheibe (Atmosphäre)
+  if (uBPar[i].z > 0.01 && a > s) {
+    float x = (a - s) / (s * 0.06 + px * 1.5);
+    float sideLit = smoothstep(-0.05, 0.5, dot(normalize(d - C * dot(d, C)), sunD));
+    res.rgb += uBAtm[i] * exp(-x * x) * 0.5 * uBPar[i].z * sideLit;
+    res.a = max(res.a, exp(-x * x) * 0.6 * uBPar[i].z * sideLit);
+  }
+  // Ringe
+  vec4 R = uBRing[i];
+  if (R.w > 0.5) {
+    float dn = dot(d, ax);
+    float tr = -dot(o, ax) / dn;
+    if (tr > 0.0 && (hs.x <= 0.0 || tr < hs.x)) {
+      vec3 pr = o + d * tr;
+      float rr = length(pr) / s;
+      if (rr > R.x && rr < R.y) {
+        float f = (rr - R.x) / (R.y - R.x);
+        float bands = 0.55 + 0.45 * sin(f * 61.0 + seed) * sin(f * 23.0 + 1.0) + 0.3 * vnoise(vec3(f * 180.0, seed, 0.0));
+        float al = R.z * clamp(bands, 0.0, 1.0) * smoothstep(0.0, 0.05, f) * (1.0 - smoothstep(0.9, 1.0, f));
+        float shadow = apSphere(pr, sunD, s).x > 0.0 ? 0.04 : 1.0;
+        float side = abs(dot(sunD, ax));       // flach beleuchtete Ringe sind dunkler
+        vec3 rc = uBRingC[i] * shadow * (0.25 + 0.75 * sqrt(side));
+        res.rgb = mix(res.rgb, rc, al);
+        res.a = max(res.a, al);
+      }
+    }
+  }
+  return res;
+}
+
+// Schweif als weiches Band entlang eines Grosskreises von A (Kopf) nach B (Ende)
+float tailGlow(vec3 d, vec3 A, vec3 B, float w, float seed) {
+  vec3 nr = cross(A, B);
+  float ln = length(nr);
+  if (ln < 1e-5) return 0.0;
+  nr /= ln;
+  float total = atan(ln, dot(A, B));
+  float perp = dot(d, nr);
+  vec3 dp = normalize(d - nr * perp);
+  float along = atan(dot(cross(A, dp), nr), dot(A, dp));
+  float t = along / total;
+  if (t < -0.05 || t > 1.05) return 0.0;
+  float width = w * (0.18 + 1.3 * clamp(t, 0.0, 1.0));
+  float g = exp(-perp * perp / (width * width));
+  float streak = 0.65 + 0.7 * vnoise(vec3(perp / width * 2.5, t * 3.0 - uTime * 0.01, seed));
+  return g * streak * smoothstep(-0.05, 0.03, t) * pow(1.0 - clamp(t, 0.0, 1.0), 1.4);
 }
 
 void main() {
@@ -319,7 +517,10 @@ void main() {
   if (ground) {
     vec3 ph = o + d * tg.x, nh = normalize(ph);
     float mu = dot(nh, uAtmo.sunDir);
-    bg = vec3(0.045, 0.06, 0.07) * uAtmo.sunE * 0.318 * max(mu, 0.0) * apLightT(uAtmo.radius + 10.0, mu) + uAtmo.night * 0.5;
+    vec3 alb = vec3(0.045, 0.06, 0.07);
+    // Auf einer Gasriesen-Plattform: unten liegen die Wolkenbänder des Riesen (Prompt 08)
+    if (uGas.x > 0.5) alb = gasSurface(nh, uAxis, uGasC1, uGasC2, uGasC3, vec4(uGas.z, uGas.w, 0.0, 0.0), uGas.y) * 0.9;
+    bg = alb * uAtmo.sunE * 0.318 * max(mu, 0.0) * apLightT(uAtmo.radius + 10.0, mu) + uAtmo.night * 0.5;
   }
   if (!ground) {
     vec3 sd = uToSky * d;
@@ -332,34 +533,67 @@ void main() {
     float band = dot(sd, normalize(vec3(0.35, 0.62, -0.7)));
     float mw = exp(-band * band * 14.0) * (0.45 + 0.8 * fbm(sd * 9.0, 4)) * smoothstep(0.25, 0.6, fbm(sd * 3.0 + 7.0, 3) + 0.2);
     bg += vec3(0.010, 0.010, 0.014) * mw * starVis;
-    for (int i = 0; i < 3; i++) {
-      float a = length(cross(d, uPlanetDir[i]));
-      if (dot(d, uPlanetDir[i]) > 0.0) bg += uPlanetCol[i] * (exp(-a * a * 2.2e6) * 2.5 + exp(-a * a * 1.5e5) * 0.04);
+    // Ferne Planeten als helle Punkte
+    for (int i = 0; i < 8; i++) {
+      if (dot(uPtCol[i], uPtCol[i]) < 1e-8) continue;
+      float a = length(cross(d, uPtDir[i]));
+      if (dot(d, uPtDir[i]) > 0.0) bg += uPtCol[i] * (exp(-a * a * 2.2e6) * 2.5 + exp(-a * a * 1.5e5) * 0.04);
     }
-    // Sonnenscheibe mit Randverdunkelung
+    // Gürtel (auf einem Asteroiden): ein Band aus Staub und unzähligen Lichtpünktchen entlang der Bahnebene
+    if (uBelt.w > 0.001) {
+      float x = dot(d, uBelt.xyz);
+      float band = exp(-x * x / 0.0022) * 0.7 + exp(-x * x / 0.02) * 0.3;
+      bg += (vec3(0.0075, 0.0068, 0.006) * band + starLayer(sd, 320.0, 0.82) * 0.5 * exp(-x * x / 0.004)) * uBelt.w * starVis;
+    }
+    // Sonne: Scheibe mit Randverdunkelung, Korona mit Strahlen (aus dem All deutlich, in dichter Luft verdeckt)
     float cs = dot(d, uAtmo.sunDir);
-    float sunR = 0.0055;
-    if (cs > cos(sunR * 1.0)) {
-      float x = sqrt(max(0.0, 1.0 - cs * cs)) / sunR;
-      bg += uAtmo.sunE * 2200.0 * (1.0 - 0.6 * (1.0 - sqrt(max(0.0, 1.0 - x * x))));
+    float sunR = uSun.x;
+    vec3 sunTint = uSun.yzw;
+    float aSun = length(cross(d, uAtmo.sunDir));
+    if (cs > 0.0 && aSun < sunR * 14.0) {
+      float x = aSun / sunR;
+      vec3 b1, b2; axBasis(uAtmo.sunDir, b1, b2);
+      float ang = atan(dot(d, b2), dot(d, b1));
+      float streamer = 0.55 + 0.6 * vnoise(vec3(cos(ang) * 3.0, sin(ang) * 3.0, x * 0.25 + uTime * 0.003));
+      float cor = (exp(-(x - 1.0) * 2.6) * 0.55 + exp(-(x - 1.0) * 0.45) * 0.07 * streamer) * step(1.0, x);
+      bg += uAtmo.sunE * sunTint * cor * 0.06;
     }
-    // Mond: Kugel mit Phase, Mare aus Rauschen, etwas Erdschein auf der dunklen Seite
-    float cm = dot(d, uAtmo.moonDir);
-    // Lichthof um den Mond (Streuung in dünnem Dunst), stärker bei Vollmond
+    if (cs > cos(sunR)) {
+      float x = aSun / sunR;
+      bg += uAtmo.sunE * sunTint * 2200.0 * (0.0055 * 0.0055) / (sunR * sunR) * (1.0 - 0.6 * (1.0 - sqrt(max(0.0, 1.0 - x * x))));
+    }
+    // Lichthof um den hellsten Begleiter (Streuung in dünnem Dunst), stärker bei voller Phase
     float am = length(cross(d, uAtmo.moonDir));
-    if (cm > 0.0) bg += uAtmo.moonE * (exp(-am * am * 1400.0) * 0.35 + exp(-am * am * 60.0) * 0.03);
-    if (cm > cos(uMoonR)) {
-      vec3 q = (d - uAtmo.moonDir * cm) / sin(uMoonR);
-      float z = sqrt(max(0.0, 1.0 - dot(q, q)));
-      vec3 n = normalize(q - uAtmo.moonDir * z);
-      vec3 mq = uToSky * n;
-      float mare = smoothstep(0.42, 0.62, fbm(mq * 2.2 + 3.0, 4));
-      float crater = fbm(mq * 9.0, 3);
-      float alb = (0.62 - 0.26 * mare) * (0.82 + 0.3 * crater);
-      float lit = max(dot(n, uAtmo.sunDir), 0.0);
-      float edge = 1.0 - smoothstep(0.9, 1.0, length(q));   // weicher Rand (smoothstep nur mit aufsteigenden Grenzen!)
-      vec3 moonCol = vec3(1.0, 0.97, 0.92) * alb * (lit * 0.9 + 0.006) * edge;
-      bg = mix(bg, moonCol, edge);
+    if (dot(d, uAtmo.moonDir) > 0.0) bg += uAtmo.moonE * (exp(-am * am * 1400.0) * 0.35 + exp(-am * am * 60.0) * 0.03);
+    // Kometen in der Ferne: Koma, Gas- und Staubschweif (bei Tag kaum zu sehen)
+    float cVis = exp(-skyLum * 18.0);
+    for (int i = 0; i < 2; i++) {
+      vec4 cp = uCPar[i];
+      if (cp.w < 0.5) continue;
+      float ion = tailGlow(d, uCHead[i], uCIon[i], cp.z, 1.0 + float(i));
+      float dust = tailGlow(d, uCHead[i], uCDust[i], cp.z * 1.8, 7.0 + float(i));
+      float ac = length(cross(d, uCHead[i]));
+      float coma = dot(d, uCHead[i]) > 0.0 ? exp(-ac * ac / (cp.y * cp.y)) : 0.0;
+      bg += (vec3(0.5, 0.72, 1.0) * ion * 0.07 + vec3(1.0, 0.9, 0.72) * dust * 0.05 + vec3(0.85, 1.0, 0.92) * coma * 0.35) * cp.x * cVis;
+    }
+    // Auf einem Kometen: der eigene Schweif zieht quer über den Himmel, weg von der Sonne; Gas- und Staubschimmer überall
+    if (uCHere.w > 0.5) {
+      float k = uCHere.x;
+      float ai = acos(clamp(dot(d, uCHereIon), -1.0, 1.0)), ad = acos(clamp(dot(d, uCHereDust), -1.0, 1.0));
+      vec3 b1, b2; axBasis(uCHereIon, b1, b2);
+      float ang = atan(dot(d, b2), dot(d, b1));
+      float rays = max(0.15, 0.55 + 0.75 * vnoise(vec3(cos(ang) * 9.0, sin(ang) * 9.0, ai * 2.0 - uTime * 0.02)));
+      bg += vec3(0.45, 0.68, 1.0) * (exp(-ai * ai / 0.12) * 0.22 + exp(-ai * ai / 0.6) * 0.05) * rays * k;
+      bg += vec3(1.0, 0.88, 0.7) * (exp(-ad * ad / 0.35) * 0.13 + exp(-ad * ad / 1.4) * 0.03) * k;
+      bg += vec3(0.7, 0.85, 0.95) * 0.008 * k * (1.2 + dot(d, uAtmo.sunDir));
+    }
+    // Planeten und Monde als Kugeln (von fern nach nah)
+    for (int i = 0; i < 8; i++) {
+      if (i >= uBN) break;
+      float ext = uBGeo[i].x * max(1.06, uBRing[i].w > 0.5 ? uBRing[i].y : 1.06) + 0.002;
+      if (dot(d, uBDir[i]) < cos(ext)) continue;
+      vec4 bc = bodyColor(i, d);
+      bg = mix(bg, bc.rgb, bc.a);
     }
     #endif
   }
@@ -404,12 +638,16 @@ function skyMaterial(defines) {
     uniforms: {
       uAtmo: { value: ATMO },
       uToSky: { value: ATMO.toSky },
-      uMoonR: { value: 0.0062 },
       uRing: { value: ATMO.ring },
       uAxis: { value: ATMO.axis },
       uNoise3: { value: NOISE3 },
-      uPlanetDir: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
-      uPlanetCol: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
+      uBN: SKYB.n, uBDir: SKYB.dir, uBGeo: SKYB.geo, uBC1: SKYB.c1, uBC2: SKYB.c2, uBC3: SKYB.c3, uBAtm: SKYB.atm,
+      uBPar: SKYB.par, uBAxis: SKYB.axis, uBRing: SKYB.ring, uBRingC: SKYB.ringC,
+      uPtDir: SKYB.ptDir, uPtCol: SKYB.ptCol,
+      uCHead: SKYB.cHead, uCIon: SKYB.cIon, uCDust: SKYB.cDust, uCPar: SKYB.cPar,
+      uCHere: SKYB.here, uCHereIon: SKYB.hereIon, uCHereDust: SKYB.hereDust,
+      uBelt: SKYB.belt, uSun: SKYB.sun, uGas: SKYB.gas, uGasC1: SKYB.gasC1, uGasC2: SKYB.gasC2, uGasC3: SKYB.gasC3,
+      uTime: SKYB.time, uPx: SKYB.px, uBodyGain: SKYB.gain,
     },
     defines,
     vertexShader: SKY_VERT, fragmentShader: SKY_FRAG,

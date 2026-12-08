@@ -120,6 +120,7 @@ export function createShape(seed, radius, profile = null) {
      detail: 0 lässt die feinsten Wellen weg (für weit entfernte, grobe Kacheln). */
   function height(dx, dy, dz, detail = 1) {
     info.liquid = 0;
+    if (P.noGround) return P.gasFloor;
     const x = dx * R, y = dy * R, z = dz * R;
     const c = continent(x, y, z, dy), boost = contBoost;
     // Grundform: flache Küstenebenen, die ins Landesinnere ansteigen; Schelf und Tiefsee
@@ -237,6 +238,18 @@ export function createShape(seed, radius, profile = null) {
     if (P.smallCraters) h += crater(x, y, z, 600e3, 0.9 * P.smallCraters, 30e3, 95e3, 43) * 0.45 * (1 - boost);
     const cr = P.craters ? crater(x, y, z, CRATER_CELL, Math.min(0.95, 0.45 * P.craters), 6e3, 42e3, 31) : 0;
     h += (cr + (P.smallCraters ? crater(x, y, z, 70e3, 0.85 * P.smallCraters, 2e3, 10e3, 37) + crater(x, y, z, 17e3, 0.7 * P.smallCraters, 400, 2800, 41) : 0)) * (1 - boost);
+    // Kleine Körper (Komet, Asteroid): unregelmässige Form aus grobem Rauschen über die Richtung (nicht über Meter –
+    // die Beulen sind so gross wie der Körper), dazu Krater, deren Grösse zum Radius passt
+    if (P.lumpy) {
+      const amp = Math.min(MAX_RELIEF * 0.9, R * 0.12) * P.lumpy;
+      const lump = fbm(nzX, dx * 1.1 + 4.1, dy * 1.1, dz * 1.1 - 2.3, 4) * 1.4 + 0.35 * nzY.n3(dx * 3.1, dy * 3.1, dz * 3.1);
+      h += amp * lump * (1 - boost * 0.85);
+      // zerklüftete Oberfläche: Blöcke, Rinnen und Abbrüche (gratiges Rauschen) in zwei Grössen
+      const rg = 1 - Math.abs(fbm(nzY, x / 1400 + 7, y / 1400, z / 1400, 4)), rg2 = 1 - Math.abs(nz2.n3(x / 220, y / 220, z / 220));
+      h += (rg * rg * rg * 260 + rg2 * rg2 * 22) * (1 - boost * 0.6);
+      h += crater(x, y, z, R * 0.55, 0.85, R * 0.05, R * 0.14, 43) * 0.5 * (1 - boost);
+      h += (crater(x, y, z, 2600, 0.75, 140, 800, 37) + crater(x, y, z, 600, 0.6, 25, 180, 41)) * (1 - boost * 0.7);
+    }
     if (P.volcanoes) {
       const v = volcano(x, y, z);
       if (v) h = Math.max(h, 0) + v * (1 - boost);
@@ -307,7 +320,7 @@ export function createShape(seed, radius, profile = null) {
     const tundra = take(1 - sstep(0.15, 0.35, temp));
     const high = take(Number.isFinite(sl) ? sstep(tree - 700, tree - 120, h + nzB.n3(x / 900, y / 900, z / 900) * 160) : 0);
     const coast = take(liquidSea && P.sandBand ? 1 - sstep(9 * P.sandBand, 26 * P.sandBand, h) : 0);
-    const swamp = take(sstep(0.7, 0.86, moist) * (1 - sstep(50, 180, h)) * (1 - sstep(0.03, 0.1, slope)));
+    const swamp = take(P.liquid === 'none' ? 0 : sstep(0.7, 0.86, moist) * (1 - sstep(50, 180, h)) * (1 - sstep(0.03, 0.1, slope)));
     const steppe = take(1 - sstep(0.2, 0.36, moist));
     const wood = take(sstep(0.02, 0.2, forest));
     out[0] = coast; out[1] = rem; out[2] = wood; out[3] = high; out[4] = steppe; out[5] = tundra; out[6] = swamp;
@@ -351,6 +364,12 @@ export function createShape(seed, radius, profile = null) {
     // Schnee über der Schneegrenze (an steilen Wänden bleibt Fels), Meereis an den Polen
     // Ab etwa 40° Neigung hält sich kaum noch Schnee – dort zeigen sich die Felswände (mit etwas Rauschen, damit die Kante nicht glatt verläuft)
     let snow = sstep(sl - 160, sl + 160 + wd, h + nH * 140) * (1 - sstep(0.2, 0.36, slope + nH * 0.05));
+    // Kometen: Eis in Flecken auf der dunklen Kruste, an steilen Abbrüchen frisch freigelegt, in Senken gesammelt
+    if (P.iceSpots) {
+      const spot = sstep(0.4, 0.58, fbm(nzY, x / 420, y / 420, z / 420, 3) + nH * 0.12) * sstep(-0.2, 0.3, nzX.n3(x / 3000, y / 3000, z / 3000));
+      const cliff = sstep(0.5, 0.8, slope) * sstep(0.25, 0.5, nz3.n3(x / 140, y / 140, z / 140));
+      snow = Math.max(snow, Math.min(0.9, spot * 0.8 + cliff * 0.6) * P.iceSpots);
+    }
     if (h < 0 && P.liquid !== 'none') snow = Math.max(snow, ice(dx, dy, dz));
     const k = 1 - snow;
     out[0] = grass * k; out[1] = dirt * k; out[2] = rock * k; out[3] = sand * k; out[4] = snow;

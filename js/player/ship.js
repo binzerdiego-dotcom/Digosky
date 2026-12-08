@@ -15,7 +15,8 @@ const FWD = new THREE.Vector3(0, 0, -1), UP = new THREE.Vector3(0, 1, 0), RIGHT 
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
 const lup = new THREE.Vector3(), v3 = new THREE.Vector3(), camW = { x: 0, y: 0, z: 0 };
 
-export function createShip(scene, terrainRef) {
+/* floorAt(p): Oberkante eines Bauwerks unter p (Landedeck einer Station) oder -Infinity */
+export function createShip(scene, terrainRef, floorAt = () => -Infinity) {
   const m = buildShipModel();
   scene.add(m.g);
   const s = {
@@ -26,7 +27,11 @@ export function createShip(scene, terrainRef) {
   const ter = () => terrainRef.current;
   const fwd = () => v1.copy(FWD).applyQuaternion(s.q);
 
-  const gap = () => ter().altitude(s.wp) - CLEAR;          // Abstand Fahrwerk → Boden
+  // Abstand Fahrwerk → Boden (oder Landedeck einer Station darunter)
+  const gap = () => {
+    const a = ter().altitude(s.wp), f = floorAt(s.wp);
+    return (f > -Infinity ? Math.min(a, s.wp.y - f) : a) - CLEAR;
+  };
   const lift = (h) => { ter().upAt(s.wp, lup); s.wp.x += lup.x * h; s.wp.y += lup.y * h; s.wp.z += lup.z * h; };
 
   /* Auf den Boden stellen; pos = Welt-Position (nur die Richtung zählt), heading im Rahmen am Ort */
@@ -35,6 +40,15 @@ export function createShip(scene, terrainRef) {
     ter().dirOf(pos, d);
     ter().surfacePoint(d[0], d[1], d[2], s.wp, CLEAR);
     frameAt(lup.set(d[0], d[1], d[2]), s.q).multiply(qa.setFromAxisAngle(UP, heading));
+    s.vel.set(0, 0, 0); s.grounded = true; s.camInit = false; s.gearDown = true; s.gearT = 1;
+  }
+
+  /* Genau an eine Welt-Position stellen (Landefeld einer Station): Fahrwerk auf pos, Kurs heading */
+  function placeOn(pos, heading = 0) {
+    s.wp.x = pos.x; s.wp.y = pos.y; s.wp.z = pos.z;
+    ter().upAt(s.wp, lup);
+    s.wp.x += lup.x * CLEAR; s.wp.y += lup.y * CLEAR; s.wp.z += lup.z * CLEAR;
+    frameAt(lup, s.q).multiply(qa.setFromAxisAngle(UP, heading));
     s.vel.set(0, 0, 0); s.grounded = true; s.camInit = false; s.gearDown = true; s.gearT = 1;
   }
 
@@ -131,7 +145,7 @@ export function createShip(scene, terrainRef) {
   }
 
   return {
-    s, model: m.g, placeAt, fixed, frame,
+    s, model: m.g, placeAt, placeOn, fixed, frame,
     focus: () => s.wp,
     speed: () => s.vel.length() * s.scale,
     altitude: () => gap(),

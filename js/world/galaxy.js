@@ -3,6 +3,9 @@
    kurze Zusammenfassung (Lage, Sterntyp, Name); Planeten und Monde werden erst erzeugt, wenn man das
    System ansieht oder besucht (getSystem). Gleicher Seed → immer dasselbe Universum.
    System 0 ist das Heimatsystem, ein Paralleluniversum zu unserem Sonnensystem (mit „Erde“ und Luna).
+   Prompt 08: Jedes System hat mindestens einen Gasriesen mit Monden, einen Asteroidengürtel (einige Brocken
+   sind landbar, mit Bergbau-Aussenposten) und mindestens einen Kometen. Monde haben einen Bahnabstand (km),
+   Planeten einen Startwinkel ihrer Bahn – wo alles gerade steht, rechnet js/world/orbits.js.
    Läuft ohne three.js (später auch im Web Worker). Einheiten der Karte: Lichtjahre (ly). */
 import { rng, mixSeed } from '../core/rng.js';
 import { systemName, planetName, moonName, word } from './names.js';
@@ -117,6 +120,7 @@ function randomSystem(seed, s, factions) {
   const planets = [];
   let a = r.range(0.25, 0.5) * Math.sqrt(Math.max(0.1, lum)) * (s.binary ? 1.8 : 1);
   const used = [];
+  const tempAt = (au) => Math.round(278 * Math.pow(lum, 0.25) / Math.sqrt(au) - 273 + 25);
   for (let i = 0; i < n; i++) {
     a *= i ? r.range(1.45, 1.9) : 1;
     // Gleichgewichts-Temperatur (vereinfacht) in °C; weit draussen öfter Gasriesen
@@ -131,7 +135,91 @@ function randomSystem(seed, s, factions) {
     addMoons(r, seed, s, i, p, factions);
     planets.push(p);
   }
-  return { ...s, starInfo: st, lum, planets };
+  // Prompt 08: eigene Zufallsfolge, damit die bisherigen Planeten genau gleich bleiben
+  const r8 = rng(mixSeed(seed, s.id, 81));
+  const F = s.faction >= 0 ? factions[s.faction].name : null;
+  // Jedes System hat einen Gasriesen (wenn keiner entstanden ist: ein weiterer, äusserer Planet)
+  if (!planets.some((p) => p.type === 'gas')) {
+    const au = +(planets.at(-1).orbitAU * r8.range(1.5, 1.9)).toFixed(2), i = planets.length;
+    const g = makePlanet({ seed: mixSeed(seed, s.id, i, 31), name: planetName(r8, s.name, i), tempC: tempAt(au), orbitAU: au, big: true, faction: F });
+    addMoons(r8, seed, s, i, g, factions);
+    planets.push(g);
+  }
+  planets.forEach((p, i) => finishOrbits(r8, p, i));
+  // Jeder Gasriese hat eine Andock-Plattform hoch über den Wolken (dort betritt man ihn)
+  for (const p of planets) if (p.type === 'gas' && !p.stations.length) {
+    p.stations = [{ name: p.name + '-Dock', kind: 'plattform', altKm: 7.5, text: 'Andock-Plattform über den Wolkenbändern. Frachter tanken hier Gas.' }];
+  }
+  // Gürtel innen vor dem ersten Gasriesen, Kometen auf langen Ellipsen
+  const gi = planets.findIndex((p) => p.type === 'gas');
+  const inner = gi > 0 ? planets[gi - 1].orbitAU : planets[gi].orbitAU * 0.35;
+  const b0 = inner * 1.18, b1 = Math.max(planets[gi].orbitAU * 0.72, b0 * 1.35);
+  const belt = makeBelt(r8, seed, s, b0, b1, F);
+  const comets = Array.from({ length: r8() < 0.4 ? 2 : 1 }, (_, k) => makeComet(r8, seed, s, k, planets.at(-1).orbitAU, F));
+  return { ...s, starInfo: st, lum, planets, belt, comets };
+}
+
+/* Alle Körper eines Systems (Planeten, Monde, Gürtel-Brocken, Kometen) – für Suche und Himmel */
+export function systemBodies(sys) {
+  const list = [];
+  for (const p of sys.planets) { list.push(p); for (const m of p.moons) list.push(m); }
+  if (sys.belt) list.push(...sys.belt.rocks);
+  if (sys.comets) list.push(...sys.comets);
+  return list;
+}
+
+/* Bahn-Daten nachtragen: Startwinkel der Planeten (Grad), Abstand und Umlaufzeit der Monde */
+function finishOrbits(r, p, i) {
+  p.orbitDeg ??= +(r.range(0, 360)).toFixed(1);
+  p.moons.forEach((m, j) => {
+    m.parentName = p.name;
+    const k = p.type === 'gas' ? r.range(9, 18) * (1 + j * 0.55) : r.range(18, 34) * (1 + j * 0.5);
+    m.orbitKm ??= Math.round(p.radiusKm * k);
+    m.orbitDeg ??= +(r.range(0, 360)).toFixed(1);
+  });
+}
+
+/* Asteroidengürtel: Ring aus Gesteinsbrocken (au0 … au1), dazu 2–3 grosse, landbare Brocken */
+const ASTEROID_KINDS = [
+  { hue: 30, label: 'Eisenbrocken', ore: 'Eisen' }, { hue: 18, label: 'Kupferbrocken', ore: 'Kupfer' },
+  { hue: 45, label: 'Goldader', ore: 'Gold' }, { hue: 210, label: 'Titanfels', ore: 'Titan' },
+];
+function makeBelt(r, seed, s, au0, au1, faction, fixed = null) {
+  const name = fixed?.name || (s.home ? 'Splittergürtel' : word(r, 2, 2) + '-Gürtel');
+  const n = fixed?.rocks?.length || r.int(2, 3);
+  const rocks = [];
+  for (let k = 0; k < n; k++) {
+    const f = fixed?.rocks?.[k] || {};
+    const kind = ASTEROID_KINDS[(f.kind ?? r.int(0, ASTEROID_KINDS.length - 1))];
+    const a = makePlanet({
+      seed: mixSeed(seed, s.id, 900 + k), name: f.name || word(r, 2, 2), type: 'asteroid', tempC: -70,
+      orbitAU: +(au0 + (au1 - au0) * (0.2 + 0.6 * r())).toFixed(2), radiusKm: f.radiusKm || Math.round(r.range(18, 46)),
+      inhabitants: 'Bergleute und Händler', cities: [f.city || 'Bohrstation ' + word(r, 2, 2)], faction,
+      specials: ['Bergbau-Aussenposten', kind.label], history: f.history,
+    });
+    a.orbitDeg = +(r.range(0, 360)).toFixed(1);
+    a.ore = kind.ore;
+    rocks.push(a);
+  }
+  return { name, inner: +au0.toFixed(2), outer: +au1.toFixed(2), count: 2600, seed: mixSeed(seed, s.id, 960), rocks };
+}
+
+/* Komet: grosser, begehbarer Eisbrocken auf einer langen Ellipse. Umlauf in Spieltagen (gekürzt, damit man ihn
+   ziehen sieht), Perihel nahe am Stern, Aphel weit draussen. */
+function makeComet(r, seed, s, k, outerAU, faction, fixed = null) {
+  const f = fixed || {};
+  const c = makePlanet({
+    seed: mixSeed(seed, s.id, 950 + k), name: f.name || 'Komet ' + word(r, 2, 2), type: 'komet', tempC: -150,
+    orbitAU: 0, radiusKm: f.radiusKm || Math.round(r.range(24, 48)), inhabitants: false, faction,
+    history: f.history || 'Ein uralter Brocken aus Eis und Staub. Nahe am Stern beginnt er zu dampfen – dann zieht er zwei Schweife quer über den Himmel.',
+  });
+  c.comet = {
+    peri: f.peri ?? +r.range(0.45, 0.9).toFixed(2), apo: f.apo ?? +(outerAU * r.range(0.8, 1.2)).toFixed(1),
+    period: f.period ?? Math.round(r.range(28, 48)), phase: f.phase ?? +r().toFixed(3),
+    argDeg: f.argDeg ?? Math.round(r.range(0, 360)), incDeg: f.incDeg ?? +r.range(-18, 18).toFixed(1),
+  };
+  c.orbitAU = +((c.comet.peri + c.comet.apo) / 2).toFixed(2);
+  return c;
 }
 
 function addMoons(r, seed, s, i, p, factions) {
@@ -160,13 +248,15 @@ function homeSystem(seed, s, factions) {
     history: 'Die Wiege des Erdbunds – wie unsere Erde, nur grüner, wilder und voller Ruinen einer Zeit, an die sich niemand erinnert.' });
   erde.moons.push(P(20, { name: 'Luna', type: 'tot', moon: true, tempC: -20, radiusKm: 700, gravity: 0.17, dayH: 655, specials: ['Tiefe Krater', 'Sternenhimmel bei Tag'],
     inhabitants: 'Bewohner von Luna City', cities: ['Luna City'], history: 'Der Mond der Erde. Unter seinen Kuppeln liegt Luna City, die lauteste Stadt des Systems.' }));
+  erde.stations = [{ name: 'Station Orbis', kind: 'orbital', altKm: 420, text: 'Handels- und Wartungsstation im Orbit über dem Startgebiet. Landeplatz, Halle mit Aussicht.' }];
   const rubra = P(3, { name: 'Rubra', type: 'wueste', tempC: -5, orbitAU: 1.52, radiusKm: 1500, gravity: 0.38, dayH: 24.6, specials: ['Canyons in Rot und Ocker', 'Riesige Steinbögen'],
     inhabitants: 'Nomaden mit Gleitern', cities: ['Ocker-Furt'], history: 'Die rote Wüstenwelt. Zwischen ihren Steinbögen ziehen Karawanen von Gleitern.' });
   rubra.moons.push(P(30, { name: 'Phobe', type: 'tot', moon: true, tempC: -40, radiusKm: 300, inhabitants: false }));
   const selvara = P(4, { name: 'Selvara', type: 'dschungel', tempC: 30, orbitAU: 2.4, radiusKm: 3100, dayH: 19, specials: ['Baumriesen über 200 m', 'Lianenbrücken'],
     inhabitants: 'die Velari, ein freundliches Echsenvolk', cities: ['Velarheim'], history: 'Warm gehalten von einem dichten Wolkenmantel. In den Baumkronen wohnen die Velari.' });
   const jovaris = P(5, { name: 'Jovaris', type: 'gas', tempC: -140, orbitAU: 5.2, radiusKm: 18000, rings: true, specials: ['Riesensturm', 'Farbige Wolkenbänder'],
-    history: 'Ein Riese mit einem gewaltigen Sturmauge. Seine Monde sind eigene Welten.' });
+    history: 'Ein Riese mit einem gewaltigen Sturmauge. Seine Monde sind eigene Welten.',
+    stations: [{ name: 'Wolkenkrone', kind: 'plattform', altKm: 7.5, text: 'Andock-Plattform hoch über den Wolkenbändern. Schwebt auf Hubtriebwerken, hier tanken Frachter Gas.' }] });
   jovaris.moons.push(P(50, { name: 'Vitra', type: 'kristall', moon: true, tempC: -60, radiusKm: 1300, specials: ['Kristallfelder', 'Klingende Kristalltürme'],
     inhabitants: 'Kristallsammler', cities: ['Prisma'], history: 'Ein Mond aus Glas und Licht. Wer leise ist, hört die Türme klingen.' }));
   jovaris.moons.push(P(51, { name: 'Myzel', type: 'pilz', moon: true, tempC: 12, radiusKm: 1600, specials: ['Riesenpilze', 'Leuchtende Nächte'],
@@ -177,5 +267,19 @@ function homeSystem(seed, s, factions) {
     inhabitants: 'Fischer in Pfahldörfern', cities: ['Perlhafen'], history: 'Weit draussen und doch warm: Ein Ozean aus Licht, beheizt von seinem eigenen Kern.' });
   const nox = P(8, { name: 'Nox', type: 'exotisch', tempC: -30, orbitAU: 32, radiusKm: 1100, specials: ['Umgekehrte Wasserfälle', 'Leuchtende Nächte'],
     inhabitants: false, history: 'Der Rand des Systems. Auf Nox fliesst Wasser nach oben – niemand weiss, warum.' });
-  return { ...s, starInfo: STAR_TYPES.G, lum: 1, starName: 'Sonne', planets: [ignis, venyra, erde, rubra, selvara, jovaris, glacia, thalass, nox] };
+  const planets = [ignis, venyra, erde, rubra, selvara, jovaris, glacia, thalass, nox];
+  // Bahnen (Prompt 08): feste Startwinkel, Mondabstände so, dass die Monde am Himmel schön gross stehen
+  const deg = { Ignis: 40, Venyra: 316, Erde: 0, Rubra: 152, Selvara: 95, Jovaris: 228, Glacia: 300, Thalass: 20, Nox: 170 };
+  for (const p of planets) p.orbitDeg = deg[p.name];
+  const km = { Luna: 67000, Phobe: 21000, Vitra: 260000, Myzel: 410000 }, md = { Luna: 120, Phobe: 30, Vitra: 200, Myzel: 75 };
+  for (const p of planets) for (const m of p.moons) { m.orbitKm = km[m.name]; m.orbitDeg = md[m.name]; m.parentName = p.name; }
+  const r8 = rng(mixSeed(seed, 0, 81));
+  const belt = makeBelt(r8, seed, s, 2.85, 3.5, F, { name: 'Splittergürtel', rocks: [
+    { name: 'Kerbos', radiusKm: 42, kind: 0, city: 'Bohrstation Kerbos', history: 'Der grösste Brocken im Splittergürtel. Seine Eisenadern halten die Werften des Erdbunds am Laufen.' },
+    { name: 'Druse', radiusKm: 26, kind: 2, city: 'Goldgrube Druse', history: 'Ein kleiner, taumelnder Brocken voller Goldadern. Glücksritter aus dem ganzen System graben hier.' },
+    { name: 'Askara', radiusKm: 34, kind: 3, city: 'Askara-Mine', history: 'Dunkler Titanfels mit tiefen Kratern. Von hier sieht man Jovaris als hellen Stern und den Gürtel als Band.' },
+  ] });
+  const comets = [makeComet(r8, seed, s, 0, 32, F, { name: 'Komet Kalyx', radiusKm: 38, peri: 0.55, apo: 14, period: 36, phase: 0.06, argDeg: 25, incDeg: 9,
+    history: 'Der helle Komet des Sonnensystems. Alle 36 Tage zieht er an der Sonne vorbei und hängt dann mit zwei Schweifen über der Erde.' })];
+  return { ...s, starInfo: STAR_TYPES.G, lum: 1, starName: 'Sonne', planets, belt, comets };
 }

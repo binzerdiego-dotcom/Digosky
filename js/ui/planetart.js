@@ -101,7 +101,7 @@ function colorRow(J, j) {
       mixTo(R[0], smooth(0.75, 1.1, e) * 0.85);
       if (type === 'vulkan') { const vein = 1 - Math.abs(m * 2.2); if (vein > 0.86) mixTo([255, 120, 30], (vein - 0.86) / 0.14); }
       if (type === 'kristall') mixTo(A, smooth(0.38, 0.6, m) * 0.75);
-      if (type === 'tot') { const cr = nz.n3(x * 9, y * 9, z * 9); mixTo([c[0] * 0.65, c[1] * 0.65, c[2] * 0.65], smooth(0.45, 0.6, cr)); mixTo([255, 255, 255], smooth(0.62, 0.7, cr) * 0.15); }
+      if (type === 'tot' || type === 'asteroid' || type === 'komet') { const cr = nz.n3(x * 9, y * 9, z * 9); mixTo([c[0] * 0.65, c[1] * 0.65, c[2] * 0.65], smooth(0.45, 0.6, cr)); mixTo([255, 255, 255], smooth(0.62, 0.7, cr) * 0.15); }
     }
     if (type !== 'gas') {     // Polkappen: bei kalten Welten grösser, bei Eiswelten fast alles
       const capLat = type === 'eis' ? 0.3 : cold ? 0.8 : 0.93;
@@ -181,7 +181,7 @@ export function paintPlanet(p, size, rot = 0, target = null) {
   const d = cv._px;      // ein Bildpunkt = ein 32-Bit-Wert (ABGR), schneller als vier einzelne Bytes
   const pack = (r, g, b, a) => ((a << 24) | ((b > 255 ? 255 : b < 0 ? 0 : b) << 16) | ((g > 255 ? 255 : g < 0 ? 0 : g) << 8) | (r > 255 ? 255 : r < 0 ? 0 : r)) >>> 0;
   const sky = rgb(p.colors.sky[1]), cloud = rgb(p.colors.cloud), flat = rgb(p.colors.water && p.waterCover > 0.5 ? p.colors.water : p.colors.ground[1]);
-  const atm = p.type === 'tot' ? 0.12 : p.type === 'gas' ? 0.7 : 1;
+  const atm = p.type === 'tot' || p.type === 'komet' || p.type === 'asteroid' ? 0.08 : p.type === 'gas' ? 0.7 : 1;
   const glow = p.type === 'vulkan';
   const shift = 1 - ((rot / (Math.PI * 2)) % 1 + 1) % 1;      // Drehung um die Achse = Verschiebung der Länge
   const TW = t?.TW, TH = t?.TH;

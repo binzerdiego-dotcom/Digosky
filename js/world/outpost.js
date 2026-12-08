@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { rng, mixSeed } from '../core/rng.js';
 import { anchor, release } from '../core/origin.js';
 import { bake } from '../render/shapes.js';
-import { buildHabitat, buildFoundation, buildCrate, buildTerminal, buildTank, buildSolar, buildLamp } from '../models/outpost.js';
+import { buildHabitat, buildFoundation, buildCrate, buildTerminal, buildTank, buildSolar, buildLamp, buildDrillRig } from '../models/outpost.js';
 
 const CLEAR_RADIUS = 15;          // Freifläche um die Mitte (m)
 const sites = new WeakMap();      // Gelände → Platz (einmal berechnet)
@@ -42,7 +42,9 @@ export function outpostDist(terrain, p) {
   return Math.hypot(p.x - s.x, p.y - s.y, p.z - s.z);
 }
 
-export function createOutpost(scene, terrain) {
+/* opts.mining: Bergbau-Aussenposten (Asteroiden, Prompt 08) – zusätzlich ein Bohrturm mit Förderband hinter dem Wohnmodul
+   und Erzkisten */
+export function createOutpost(scene, terrain, opts = {}) {
   const s = outpostSite(terrain);
   const c = Math.cos(s.rot), sn = Math.sin(s.rot);
   // lokale Lage (lx, lz) → Welt; Drehung wie Object3D.rotation.y
@@ -87,6 +89,17 @@ export function createOutpost(scene, terrain) {
   place(buildSolar(), 5.8, -5.2, 0.1, null, [0.2, 0.2, 1.4]);
   place(buildLamp(), 3.4, 6.6, Math.PI, null, [0.15, 0.15, 3]);
   place(buildLamp(), -4.6, -5.8, 0, null, [0.15, 0.15, 3]);
+
+  if (opts.mining) {
+    // Bohrturm: waagrecht auf dem höchsten Punkt seiner Grundfläche, Förderband zeigt zur Seite des Postens
+    let top = -1e9;
+    for (const [lx, lz] of [[-2.3, -12.3], [2.3, -12.3], [-2.3, -7.7], [2.3, -7.7], [0, -10], [7.5, -10]]) top = Math.max(top, hAt(lx, lz));
+    place(buildDrillRig(), 0, -10, 0, top - 0.05, [2.3, 2.3, 0.35]);
+    solids.push({ ...solids.at(-1), hw: 0.3, hd: 0.3, top: top + 12 });
+    // Erzkisten am Ende des Förderbands
+    place(buildCrate(0x6a4a36, 1.3, 0.9, 1.0), 8.6, -8.9, 0.2, null, [0.7, 0.55, 0.9]);
+    place(buildCrate(0x5a6470, 1.1, 0.8, 0.9), 9.0, -11.2, -0.3, null, [0.6, 0.5, 0.8]);
+  }
 
   return {
     site: s, solids,
