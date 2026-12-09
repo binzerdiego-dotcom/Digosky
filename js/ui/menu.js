@@ -1,9 +1,11 @@
 /* Hauptmenü (Weiterspielen, Neue Welt, Welten, Einstellungen, Mitspielen) und Pausenmenü.
    Weltenliste (Prompt 12): Vorschaubild, Ort, Spielzeit; Welten spielen, umbenennen und löschen.
-   Die bewegte Szene dahinter steuert main.js (Zustand „menu“). */
+   Charakter-Editor (Prompt 13) auf der Seite „Neue Welt“: Anzug, Farbe, Haut, Frisur, Haare, Visier; die Figur
+   steht dabei rechts in der Szene (main.js). Die bewegte Szene dahinter steuert main.js (Zustand „menu“). */
 import { listWorlds, lastWorld, createWorld, deleteWorld, renameWorld, hasLegacySave, currentWorld } from '../core/save.js';
 import { device } from '../core/input.js';
 import { confirmTwice } from './widgets.js';
+import { SUITS, ACCENTS, SKINS, HAIRS, HAIR_COLORS, VISORS, DEFAULT_LOOK } from '../models/astronaut.js';
 
 const $ = (id) => document.getElementById(id);
 const menu = $('menu'), pause = $('pause');
@@ -20,9 +22,45 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 /* Wo man in dieser Welt zuletzt war (Station oder Planet) */
 const placeOf = (w) => w.data?.planet ? w.data.planet.station || w.data.planet.name : 'Noch nicht betreten';
 
+/* ---------- Charakter-Editor ---------- */
+let draft = { ...DEFAULT_LOOK };
+const hexCss = (c) => '#' + c.toString(16).padStart(6, '0');
+const ED = {
+  suit: { el: 'ed-suit', names: SUITS.map((x) => x.name) },
+  accent: { el: 'ed-accent', colors: ACCENTS },
+  skin: { el: 'ed-skin', colors: SKINS },
+  hair: { el: 'ed-hair', names: HAIRS },
+  hairColor: { el: 'ed-hairColor', colors: HAIR_COLORS },
+  visor: { el: 'ed-visor', names: VISORS.map((v) => v.name) },
+};
+function renderEditor() {
+  for (const k in ED) {
+    const e = ED[k], box = $(e.el);
+    box.innerHTML = e.names
+      ? e.names.map((n, i) => `<button type="button" class="btn${draft[k] === i ? ' on' : ''}" data-k="${k}" data-i="${i}">${n}</button>`).join('')
+      : e.colors.map((c, i) => `<button type="button" class="btn${draft[k] === i ? ' on' : ''}" style="--c:${hexCss(c)}" data-k="${k}" data-i="${i}" aria-label="Farbe ${i + 1}"></button>`).join('');
+  }
+  $('ed-hairColor').closest('.ed-row').style.opacity = draft.hair === 3 ? 0.45 : 1;
+}
+function setDraft(k, i) {
+  draft[k] = i;
+  for (const b of $(ED[k].el).children) b.classList.toggle('on', +b.dataset.i === i);
+  $('ed-hairColor').closest('.ed-row').style.opacity = draft.hair === 3 ? 0.45 : 1;
+  handlers.look?.({ ...draft });
+}
+/* Zufällige Figur (nur Aussehen, gehört nicht zur Welt – darum Math.random) */
+function randomDraft() {
+  const r = (n) => Math.floor(Math.random() * n);
+  draft = { suit: r(SUITS.length), accent: r(ACCENTS.length), skin: r(SKINS.length), hair: r(HAIRS.length), hairColor: r(HAIR_COLORS.length), visor: r(VISORS.length) };
+  renderEditor();
+  handlers.look?.({ ...draft });
+}
+
 function page(name) {
   for (const k in pages) pages[k].hidden = k !== name;
+  handlers?.editor?.(name === 'new');
   menu.classList.toggle('wide-side', name === 'worlds');
+  menu.classList.toggle('editing', name === 'new');
   $('menu-msg').textContent = '';
   if (name === 'worlds') renderWorlds();
   const first = pages[name].querySelector('input, .btn:not([hidden])');
@@ -109,12 +147,17 @@ export function menuTick() {
 export function initMenu(h) {
   handlers = h;
   $('btn-continue').onclick = () => { const w = lastWorld(); if (w) handlers.play(w.id); };
-  $('btn-new').onclick = () => { $('new-name').value = ''; page('new'); };
+  $('btn-new').onclick = () => { $('new-name').value = ''; draft = { ...DEFAULT_LOOK }; renderEditor(); handlers.look?.({ ...draft }); page('new'); };
+  $('menu-new').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-k]');
+    if (b) setDraft(b.dataset.k, +b.dataset.i);
+  });
+  $('ed-random').onclick = randomDraft;
   $('btn-worlds').onclick = () => page('worlds');
   $('btn-settings-main').onclick = () => handlers.settings();
   $('btn-multi').onclick = () => { $('menu-msg').textContent = 'Zusammen spielen kommt in einem späteren Update.'; };
   document.querySelectorAll('#menu .back').forEach((b) => (b.onclick = () => page('main')));
-  const create = () => { const w = createWorld($('new-name').value); handlers.play(w.id); };
+  const create = () => { const w = createWorld($('new-name').value, draft); handlers.play(w.id); };
   $('btn-create').onclick = create;
   $('new-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') create(); });
   $('world-list').addEventListener('click', (e) => {

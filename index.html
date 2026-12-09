@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DigoSky Beta 4.25</title>
+<title>DigoSky Beta 4.26</title>
 <link rel="preload" href="fonts/Nunito-Variable.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=4.25">
+<link rel="stylesheet" href="css/style.css?v=4.26">
 <script type="importmap">
 { "imports": { "three": "./lib/three/three.module.js", "three/addons/": "./lib/three/addons/" } }
 </script>
@@ -78,6 +78,7 @@
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 6 8.5 12l6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 4h4M7 7l.8 11.2A2 2 0 0 0 9.8 20h4.4a2 2 0 0 0 2-1.8L17 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M14.8 5.2l4 4M4.8 19.2l1-4.6L15.6 4.8a1.6 1.6 0 0 1 2.3 0l1.3 1.3a1.6 1.6 0 0 1 0 2.3L9.4 18.2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-dice" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="9" r="1.4" fill="currentColor"/><circle cx="15" cy="15" r="1.4" fill="currentColor"/><circle cx="15" cy="9" r="1.4" fill="currentColor"/><circle cx="9" cy="15" r="1.4" fill="currentColor"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5.5 12.5 4.2 4.2 8.8-9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="logo" viewBox="0 0 64 64">
       <defs><linearGradient id="lg-p" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd08a"/><stop offset="1" stop-color="#ff7a2f"/></linearGradient></defs>
@@ -107,6 +108,15 @@
       <label for="new-name">Name der Welt</label>
       <input id="new-name" maxlength="32" placeholder="z. B. Meine erste Welt" autocomplete="off">
       <p class="hint">Jede Welt hat ihren eigenen Seed: eigene Galaxie, eigene Landschaft. Du beginnst auf einem zufälligen, bewohnbaren Planeten.</p>
+      <div class="chared">
+        <div class="ed-head"><h3>Deine Figur</h3><button id="ed-random" class="btn sm" type="button"><svg class="ic"><use href="#i-dice"/></svg>Zufällig</button></div>
+        <div class="ed-row"><span class="ed-lbl">Anzug</span><div class="seg" id="ed-suit"></div></div>
+        <div class="ed-row"><span class="ed-lbl">Farbe</span><div class="swatches" id="ed-accent"></div></div>
+        <div class="ed-row"><span class="ed-lbl">Haut</span><div class="swatches" id="ed-skin"></div></div>
+        <div class="ed-row"><span class="ed-lbl">Frisur</span><div class="seg" id="ed-hair"></div></div>
+        <div class="ed-row"><span class="ed-lbl">Haare</span><div class="swatches" id="ed-hairColor"></div></div>
+        <div class="ed-row"><span class="ed-lbl">Visier</span><div class="seg" id="ed-visor"></div></div>
+      </div>
       <div class="row"><button class="btn back"><svg class="ic"><use href="#i-back"/></svg><span class="lbl">Zurück</span></button><button id="btn-create" class="btn primary"><span class="lbl">Welt erschaffen</span></button></div>
     </section>
     <section id="menu-worlds" class="card glass" hidden>
@@ -198,6 +208,6 @@
 </div>
 
 <noscript>DigoSky braucht JavaScript.</noscript>
-<script type="module" src="js/main.js?v=4.25"></script>
+<script type="module" src="js/main.js?v=4.26"></script>
 </body>
 </html>

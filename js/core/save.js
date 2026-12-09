@@ -61,13 +61,14 @@ export const getWorld = (id) => store.worlds.find((w) => w.id === id) || null;
 export const lastWorld = () => getWorld(store.lastWorld);
 export const currentWorld = () => current;
 
-export function createWorld(name) {
+export function createWorld(name, look = null) {
   const now = Date.now();
   const w = {
     id: 'w' + now.toString(36) + Math.floor(Math.random() * 1e6).toString(36),
     name: (name || '').trim() || 'Welt ' + (store.worlds.length + 1),
     seed: newWorldSeed(),
     created: now, updated: now, playTime: 0,
+    look: look ? { ...look } : null,     // Aussehen der Figur (Charakter-Editor, Prompt 13)
     data: null,
   };
   store.worlds.push(w);

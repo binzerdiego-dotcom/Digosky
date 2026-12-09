@@ -1,6 +1,6 @@
 /* DigoSky – Einstieg. Verbindet Kern (Zustände, Schleife, Spielstand), Grafik, Welt, Spieler und Oberfläche. */
 import * as THREE from 'three';
-import { VERSION } from './core/version.js?v=4.25';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
+import { VERSION } from './core/version.js?v=4.26';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
 import { bus } from './core/bus.js';
 import { game, defineState, setState, setPaused, inGame, stateFixed, stateFrame } from './core/state.js';
 import { startLoop } from './core/loop.js';
@@ -150,7 +150,20 @@ function solidsNear(p) {
   return NO_SOLIDS;
 }
 const stationAt = (p) => stations.find((st) => st.near(p)) || null;
-const foot = createFoot(scene, terrainRef, solidsNear);
+/* Das Schiff als Hindernis für die Verfolgerkamera zu Fuss: Kugeln entlang des Rumpfs und auf den Flügeln */
+const SHIP_BLOCK = [[0, 0, -3], [0, 0, -1.5], [0, 0, 0], [0, 0, 1.5], [0, 0, 3], [-1.4, -0.1, 2], [1.4, -0.1, 2], [-2.6, -0.3, 0.7], [2.6, -0.3, 0.7]];
+const shipBlockers = SHIP_BLOCK.map(() => ({ x: 0, y: 0, z: 0, r: 1.05 })), sbV = new THREE.Vector3();
+function shipBlock() {
+  const s = ship.s;
+  if (Math.hypot(s.wp.x - foot.p.wp.x, s.wp.y - foot.p.wp.y, s.wp.z - foot.p.wp.z) > 25) return [];
+  SHIP_BLOCK.forEach(([x, y, z], i) => {
+    sbV.set(x, y, z).applyQuaternion(s.q);
+    const b = shipBlockers[i];
+    b.x = s.wp.x + sbV.x; b.y = s.wp.y + sbV.y; b.z = s.wp.z + sbV.z; b.r = Math.abs(x) > 2 ? 0.6 : 1.05;
+  });
+  return shipBlockers;
+}
+const foot = createFoot(scene, terrainRef, solidsNear, () => shipBlock());
 /* Wind fürs Schiff: Stärke aus dem Wetter, Richtung fest (wie die Wolken), in die Bodenebene gelegt */
 const WIND_DIR = new THREE.Vector3(1, 0, 0.35).normalize();
 function windAt(up, out) {
@@ -305,6 +318,41 @@ function menuSceneAtOutpost() {
   menuCam.r = 21; menuCam.h = 4.5;
 }
 
+/* Charakter-Editor (Prompt 13): Die Figur steht neben dem Aussenposten, die Kamera rückt nah heran
+   (Figur rechts neben dem Fenster, langsam um sie herum schwenkend). */
+const editor = { on: false, t: 0, spot: null, yaw: 0 };
+const edLocal = new THREE.Vector3();
+function editorFrame(dt) {
+  editor.t += dt;
+  const t = terrainRef.current, o = outpostSite(t);
+  if (!editor.spot) {
+    // Platz zwischen Startpunkt und Landefeld, Blick vom Schiff weg (Schiff und Posten im Hintergrund)
+    const sp = o.spawn, pd = o.pad;
+    editor.spot = { x: sp.x + (pd.x - sp.x) * 0.35, y: 0, z: sp.z + (pd.z - sp.z) * 0.35 };
+    editor.yaw = Math.atan2(sp.x - pd.x, sp.z - pd.z);
+  }
+  const f = editor.spot;
+  f.y = t.heightAt(f.x, f.z);
+  updateOrigin(f);
+  const side = document.querySelector('.menu-side').getBoundingClientRect().right;
+  setViewShift(innerWidth > 700 ? Math.min(0.3, side / innerWidth * 0.5) : 0);
+  // Figur dreht sich sacht hin und her, Kamera vor ihr auf Brusthöhe
+  const fy = editor.yaw + Math.sin(editor.t * 0.35) * 0.45;
+  foot.preview(dt, f, fy);
+  const a = editor.yaw + 0.25, dist = 2.9;
+  camW.x = f.x + Math.sin(a) * dist; camW.z = f.z + Math.cos(a) * dist;
+  camW.y = Math.max(t.heightAt(camW.x, camW.z) + 0.6, f.y + 1.35);
+  camera.position.set(camW.x - origin.x, camW.y - origin.y, camW.z - origin.z);
+  toLocal({ x: f.x, y: f.y + 1.08, z: f.z }, edLocal);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(edLocal);
+  setLocalUp(upV.set(0, 1, 0));
+  weather.update(dt, f, day.day, 16.3, performance.now() / 1000);
+  t.update(f); veg.update(f); rocks.update(f); ruins.update(f); grass.update(f);
+  ship.frame(dt, false);
+  followCamera(edLocal);
+}
+
 defineState('menu', {
   enter() {
     foot.show(false); ship.model.visible = true;
@@ -312,9 +360,10 @@ defineState('menu', {
     day.setHourAt(UP_START, 16.3);        // Hauptmenü: immer später Nachmittag mit warmem Licht
     weather.force('klar');                // … und schönes Wetter mit ein paar Wolken
   },
-  exit() { showMenu(false); setViewShift(0); },
+  exit() { showMenu(false); setViewShift(0); editor.on = false; },
   frame(dt) {
     menuCam.t += dt;
+    if (editor.on) { editorFrame(dt); return; }
     // Szene rechts neben die Knopfspalte schieben (je schmaler das Fenster, desto mehr)
     const side = document.querySelector('.menu-side').getBoundingClientRect().right;
     if (side > 0) setViewShift(innerWidth > 700 ? Math.min(0.3, side / innerWidth * 0.5) : 0);   // bleibt, solange ein Unterfenster offen ist
@@ -357,14 +406,15 @@ defineState('foot', {
     footEffects(dt);
     downTick(dt);
     hud.setVitals(foot.vitals.v, dt);
-    if (foot.vitals.v.down) { hud.setHint(''); return; }
+    if (foot.vitals.v.down || foot.boarding()) { hud.setHint(''); return; }
     const near = ship.distTo(foot.p.wp) < 7;
     // Abbauen läuft nur, wenn das Spiel nicht pausiert ist (in der Pause ist dt = 0)
     const mineHint = dt > 0 ? mining.frame(dt, label('mine')) : '';
     hud.setMining(mining.status());
     const hullTxt = ship.s.hull < 1 ? ` · Rumpf ${Math.round(ship.s.hull * 100)} %` : '';
     hud.setHint(near ? K('interact') + ' Einsteigen' + hullTxt : mineHint);
-    if (near && hit('interact')) { startCamBlend(); setState('ship'); return; }
+    // Einsteigen (Prompt 13): kurzer Sprung auf den Sitz, dann übernimmt das Schiff
+    if (near && hit('interact')) { mining.stop(); hud.setMining(null); foot.board(ship.s, () => { startCamBlend(); setState('ship'); }); return; }
     if (hit('inventory')) { openInv(); return; }
     if (hit('map')) setState('map');
   },
@@ -383,13 +433,14 @@ function openInv() {
 }
 
 defineState('ship', {
-  enter(data) { foot.show(false); ship.model.visible = true; if (!data?.keepCam) ship.resetCam(); gearWarnT = 0; deckOf = null; },
+  enter(data) { ship.model.visible = true; if (!data?.keepCam) ship.resetCam(); gearWarnT = 0; deckOf = null; },
   exit() { hud.showShip(false); hud.showLanding(null); reentry.hide(); setFlight({ on: false }); ship.frame(0, false); },
   fixed(dt) { ship.fixed(dt, true); },
   frame(dt) {
     beginFrame(ship.focus(), dt);
     ship.frame(dt, true);
     const s = ship.s;
+    foot.seated(dt, s, s.camMode !== 'cockpit');      // Figur sitzt im Cockpit (sichtbar mit Verfolgerkamera)
     reentry.update(dt, ship.model.position, s.vel, s.heat);
     setFlight({ on: dt > 0, thrust: s.thrust, speed: ship.speed(), air: s.air, heat: s.heat }, dt);
     hud.showShip(true, { kmh: ship.speed() * 3.6, alt: ship.altitude(), zone: s.zone, heat: s.heat });
@@ -423,6 +474,7 @@ defineState('ship', {
     if (ex && hit('interact')) {
       startCamBlend();
       placeBesideShip();
+      foot.hopOut();
       setState('foot');
     }
   },
@@ -555,6 +607,7 @@ defineState('hyper', {
   frame(dt) {
     beginFrame(ship.focus(), dt);
     hyper.frame(dt);
+    foot.seated(dt, ship.s, ship.s.camMode !== 'cockpit');
   },
 });
 
@@ -743,6 +796,7 @@ let safeMoved = false;
 function play(id) {
   const w = save.openWorld(id);
   if (!w) return;
+  foot.setLook(w.look);                  // Aussehen der Figur (Charakter-Editor, Prompt 13)
   const d = w.data;
   removedAll = d?.removed && typeof d.removed === 'object' ? d.removed : {};
   restoreInventory(d?.inv);
@@ -799,7 +853,8 @@ document.addEventListener('pointerlockchange', () => {
   if (!locked() && inGame() && !game.paused && game.state !== 'map') pauseGame(true);
 });
 canvas.addEventListener('click', () => { if (inGame() && !game.paused) lockPointer(); });
-initMenu({ play, resume: () => pauseGame(false), quit: quitToMenu, settings: openSettings });
+initMenu({ play, resume: () => pauseGame(false), quit: quitToMenu, settings: openSettings,
+  editor: (on) => { editor.on = on; editor.t = 0; editor.spot = null; foot.show(on); }, look: (l) => foot.setLook(l) });
 // Versionsnummer in der Fusszeile kommt von hier (main.js und version.js werden mit Kennung immer frisch geladen)
 document.querySelectorAll('.ver').forEach((e) => (e.textContent = VERSION));
 initControls();

@@ -17,8 +17,8 @@ Sprache des Spiels, der Code-Kommentare und der Commits ist **Deutsch**.
   - `js/core/` – Version, Zustandsmaschine (`state.js`), Spielschleife mit festem Physik-Takt (`loop.js`), Ereignis-Bus (`bus.js`), Zufall mit Seed (`rng.js`), Simplex-Rauschen (`noise.js`), Floating Origin (`origin.js`), Eingabe (`input.js`, Aktionen mit Umbelegen und Gamepad), Spielstand (`save.js`)
   - `js/render/` – Renderer, Licht, Himmel, später Nachbearbeitung
   - `js/world/` – Gelände, Pflanzen, Planeten
-  - `js/models/` – fertige Modelle aus dem Baukasten (Schiff, Aussenposten); Formen in `js/render/shapes.js`, Materialien in `js/render/materials.js`, Regeln in `docs/STIL.md`
-  - `js/player/` – Figur zu Fuss, Schiff
+  - `js/models/` – fertige Modelle aus dem Baukasten (Schiff, Aussenposten, Spielfigur `astronaut.js`); Formen in `js/render/shapes.js`, Materialien in `js/render/materials.js`, Regeln in `docs/STIL.md`
+  - `js/player/` – Figur zu Fuss (`foot.js`, Animationen in `anim.js`), Schiff
   - `js/ui/` – Menüs und HUD (HTML/CSS, Stil in `css/style.css`, Regeln in `docs/STIL.md` Abschnitt 9); Unterfenster über `screens.js`, Gamepad-Bedienung über `padnav.js`
   - `js/audio/` – Klänge, im Browser erzeugt (WebAudio, keine Dateien)
   - geplant: `js/npc/`, `js/net/` (erst anlegen, wenn sie gebraucht werden)

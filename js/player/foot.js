@@ -1,5 +1,7 @@
-/* Zu Fuss: einfache Platzhalter-Figur (runde Formen) mit Laufen, Sprinten, Springen, Jetpack, Ducken, Schlagen,
-   Ergeben und Verfolgerkamera. Tasten kommen als Aktionen aus input.js. Die richtige Spielfigur kommt in Prompt 13.
+/* Zu Fuss: Spielfigur (Modell models/astronaut.js, Animationen anim.js) mit Laufen, Sprinten, Springen, Jetpack,
+   Ducken, Schlagen, Ergeben, Tanzen, Telefonieren, Einsteigen und Sitzen im Cockpit. Tasten kommen als Aktionen aus input.js.
+   Prompt 13: Kamera wahlweise in Ich-Sicht (im Helm, Kopf ausgeblendet) oder dahinter; die Verfolgerkamera geht
+   nicht durch Bauten und Hügel (Strahl gegen die Kästen und Höhenproben, rückt schnell heran, gleitet langsam zurück).
    Prompt 11: Leben und Ausdauer (vitals.js). Sprinten kostet Ausdauer; Stürze, Lava und Säure kosten Leben.
    Jetpack ohne Treibstoff: zweimal springen schaltet es ein, halten = steigen, loslassen = gleiten (langsam
    sinken, gut lenkbar); beim Aufsetzen geht es aus. Düsenflammen sind ein eigener Shader (jetflame).
@@ -8,14 +10,15 @@
    Geschwindigkeit, Blickrichtung und Kamera rechnen in diesem Rahmen – so läuft man einmal um den Planeten,
    ohne dass sich an den Polen oder auf der Unterseite etwas verdreht. */
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { held, hit, twice, axis, look, steps, rumble } from '../core/input.js';
-import { toLocal, wpos } from '../core/origin.js';
+import { toLocal, wpos, origin } from '../core/origin.js';
 import { camera } from '../render/renderer.js';
 import { collideSolids } from '../world/outpost.js';
 import { tangentBasis } from '../world/sphere.js';
 import { createVitals } from './vitals.js';
 import { createJetFlames } from '../render/jetflame.js';
+import { buildAstronaut, disposeAstronaut, NOZZLES, EYE, normLook } from '../models/astronaut.js';
+import { createAnimator, CLIP_NAMES } from './anim.js';
 
 const WALK = 4.4, SPRINT = 8.5, CROUCH = 2.2, ACC = 14, AIR_ACC = 3, GRAV = 18, JUMP = 6.6;
 const JET = 27, JET_MAX_UP = 7.5;        // Jetpack: Schubbeschleunigung, höchste Steiggeschwindigkeit
@@ -25,6 +28,10 @@ const FALL_SAFE = 13, FALL_DMG = 9;      // Sturz: ab dieser Aufprall-Geschwindi
 const LAVA_DPS = 34, ACID_DPS = 16;      // Schaden pro Sekunde auf Lava bzw. in Säure
 const tmp = new THREE.Vector3(), up = new THREE.Vector3(), cur = new THREE.Vector3(), qa = new THREE.Quaternion();
 const camW = { x: 0, y: 0, z: 0 };
+const SEAT = new THREE.Vector3(0, -0.96, -1.3);    // Fusspunkt der sitzenden Figur im Schiff (Schiffs-Rahmen, Nase = -Z); Helm reicht in die Kanzel
+const BOARD_TIME = 0.8;                            // Einsteigen dauert so lange (s)
+const smooth01 = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const Y = new THREE.Vector3(0, 1, 0), basisM = new THREE.Matrix4(), e1 = [0, 0, 0], e2 = [0, 0, 0];
 
 /* Rahmen am Ort: X = e1, Y = oben, Z = e2 (Tangentenrahmen aus sphere.js) */
@@ -34,37 +41,25 @@ export function frameAt(upv, out) {
   return out.setFromRotationMatrix(basisM);
 }
 
-const NOZZLE_X = [-0.13, 0.13], NOZZLE_Y = 0.8;     // Düsen-Austritt im Modell der Figur
-function buildFigure() {
-  const g = new THREE.Group();
-  const suit = new THREE.MeshStandardMaterial({ color: 0xf2efe6, roughness: 0.6 });
-  const accent = new THREE.MeshStandardMaterial({ color: 0xff9a3c, roughness: 0.5 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x3a4a5a, roughness: 0.4 });
-  const visor = new THREE.MeshStandardMaterial({ color: 0x5ad1ff, roughness: 0.15, metalness: 0.3, emissive: 0x0d3a52 });
-  const add = (geo, mat, x, y, z, parent = g) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
-  add(new THREE.CapsuleGeometry(0.34, 0.5, 6, 16), suit, 0, 1.05, 0);                    // Rumpf
-  add(new THREE.TorusGeometry(0.3, 0.06, 8, 24).rotateX(Math.PI / 2), accent, 0, 0.92, 0); // Gürtel
-  const head = add(new THREE.SphereGeometry(0.3, 24, 16), suit, 0, 1.68, 0);              // Helm
-  add(new THREE.SphereGeometry(0.22, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.5).rotateX(Math.PI / 2), visor, 0, 0, 0.14, head).scale.set(1, 0.8, 0.7);
-  add(new RoundedBoxGeometry(0.46, 0.56, 0.24, 3, 0.09), accent, 0, 1.15, -0.3);           // Rucksack
-  // Zwei Düsen unter dem Rucksack (dunkles Metall, innen leicht glühend) und ihre Flammen
-  const metal = new THREE.MeshStandardMaterial({ color: 0x4a525c, roughness: 0.35, metalness: 0.8 });
-  for (const x of NOZZLE_X) {
-    add(new THREE.CylinderGeometry(0.062, 0.085, 0.13, 16, 1, true), metal, x, NOZZLE_Y + 0.065, -0.3);
-    add(new THREE.TorusGeometry(0.075, 0.016, 6, 16).rotateX(Math.PI / 2), dark, x, NOZZLE_Y + 0.005, -0.3);
+/* blockers(): weitere Hindernisse für die Kamera als Kugeln [{ x, y, z, r }] in Welt-Koordinaten (z. B. das Schiff) */
+export function createFoot(scene, terrainRef, solids = () => [], blockers = () => []) {
+  let fig = null, flames = null, figLook = normLook(null), shown = false;
+  const handItems = [];                // Dinge in der rechten Hand (Abbau-Laser), überleben einen Umbau der Figur
+  function rebuild() {
+    if (fig) { scene.remove(fig.g); disposeAstronaut(fig); }
+    fig = buildAstronaut(figLook);
+    flames = flames || createJetFlames(NOZZLES);
+    fig.J.chest.add(flames.group);
+    for (const o of handItems) fig.hands.R.add(o);
+    fig.g.visible = shown;
+    scene.add(fig.g);
+    anim?.setFigure(fig);
   }
-  const flames = createJetFlames(NOZZLE_X.map((x) => [x, NOZZLE_Y, -0.3]));
-  g.add(flames.group);
-  const limb = (r, l) => new THREE.CapsuleGeometry(r, l, 4, 10).translate(0, -l / 2 - r * 0.5, 0);
-  const mkJoint = (x, y, geo, mat) => { const p = new THREE.Group(); p.position.set(x, y, 0); g.add(p); add(geo, mat, 0, 0, 0, p); return p; };
-  const armL = mkJoint(0.44, 1.38, limb(0.1, 0.5), suit), armR = mkJoint(-0.44, 1.38, limb(0.1, 0.5), suit);
-  const legL = mkJoint(0.16, 0.78, limb(0.12, 0.5), dark), legR = mkJoint(-0.16, 0.78, limb(0.12, 0.5), dark);
-  return { g, armL, armR, legL, legR, flames };
-}
-
-export function createFoot(scene, terrainRef, solids = () => []) {
-  const fig = buildFigure();
-  scene.add(fig.g);
+  let anim = null;
+  rebuild();
+  anim = createAnimator(fig);
+  const targets = Object.fromEntries(CLIP_NAMES.map((n) => [n, 0])), over = { punch: 0, aim: 0, phone: 0, surrender: 0 };
+  const lookAt = { yaw: 0, pitch: 0 };
   const p = {
     wp: wpos(0, 0, 0), vx: 0, vy: 0, vz: 0,       // Geschwindigkeit im Rahmen der Figur (vy = nach oben)
     frame: new THREE.Quaternion(),
@@ -76,6 +71,11 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     sprinting: false,
     crouch: false, punchT: 0, hands: false,
     aim: null,                    // Welt-Punkt, auf den die Figur den Abbau-Laser richtet (07c), sonst null
+    view: 'third',                // Kamera: 'third' (dahinter) oder 'first' (Ich-Sicht)
+    camCur: 6, camH: 1.5,         // Kamera-Abstand nach Hindernissen, Höhe des Blickpunkts
+    dance: false, phone: false,   // Tanzen, Telefonieren
+    landT: 1, landAmp: 0,         // Einfedern nach dem Landen
+    board: null,                  // Einsteigen läuft: { t, from, to(), yaw0, done }
   };
   const ter = () => terrainRef.current;
   const vitals = createVitals();
@@ -96,7 +96,7 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     ter().surfacePoint(d[0], d[1], d[2], p.wp);
     frameAt(up.set(d[0], d[1], d[2]), p.frame);
     p.vx = p.vy = p.vz = 0; p.yaw = yaw; p.camYaw = yaw + Math.PI; p.grounded = true;   // Kamera hinter der Figur
-    p.jet = p.jetOn = p.hands = false; p.jetK = 0;
+    p.jet = p.jetOn = p.hands = false; p.jetK = 0; p.board = null; p.dance = false; p.camCur = p.camDist;
   }
 
   /* Genau an eine Welt-Position stellen (Deck einer Station, Prompt 08); „oben“ von der Planetenmitte weg */
@@ -105,7 +105,7 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     ter().upAt(p.wp, up);
     frameAt(up, p.frame);
     p.vx = p.vy = p.vz = 0; p.yaw = yaw; p.camYaw = yaw + Math.PI; p.grounded = true;
-    p.jet = p.jetOn = p.hands = false; p.jetK = 0;
+    p.jet = p.jetOn = p.hands = false; p.jetK = 0; p.board = null; p.dance = false; p.camCur = p.camDist;
   }
 
   /* Höhe der Füsse über dem Boden (m), Bauten am Aussenposten mitgerechnet. Schiebt die Figur aus Kästen. */
@@ -138,6 +138,7 @@ export function createFoot(scene, terrainRef, solids = () => []) {
   }
 
   function fixed(dt) {
+    if (p.board) return;                             // Einsteigen: Bewegung kommt aus frame()
     if (vitals.v.down) { p.vx = p.vz = 0; p.jet = p.jetOn = false; }
     realign();
     let f = axis('moveB', 'moveF'), s = axis('moveL', 'moveR');
@@ -177,6 +178,7 @@ export function createFoot(scene, terrainRef, solids = () => []) {
       if (p.vy < -9) rumble(0.6, 0.3, 140);
       // Sturz: Aufprall-Tempo über der sicheren Grenze kostet Leben (im Wasser nicht)
       if (!p.swim && -p.vy > FALL_SAFE) { vitals.damage((-p.vy - FALL_SAFE) * FALL_DMG, 'Sturz'); rumble(0.9, 0.6, 260); }
+      if (!p.grounded && p.vy < -3) { p.landT = 0; p.landAmp = Math.min(1, (-p.vy - 2) / 9); }
       lift(-gap); p.vy = Math.max(0, p.vy); p.grounded = true; p.jet = false;
     }
     else if (gap > 0.25) p.grounded = false;
@@ -190,6 +192,8 @@ export function createFoot(scene, terrainRef, solids = () => []) {
       tmp.set(p.aim.x - p.wp.x, p.aim.y - p.wp.y, p.aim.z - p.wp.z).applyQuaternion(qa.copy(p.frame).invert());
       let d = Math.atan2(tmp.x, tmp.z) - p.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
       p.yaw += d * Math.min(1, dt * 14);
+    } else if (p.view === 'first') {
+      p.yaw = p.camYaw + Math.PI;                    // Ich-Sicht: Körper schaut immer in Blickrichtung
     } else if (p.speed > 0.3) {
       const want = Math.atan2(p.vx, p.vz);
       let d = want - p.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -197,43 +201,144 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     }
   }
 
+  /* Strahl vom Blickpunkt zur Kamera gegen die Kästen der Bauten (dort ist „oben“ +Y): erster Treffer (m) */
+  function rayBoxes(o, d, maxD) {
+    let best = maxD;
+    for (const b of solids(o)) {
+      const dx = o.x - b.x, dz = o.z - b.z;
+      const ox = dx * b.c - dz * b.s, oz = dx * b.s + dz * b.c, oy = o.y;
+      const vx = d.x * b.c - d.z * b.s, vz = d.x * b.s + d.z * b.c, vy = d.y;
+      let t0 = 0, t1 = best, ok = true;
+      for (const [os, vs, lo, hi] of [[ox, vx, -b.hw, b.hw], [oy, vy, b.bottom, b.top], [oz, vz, -b.hd, b.hd]]) {
+        if (Math.abs(vs) < 1e-6) { if (os < lo || os > hi) { ok = false; break; } continue; }
+        let a = (lo - os) / vs, c = (hi - os) / vs;
+        if (a > c) [a, c] = [c, a];
+        t0 = Math.max(t0, a); t1 = Math.min(t1, c);
+        if (t0 > t1) { ok = false; break; }
+      }
+      if (ok && t0 > 0) best = Math.min(best, t0);        // Blickpunkt im Kasten selbst: nicht zählen
+    }
+    // Kugeln (Schiff): Strahl-Kugel-Schnitt
+    for (const k of blockers()) {
+      const ox = o.x - k.x, oy = o.y - k.y, oz = o.z - k.z;
+      const bq = ox * d.x + oy * d.y + oz * d.z, c = ox * ox + oy * oy + oz * oz - k.r * k.r;
+      if (c < 0) continue;                                  // Blickpunkt in der Kugel: nicht zählen
+      const disc = bq * bq - c;
+      if (disc > 0) { const t = -bq - Math.sqrt(disc); if (t > 0) best = Math.min(best, t); }
+    }
+    return best;
+  }
+
+  /* Ziel-Gewichte der Animationen aus dem Zustand der Figur */
+  function animTargets() {
+    for (const n of CLIP_NAMES) targets[n] = 0;
+    const v = p.speed;
+    if (vitals.v.down) targets.down = 1;
+    else if (p.board) targets.board = 1;
+    else if (p.swim) targets.swim = 1;
+    else if (!p.grounded) {
+      if (p.jetOn) targets.jet = 1;
+      else if (p.jet) targets.glide = 1;
+      else { const up1 = smooth01(-4, 2, p.vy); targets.jumpUp = up1; targets.fall = 1 - up1; }
+    } else if (p.crouch) {
+      const m = smooth01(0.2, 1, v);
+      targets.crouchWalk = m; targets.crouch = 1 - m;
+    } else {
+      const move = smooth01(0.15, 1.2, v), run = smooth01(3, 6.5, v);
+      targets.run = run; targets.walk = move * (1 - run);
+      if (p.dance && v < 0.3) targets.dance = 1; else targets.idle = 1 - move;
+    }
+    over.punch = p.punchT > 0 ? 1 : 0;
+    over.aim = p.aim ? 1 : 0;
+    over.phone = p.phone && !p.aim && !p.hands && !vitals.v.down ? 1 : 0;
+    over.surrender = p.hands ? 1 : 0;
+  }
+
+  /* Figur animieren (gemeinsam für zu Fuss, Sitzen und Vorschau) */
+  function animate(dt, look) {
+    const ctx = anim.ctx;
+    ctx.punch = 1 - p.punchT / 0.35;
+    const lv = tmp.set(p.vx, 0, p.vz).applyAxisAngle(Y, -p.yaw);
+    ctx.lean = Math.max(-0.6, Math.min(0.6, lv.z / 9)); ctx.side = Math.max(-0.5, Math.min(0.5, -lv.x / 9));
+    p.landT += dt;
+    const landK = p.landT < 0.45 ? Math.sin(p.landT / 0.45 * Math.PI) ** 0.7 * p.landAmp : 0;
+    anim.update(dt, targets, over, landK, look);
+    fig.phone.visible = anim.overlay.phone > 0.3;
+  }
+
   function frame(dt) {
+    const down = vitals.v.down;
     // Einmal-Aktionen (pro Bild abgefragt)
-    if (twice('jump') && !p.grounded && !p.jet) { p.jet = true; rumble(0.3, 0.5, 160); }
-    if (hit('punch') && p.punchT <= 0 && !p.hands) { p.punchT = 0.35; rumble(0.2, 0.6, 90); }
-    if (hit('surrender')) p.hands = !p.hands;
-    if (p.hands && (Math.abs(axis('moveB', 'moveF')) > 0.5 || Math.abs(axis('moveL', 'moveR')) > 0.5)) p.hands = false;
+    if (!p.board && !down) {
+      if (twice('jump') && !p.grounded && !p.jet) { p.jet = true; rumble(0.3, 0.5, 160); }
+      if (hit('punch') && p.punchT <= 0 && !p.hands) { p.punchT = 0.35; p.dance = false; rumble(0.2, 0.6, 90); }
+      if (hit('surrender')) { p.hands = !p.hands; p.dance = false; }
+      if (hit('dance')) { p.dance = !p.dance; p.hands = false; }
+      if (hit('phone')) p.phone = !p.phone;
+      if (hit('camera')) setView(p.view === 'first' ? 'third' : 'first');
+      const moving = Math.abs(axis('moveB', 'moveF')) > 0.5 || Math.abs(axis('moveL', 'moveR')) > 0.5;
+      if (moving) { p.hands = false; p.dance = false; }
+      if (!p.grounded || p.crouch) p.dance = false;
+    }
     p.punchT = Math.max(0, p.punchT - dt);
     const m = look(dt);
     p.camYaw -= m.dx * 0.0024;
-    p.camPitch = Math.max(-0.5, Math.min(1.25, p.camPitch + m.dy * 0.0022));
+    const fp = p.view === 'first';
+    p.camPitch = Math.max(fp ? -1.35 : -0.5, Math.min(fp ? 1.4 : 1.25, p.camPitch + m.dy * 0.0022));
     const z = steps('zoomOut') - steps('zoomIn');
-    p.camDist = Math.max(2.5, Math.min(14, p.camDist * (1 + z * 0.1)));
-    // Figur zeichnen
+    if (z > 0 && fp) setView('third');
+    else if (z < 0 && !fp && p.camDist <= 2.5) setView('first');      // ganz heranzoomen → Ich-Sicht
+    else p.camDist = Math.max(2.5, Math.min(14, p.camDist * (1 + z * 0.1)));
+    if (p.board) boardStep(dt);
+    // Schrittakt: ein ganzer Takt = zwei Schritte, Schrittlänge wächst mit dem Tempo
+    if (p.grounded) anim.ctx.ph += dt * p.speed / (1.1 + 0.4 * p.speed) * Math.PI * 2;
+    // Figur aufstellen und animieren
     toLocal(p.wp, fig.g.position);
     fig.g.quaternion.copy(p.frame).multiply(qa.setFromAxisAngle(Y, p.yaw));
-    p.phase += dt * (p.grounded ? p.speed * 1.9 : 0);
-    const sw = Math.sin(p.phase) * Math.min(1, p.speed / 4) * 0.7;
-    fig.legL.rotation.x = sw; fig.legR.rotation.x = -sw; fig.armL.rotation.x = -sw * 0.8; fig.armR.rotation.x = sw * 0.8;
-    if (!p.grounded) { fig.legL.rotation.x = 0.4; fig.legR.rotation.x = -0.2; }
-    if (p.punchT > 0) fig.armR.rotation.x = -Math.sin((1 - p.punchT / 0.35) * Math.PI) * 1.7;     // Schlag nach vorn
-    if (p.hands) { fig.armL.rotation.x = fig.armR.rotation.x = Math.PI * 0.95; }                  // Hände hoch
-    if (p.aim) {
-      // Abbau-Laser: rechter Arm zeigt nach vorn, leicht zur Höhe des Ziels geneigt
-      tmp.set(p.aim.x - p.wp.x, p.aim.y - p.wp.y, p.aim.z - p.wp.z).applyQuaternion(qa.copy(p.frame).invert());
-      const pitch = Math.atan2(tmp.y - 1.35, Math.max(0.3, Math.hypot(tmp.x, tmp.z)));
-      fig.armR.rotation.x = -Math.PI / 2 - Math.max(-0.9, Math.min(0.9, pitch));
+    animTargets();
+    // Kopf folgt dem Blick der Kamera (seitlich nur, solange die Kamera nicht von vorn schaut)
+    if (fp) { lookAt.yaw = 0; lookAt.pitch = Math.max(-0.7, Math.min(0.8, p.camPitch * 0.75)); }
+    else {
+      const rel = wrap(p.camYaw + Math.PI - p.yaw), fade = smooth01(2.1, 1.3, Math.abs(rel));
+      lookAt.yaw = Math.max(-0.9, Math.min(0.9, rel)) * fade * (p.aim || p.board || down ? 0 : 1);
+      lookAt.pitch = Math.max(-0.3, Math.min(0.35, p.camPitch * 0.3)) * fade;
     }
-    // Ducken: Figur tiefer und etwas gestaucht
-    const cr = p.crouch ? 1 : 0;
-    fig.g.scale.y += ((1 - cr * 0.28) - fig.g.scale.y) * Math.min(1, dt * 12);
-    fig.flames.update(dt, p.jetK);
-    // Verfolgerkamera (im Rahmen der Figur, dann in die Welt gedreht)
-    const cp = Math.cos(p.camPitch);
-    tmp.set(Math.sin(p.camYaw) * cp, Math.sin(p.camPitch), Math.cos(p.camYaw) * cp).multiplyScalar(p.camDist).applyQuaternion(p.frame);
+    animate(dt, lookAt);
+    flames.update(dt, p.jetK);
+    fig.headVis.visible = !fp;
+    camFrame(dt, fp);
+  }
+
+  /* Kamera: Ich-Sicht im Helm oder Verfolgerkamera (im Rahmen der Figur, dann in die Welt gedreht) */
+  const eye = new THREE.Vector3(), dirW = new THREE.Vector3(), tW = { x: 0, y: 0, z: 0 }, probe = { x: 0, y: 0, z: 0 };
+  function camFrame(dt, fp) {
     up.copy(Y).applyQuaternion(p.frame);
-    const target = fig.g.position.clone().addScaledVector(up, 1.5 * fig.g.scale.y);
-    camera.position.copy(target).add(tmp);
+    const cp = Math.cos(p.camPitch);
+    dirW.set(Math.sin(p.camYaw) * cp, Math.sin(p.camPitch), Math.cos(p.camYaw) * cp).applyQuaternion(p.frame);   // von der Figur zur Kamera
+    camera.up.copy(up);
+    if (fp) {
+      fig.g.updateMatrixWorld(true);
+      fig.J.head.localToWorld(eye.set(EYE[0], EYE[1], EYE[2]));
+      camera.position.copy(eye);
+      camera.lookAt(eye.sub(dirW));
+      p.camCur = 0.5;
+      return;
+    }
+    p.camH += ((p.crouch ? 1.1 : vitals.v.down ? 0.9 : 1.5) - p.camH) * Math.min(1, dt * 8);
+    const target = fig.g.position.clone().addScaledVector(up, p.camH);
+    // Hindernisse zwischen Figur und Kamera: Bauten (Strahl gegen Kästen) und Gelände (Höhenproben entlang des Strahls)
+    tW.x = p.wp.x + up.x * p.camH; tW.y = p.wp.y + up.y * p.camH; tW.z = p.wp.z + up.z * p.camH;
+    let allowed = rayBoxes(tW, dirW, p.camDist) - 0.3;
+    for (let i = 1; i <= 6; i++) {
+      const d = p.camDist * i / 6;
+      if (d > allowed) break;
+      probe.x = tW.x + dirW.x * d; probe.y = tW.y + dirW.y * d; probe.z = tW.z + dirW.z * d;
+      if (ter().altitude(probe) < 0.25) { allowed = Math.min(allowed, p.camDist * (i - 0.6) / 6); break; }
+    }
+    allowed = Math.max(0.6, allowed);
+    // schnell heranrücken, langsam wieder zurückgleiten
+    p.camCur = allowed < p.camCur ? allowed : p.camCur + (allowed - p.camCur) * (1 - Math.exp(-dt * 2.5));
+    camera.position.copy(target).addScaledVector(dirW, p.camCur);
     // nicht in den Boden: Höhe der Kamera über Grund prüfen und notfalls nach oben schieben
     camW.x = p.wp.x + camera.position.x - fig.g.position.x; camW.y = p.wp.y + camera.position.y - fig.g.position.y; camW.z = p.wp.z + camera.position.z - fig.g.position.z;
     let ga = ter().altitude(camW);
@@ -244,28 +349,106 @@ export function createFoot(scene, terrainRef, solids = () => []) {
       if (Math.abs(lx) < b.hw + 2 && Math.abs(lz) < b.hd + 2 && camW.y > b.bottom - 3) ga = Math.min(ga, camW.y - b.top);
     }
     if (ga < 0.4) camera.position.addScaledVector(ter().upAt(camW, cur), 0.4 - ga);
-    camera.up.copy(up);
     camera.lookAt(target);
   }
 
+  function setView(v) {
+    p.view = v === 'first' ? 'first' : 'third';
+    if (p.view === 'third') { p.camPitch = Math.max(-0.5, Math.min(1.25, p.camPitch)); p.camDist = Math.max(p.camDist, 3.2); p.camCur = 0.8; }
+  }
+
+  /* Einsteigen: kurz in die Knie, dann in einem Bogen auf den Sitz springen; danach done() */
+  function boardStep(dt) {
+    const b = p.board;
+    b.t += dt;
+    const k = Math.min(1, b.t / BOARD_TIME);
+    anim.ctx.board = k;
+    const to = b.to();
+    // zum Schiff drehen
+    tmp.set(to.x - b.from.x, to.y - b.from.y, to.z - b.from.z).applyQuaternion(qa.copy(p.frame).invert());
+    p.yaw += wrap(Math.atan2(tmp.x, tmp.z) - p.yaw) * Math.min(1, dt * 10);
+    if (k > 0.35) {
+      const u = smooth01(0.35, 1, k), hop = Math.sin(u * Math.PI) * 1.1;
+      ter().upAt(b.from, up);
+      p.wp.x = b.from.x + (to.x - b.from.x) * u + up.x * hop;
+      p.wp.y = b.from.y + (to.y - b.from.y) * u + up.y * hop;
+      p.wp.z = b.from.z + (to.z - b.from.z) * u + up.z * hop;
+    }
+    if (k >= 1) { const done = b.done; p.board = null; done(); }
+  }
+
+  const seatW = { x: 0, y: 0, z: 0 }, qs = new THREE.Quaternion(), YAW_PI = new THREE.Quaternion().setFromAxisAngle(Y, Math.PI);
+  /* Welt-Position des Sitzes im Schiff */
+  function seatPoint(shipWp, shipQ, out = seatW) {
+    tmp.copy(SEAT).applyQuaternion(shipQ);
+    out.x = shipWp.x + tmp.x; out.y = shipWp.y + tmp.y; out.z = shipWp.z + tmp.z;
+    return out;
+  }
+
   return {
-    p, fig, vitals,
+    p, vitals,
+    get fig() { return fig; },
+    get look() { return figLook; },
+    /* Aussehen ändern (Charakter-Editor, Laden einer Welt): Figur wird neu gebaut */
+    setLook(l) {
+      const n = normLook(l);
+      if (JSON.stringify(n) === JSON.stringify(figLook)) return;
+      figLook = n; rebuild();
+    },
+    /* Ding in die rechte Hand legen (bleibt auch beim Umbau der Figur) */
+    attachHand(o) { handItems.push(o); fig.hands.R.add(o); },
     /* Welt-Positionen der Düsen-Austritte (für Partikel) und Richtung der Flammen (nach unten, Welt) */
     nozzles(out, dir) {
-      for (let i = 0; i < NOZZLE_X.length; i++) {
-        tmp.set(NOZZLE_X[i], NOZZLE_Y - 0.05, -0.3).multiply(fig.g.scale).applyQuaternion(fig.g.quaternion);
-        out[i].x = p.wp.x + tmp.x; out[i].y = p.wp.y + tmp.y; out[i].z = p.wp.z + tmp.z;
+      fig.g.updateMatrixWorld(true);
+      for (let i = 0; i < NOZZLES.length; i++) {
+        fig.J.chest.localToWorld(tmp.set(NOZZLES[i][0], NOZZLES[i][1] - 0.02, NOZZLES[i][2]));
+        out[i].x = tmp.x + origin.x; out[i].y = tmp.y + origin.y; out[i].z = tmp.z + origin.z;
       }
-      dir.set(0, -1, 0).applyQuaternion(fig.g.quaternion);
+      dir.set(0, -1, 0).applyQuaternion(fig.J.chest.getWorldQuaternion(qs));
     },
-    show(v) { fig.g.visible = v; },
-    placeAt, placeOn, fixed, frame,
+    show(v) { shown = v; fig.g.visible = v; },
+    placeAt, placeOn, fixed, frame, setView,
+    /* Einsteigen beginnen: shipWp/shipQ liefern Lage des Schiffs, done() wenn man sitzt */
+    board(ship, done) {
+      p.board = { t: 0, from: { ...p.wp }, to: () => seatPoint(ship.wp, ship.q), done };
+      p.dance = p.hands = false; p.phone = false; p.jet = p.jetOn = false; p.jetK = 0;
+    },
+    boarding: () => !!p.board,
+    /* Im Schiff sitzen (Zustand „ship“): Figur auf dem Sitz, sichtbar nur mit Verfolgerkamera */
+    seated(dt, ship, visible) {
+      fig.g.visible = shown = visible;
+      if (!visible) return;
+      seatPoint(ship.wp, ship.q);
+      toLocal(seatW, fig.g.position);
+      fig.g.quaternion.copy(ship.q).multiply(YAW_PI);
+      for (const n of CLIP_NAMES) targets[n] = 0;
+      targets.sit = 1; over.punch = over.aim = over.phone = over.surrender = 0;
+      anim.update(dt, targets, over, 0, null, 14);
+      fig.phone.visible = false;
+      fig.headVis.visible = true;
+      flames.update(dt, 0);
+    },
+    /* Nach dem Aussteigen: kurz einfedern */
+    hopOut() { p.landT = 0; p.landAmp = 0.7; },
+    /* Vorschau im Hauptmenü (Charakter-Editor): Figur steht an pos und schaut in Richtung yaw */
+    preview(dt, pos, yaw) {
+      if (Math.abs(pos.x - p.wp.x) + Math.abs(pos.z - p.wp.z) > 0.01) placeAt(pos, yaw);
+      p.yaw = yaw; p.speed = 0; p.crouch = p.hands = p.phone = p.dance = false; p.punchT = 0; p.aim = null;
+      toLocal(p.wp, fig.g.position);
+      fig.g.quaternion.copy(p.frame).multiply(qa.setFromAxisAngle(Y, p.yaw));
+      animTargets();
+      animate(dt, null);
+      fig.headVis.visible = true;
+      flames.update(dt, 0);
+    },
     focus: () => p.wp,
     up: () => ter().upAt(p.wp, new THREE.Vector3()),
     serialize: () => ({ x: p.wp.x, y: p.wp.y, z: p.wp.z, yaw: p.yaw, camYaw: p.camYaw, camPitch: p.camPitch, camDist: p.camDist, frame: p.frame.toArray(),
-      hp: Math.round(vitals.v.health) }),
+      hp: Math.round(vitals.v.health), view: p.view }),
     restore(d) {
       Object.assign(p, { yaw: d.yaw || 0, camYaw: d.camYaw ?? (d.yaw || 0) + Math.PI, camPitch: d.camPitch ?? 0.25, camDist: d.camDist ?? 6, vx: 0, vy: 0, vz: 0 });
+      p.view = d.view === 'first' ? 'first' : 'third';
+      p.camCur = p.camDist; p.board = null; p.dance = p.phone = p.hands = false;
       p.wp.x = d.x; p.wp.y = d.y ?? 0; p.wp.z = d.z;
       vitals.revive();
       if (d.hp > 0) vitals.v.health = Math.min(vitals.v.health, d.hp);

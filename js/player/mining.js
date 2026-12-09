@@ -32,7 +32,7 @@ function buildTool() {
   add(new THREE.CylinderGeometry(0.035, 0.05, 0.1, 12), body, -0.17);
   add(new THREE.SphereGeometry(0.03, 12, 8), glow, -0.225);
   const tip = new THREE.Object3D(); tip.position.y = -0.24; g.add(tip);
-  g.position.set(0, -0.68, 0.04);
+  g.position.set(0, -0.075, 0.01);
   g.visible = false;
   return { g, tip };
 }
@@ -99,7 +99,7 @@ function dustColor(v) {
 
 export function createMining(scene, { terrainRef, rocks, veg, foot }) {
   const tool = buildTool();
-  foot.fig.armR.add(tool.g);
+  foot.attachHand(tool.g);
   const dot = dotTexture();
   const sparks = particles(scene, 260, { size: 0.07, map: dot, add: true });
   const chips = particles(scene, 320, { size: 0.11, map: dot, add: false });

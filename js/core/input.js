@@ -27,6 +27,8 @@ export const ACTIONS = [
   { id: 'crouch', label: 'Ducken', group: 'Zu Fuss', states: FOOT, keys: ['KeyC'], pad: 'B1' },
   { id: 'punch', label: 'Schlagen', group: 'Zu Fuss', states: FOOT, keys: ['KeyF'], pad: 'B7' },
   { id: 'surrender', label: 'Ergeben', group: 'Zu Fuss', states: FOOT, keys: ['KeyG'], pad: 'B14' },
+  { id: 'dance', label: 'Tanzen', group: 'Zu Fuss', states: FOOT, keys: ['KeyX'], pad: 'B15' },
+  { id: 'phone', label: 'Telefonieren', group: 'Zu Fuss', states: FOOT, keys: ['KeyT'], pad: 'B13' },
   { id: 'inventory', label: 'Inventar', group: 'Zu Fuss', states: FOOT, keys: ['Tab'], pad: 'B3' },
   { id: 'mine', label: 'Abbauen (halten)', group: 'Zu Fuss', states: FOOT, keys: ['Mouse0'], pad: 'B6' },
   // Schiff
@@ -43,8 +45,9 @@ export const ACTIONS = [
   { id: 'yawR', label: 'Gieren rechts', group: 'Schiff', states: SHIP, keys: ['ArrowRight'], pad: 'A0+' },
   { id: 'hyper', label: 'Hyperraum', group: 'Schiff', states: SHIP, keys: ['KeyH'], pad: 'B3' },
   { id: 'gear', label: 'Fahrwerk', group: 'Schiff', states: SHIP, keys: ['KeyL'], pad: 'B13' },
-  { id: 'camera', label: 'Kamera: Cockpit / Verfolger', group: 'Schiff', states: SHIP, keys: ['KeyV'], pad: 'B11' },
+
   // Beide
+  { id: 'camera', label: 'Kamera: Ich-Sicht bzw. Cockpit / Verfolger', group: 'Allgemein', states: ['foot', 'ship'], keys: ['KeyV'], pad: 'B11' },
   { id: 'interact', label: 'Interagieren / Ein- und Aussteigen', group: 'Allgemein', states: ['foot', 'ship'], keys: ['KeyE'], pad: 'B2' },
   { id: 'map', label: 'Sternenkarte', group: 'Allgemein', states: ['foot', 'ship', 'map'], keys: ['KeyM'], pad: 'B8' },
   { id: 'zoomIn', label: 'Kamera näher', group: 'Allgemein', states: ['foot', 'ship'], keys: ['WheelUp'], pad: 'B12' },
