@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DigoSky Beta 4.26</title>
+<title>DigoSky Beta 4.27</title>
 <link rel="preload" href="fonts/Nunito-Variable.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=4.26">
+<link rel="stylesheet" href="css/style.css?v=4.27">
 <script type="importmap">
 { "imports": { "three": "./lib/three/three.module.js", "three/addons/": "./lib/three/addons/" } }
 </script>
@@ -208,6 +208,31 @@
 </div>
 
 <noscript>DigoSky braucht JavaScript.</noscript>
-<script type="module" src="js/main.js?v=4.26"></script>
+<!-- Nach einem Update: alle eigenen Module einmal frisch vom Server holen (GitHub Pages lässt Dateien 10 Minuten
+     im Browser-Speicher; sonst mischt der Browser alte und neue Module und das Spiel startet nicht). Die Liste der
+     Module ergibt sich aus den import-Zeilen, ab main.js. Danach erst das Spiel laden. -->
+<script type="module">
+const V = '4.27';
+const seen = new Set();
+const deps = /(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]|new URL\(\s*['"](\.{1,2}\/[^'"]+)['"]/g;
+async function fresh(url) {
+  if (seen.has(url)) return;
+  seen.add(url);
+  const text = await (await fetch(url, { cache: 'reload' })).text();
+  const next = [];
+  for (const m of text.matchAll(deps)) {
+    const u = new URL(m[1] || m[2], url).href;
+    if (!u.includes('/lib/')) next.push(fresh(u));
+  }
+  await Promise.all(next);
+}
+try {
+  if (localStorage.getItem('digosky.code') !== V) {
+    await fresh(new URL('js/main.js?v=' + V, location.href).href);
+    localStorage.setItem('digosky.code', V);
+  }
+} catch (e) { console.warn('Module konnten nicht frisch geladen werden', e); }
+await import('./js/main.js?v=' + V);
+</script>
 </body>
 </html>
