@@ -1,6 +1,7 @@
 /* Hauptmenü (Weiterspielen, Neue Welt, Welten, Einstellungen, Mitspielen) und Pausenmenü.
+   Weltenliste (Prompt 12): Vorschaubild, Ort, Spielzeit; Welten spielen, umbenennen und löschen.
    Die bewegte Szene dahinter steuert main.js (Zustand „menu“). */
-import { listWorlds, lastWorld, createWorld, deleteWorld, hasLegacySave, currentWorld } from '../core/save.js';
+import { listWorlds, lastWorld, createWorld, deleteWorld, renameWorld, hasLegacySave, currentWorld } from '../core/save.js';
 import { device } from '../core/input.js';
 import { confirmTwice } from './widgets.js';
 
@@ -16,9 +17,12 @@ export function fmtTime(s) {
 }
 function fmtDate(t) { return new Date(t).toLocaleString('de-CH', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+/* Wo man in dieser Welt zuletzt war (Station oder Planet) */
+const placeOf = (w) => w.data?.planet ? w.data.planet.station || w.data.planet.name : 'Noch nicht betreten';
 
 function page(name) {
   for (const k in pages) pages[k].hidden = k !== name;
+  menu.classList.toggle('wide-side', name === 'worlds');
   $('menu-msg').textContent = '';
   if (name === 'worlds') renderWorlds();
   const first = pages[name].querySelector('input, .btn:not([hidden])');
@@ -28,9 +32,42 @@ function page(name) {
 function renderWorlds() {
   const L = listWorlds(), box = $('world-list');
   if (!L.length) { box.innerHTML = '<div class="empty">Noch keine Welten. Erschaffe deine erste!</div>'; return; }
-  box.innerHTML = L.map((w) => `<div class="world"><div><b>${esc(w.name)}</b><small>${fmtTime(w.playTime)} gespielt · ${fmtDate(w.updated)}</small></div>
-    <button class="btn sm primary" data-play="${w.id}"><svg class="ic"><use href="#i-play"/></svg>Spielen</button>
-    <button class="btn sm icon danger" data-del="${w.id}" title="Welt löschen" aria-label="Welt löschen"><svg class="ic"><use href="#i-trash"/></svg></button></div>`).join('');
+  box.innerHTML = L.map((w) => `<div class="world" data-id="${w.id}">
+    <span class="thumb" data-play="${w.id}" title="Spielen">${w.thumb ? `<img src="${w.thumb}" alt="">` : '<svg class="ic"><use href="#i-planet"/></svg>'}</span>
+    <div class="winfo"><b class="wname">${esc(w.name)}</b>
+      <small class="wplace"><svg class="ic"><use href="#i-pin"/></svg>${esc(placeOf(w))}</small>
+      <small>${fmtTime(w.playTime)} gespielt · ${fmtDate(w.updated)}</small>
+      <div class="wact">
+        <button class="btn sm primary" data-play="${w.id}"><svg class="ic"><use href="#i-play"/></svg>Spielen</button>
+        <button class="btn sm icon" data-ren="${w.id}" title="Umbenennen" aria-label="Welt umbenennen"><svg class="ic"><use href="#i-edit"/></svg></button>
+        <button class="btn sm icon danger" data-del="${w.id}" title="Welt löschen" aria-label="Welt löschen"><svg class="ic"><use href="#i-trash"/></svg></button>
+      </div></div></div>`).join('');
+}
+
+/* Umbenennen direkt in der Liste: Name wird zum Eingabefeld, Enter oder Verlassen übernimmt, Esc bricht ab */
+function startRename(id) {
+  const row = $('world-list').querySelector(`.world[data-id="${id}"]`), nameEl = row?.querySelector('.wname');
+  if (!nameEl) return;
+  const inp = document.createElement('input');
+  inp.className = 'wrename'; inp.maxLength = 32; inp.value = nameEl.textContent; inp.autocomplete = 'off';
+  nameEl.replaceWith(inp);
+  inp.focus(); inp.select();
+  let done = false;
+  const finish = (keep) => {
+    if (done) return;
+    done = true;
+    if (keep && inp.value.trim() && inp.value.trim() !== nameEl.textContent) {
+      renameWorld(id, inp.value);
+      $('menu-msg').textContent = 'Welt umbenannt.';
+    }
+    renderWorlds(); refreshMenu();
+    $('world-list').querySelector(`[data-ren="${id}"]`)?.focus({ preventScroll: true });
+  };
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+  });
+  inp.addEventListener('blur', () => finish(true));
 }
 
 export function refreshMenu() {
@@ -39,7 +76,7 @@ export function refreshMenu() {
   // Ohne Spielstand ist „Neue Welt“ der Hauptknopf
   $('btn-new').classList.toggle('primary', !lw);
   $('btn-new').classList.toggle('big', !lw);
-  if (lw) $('continue-info').textContent = lw.name + ' · ' + fmtTime(lw.playTime);
+  if (lw) $('continue-info').textContent = lw.name + ' · ' + placeOf(lw) + ' · ' + fmtTime(lw.playTime);
   $('btn-worlds').hidden = !listWorlds().length;
   $('legacy').hidden = !hasLegacySave();
 }
@@ -81,8 +118,9 @@ export function initMenu(h) {
   $('btn-create').onclick = create;
   $('new-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') create(); });
   $('world-list').addEventListener('click', (e) => {
-    const p = e.target.closest('[data-play]'), d = e.target.closest('[data-del]');
+    const p = e.target.closest('[data-play]'), d = e.target.closest('[data-del]'), rn = e.target.closest('[data-ren]');
     if (p) handlers.play(p.dataset.play);
+    if (rn) startRename(rn.dataset.ren);
     if (d) {
       confirmTwice(d, 'Löschen?', () => {
         deleteWorld(d.dataset.del); renderWorlds(); refreshMenu();

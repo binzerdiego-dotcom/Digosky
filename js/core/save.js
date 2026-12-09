@@ -1,6 +1,6 @@
 /* Spielstand 2.0
    localStorage['digosky.v4'] = { format, version, worlds:[…], lastWorld, settings }
-   Jede Welt: { id, name, seed, created, updated, playTime, data }
+   Jede Welt: { id, name, seed, created, updated, playTime, thumb (Vorschaubild, Data-URL), data }
    data wird vom Spiel über setCollector() geliefert (Ort, Zustand, Schiff …) und beim Laden zurückgegeben.
    Alte Spielstände (Beta 3.x unter 'digosky') werden NICHT übernommen und auch nicht gelöscht
    (die alte Version bleibt spielbar). */
@@ -116,6 +116,9 @@ export function saveNow(reason = '') {
 }
 
 export function addPlayTime(dt) { if (current) current.playTime += dt; }
+
+/* Vorschaubild der aktiven Welt (Data-URL, Prompt 12); wird mit dem nächsten Speichern geschrieben */
+export function setThumb(url) { if (current && url) current.thumb = url; }
 
 /* Automatisch alle paar Sekunden und beim Schliessen/Verstecken der Seite */
 export function startAutosave(isActive) {

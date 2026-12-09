@@ -1,6 +1,6 @@
 /* DigoSky – Einstieg. Verbindet Kern (Zustände, Schleife, Spielstand), Grafik, Welt, Spieler und Oberfläche. */
 import * as THREE from 'three';
-import { VERSION } from './core/version.js?v=4.24';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
+import { VERSION } from './core/version.js?v=4.25';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
 import { bus } from './core/bus.js';
 import { game, defineState, setState, setPaused, inGame, stateFixed, stateFrame } from './core/state.js';
 import { startLoop } from './core/loop.js';
@@ -43,6 +43,8 @@ import { createSkyBodies } from './world/skybodies.js';
 import { createBeltRocks } from './world/beltrocks.js';
 import { createCometJets } from './world/cometjets.js';
 import { openStarmap, closeStarmap, starmapTick, starmapOpen } from './ui/starmap.js';
+import { pickStartPlanet } from './world/start.js';
+import { grabThumb } from './ui/thumb.js';
 
 console.info('DigoSky Beta ' + VERSION + ' · three.js r' + THREE.REVISION);
 
@@ -69,7 +71,11 @@ function worldGalaxy() {
   return galaxy;
 }
 let here = { ...HOME }, herePlanet = null;
+/* Startplanet der Welt (Prompt 12): zufällig aus dem Seed, beim ersten Betreten gewählt; dort steht der Aussenposten.
+   Ältere Welten ohne Eintrag haben die Erde als Start. */
+let startRef = { ...HOME };
 const isHome = (ref) => ref.system === 0 && ref.name === 'Erde';
+const isStart = (ref) => ref.system === startRef.system && ref.name === startRef.name;
 const spotKey = (ref) => ref.system + ':' + ref.name + (ref.station ? '@' + ref.station : '');
 /* Seed des Geländes: Erde = Seed der Welt (alte Spielstände bleiben gleich), sonst gemischt */
 const bodySeed = (worldSeed, ref) => (isHome(ref) ? worldSeed : mixSeed(worldSeed, ref.system, hashSeed(ref.name)));
@@ -77,13 +83,14 @@ function findBody(galaxy, ref) {
   return systemBodies(galaxy.getSystem(ref.system)).find((b) => b.name === ref.name) || null;
 }
 function useTerrain(seed, planet = null, ref = HOME) {
-  const key = seed + ':' + (planet ? ref.system + ':' + planet.name : '');
+  const key = seed + ':' + (planet ? ref.system + ':' + planet.name + (isStart(ref) ? ':start' : '') : '');
   if (terrainKey === key && terrainRef.current) return;
   terrainRef.current?.clear(); veg?.dispose(); rocks?.dispose(); grass?.dispose(); ruins?.dispose(); outpost?.dispose();
   for (const st of stations) st.dispose();
   stations = [];
-  const home = !planet || isHome(ref);
-  const profile = terrainProfile(planet, { home });
+  // Aussehen der Erde nur für die Erde des Heimatsystems; Aussenposten auf dem Startplaneten der Welt
+  const earthLook = !planet || isHome(ref), home = !planet || isStart(ref);
+  const profile = terrainProfile(planet, { home: earthLook });
   const radius = planet ? planet.radiusKm * 1000 : RADIUS;
   // Auf der Plattform eines Gasriesen gilt höchstens 1,2 g (die Plattform gleicht aus)
   const gravity = planet?.type === 'gas' ? Math.min(1.2, planet.gravity) : planet?.gravity ?? 1;
@@ -92,7 +99,7 @@ function useTerrain(seed, planet = null, ref = HOME) {
   rocks = createRocks(scene, terrainRef.current);
   grass = createGrass(scene, terrainRef.current);
   ruins = createRuins(scene, terrainRef.current);
-  // Aussenposten auf der Heimatwelt, Bergbau-Aussenposten mit Bohrturm auf Asteroiden
+  // Aussenposten auf dem Startplaneten, Bergbau-Aussenposten mit Bohrturm auf Asteroiden
   const mining = planet?.type === 'asteroid';
   outpost = home || mining ? createOutpost(scene, terrainRef.current, { mining }) : null;
   stations = (planet?.stations || []).map((d) => createStation(scene, terrainRef.current, d));
@@ -629,7 +636,7 @@ function collect() {
   if (game.state === 'menu') return null;
   const mode = game.state === 'map' ? mapReturn : game.state === 'hyper' ? 'ship' : game.state;
   stashRemoved();
-  return { planet: { ...here }, mode: mode === 'ship' ? 'ship' : 'foot', foot: foot.serialize(), ship: ship.serialize(), time: day.day,
+  return { planet: { ...here }, start: { ...startRef }, mode: mode === 'ship' ? 'ship' : 'foot', foot: foot.serialize(), ship: ship.serialize(), time: day.day,
     inv: serializeInventory(), removed: removedAll, ...(waypoint ? { wp: waypoint } : {}), ...(jumpTarget ? { jt: jumpTarget } : {}) };
 }
 save.setCollector(collect);
@@ -640,18 +647,22 @@ save.startAutosave(() => !!save.currentWorld() && inGame());
 function arrive(w, ref, st, veilOn = true) {
   const galaxy = worldGalaxy();
   let planet = findBody(galaxy, ref);
-  // Gasriesen betritt man nur über ihre Andock-Plattform; unbekannte Ziele führen nach Hause
+  // Gasriesen betritt man nur über ihre Andock-Plattform; unbekannte Ziele führen zum Startplaneten (notfalls zur Erde)
   if (planet && !planet.landable && !ref.station && planet.stations?.length) ref = { ...ref, station: planet.stations[0].name };
-  if (!planet || (!planet.landable && !ref.station)) { ref = { ...HOME }; planet = findBody(galaxy, ref); st = null; }
+  if (!planet || (!planet.landable && !ref.station)) {
+    ref = findBody(galaxy, startRef) ? { ...startRef } : { ...HOME };
+    planet = findBody(galaxy, ref); st = null;
+  }
   here = { system: ref.system, name: ref.name, ...(ref.station ? { station: ref.station } : {}) }; herePlanet = planet;
   useTerrain(bodySeed(w.seed, ref), planet, ref);
   const rm = removedAll[spotKey(ref)];
   rocks.setRemoved(rm?.r); veg.setRemoved(rm?.p);
   weather.force(null);
-  particles.clear(); camBlend.t = 0; deckOf = null;
-  if (st && st.foot && st.ship) {
+  particles.clear(); camBlend.t = 0; deckOf = null; safeMoved = false;
+  if (st && validSpot(st.foot) && validSpot(st.ship)) {
     ship.restore(st.ship);
     foot.restore(st.foot);
+    keepSafe(st.mode === 'ship' ? 'ship' : 'foot');
   } else if (ref.station && stations.find((x) => x.def.name === ref.station)) {
     // Ankunft auf einer Station: Figur vor der Halle, Schiff auf dem Landefeld
     const stn = stations.find((x) => x.def.name === ref.station), fs = stn.footSpot(), ss = stn.shipSpot();
@@ -674,6 +685,61 @@ function arrive(w, ref, st, veilOn = true) {
   return mode;
 }
 
+/* ---------- Ungültige Orte (Prompt 12) ----------
+   Ein gespeicherter Ort ist ungültig, wenn Zahlen fehlen, oder man in Lava oder Säure stehen würde.
+   Im Boden und in Wänden kann man nicht landen: foot.restore stellt auf den Boden und schiebt aus Bauten,
+   ship.restore hebt über den Boden. Ist der Boden flüssig und gefährlich, geht es zum nächsten festen Punkt. */
+const validSpot = (o) => !!o && Number.isFinite(o.x) && Number.isFinite(o.y) && Number.isFinite(o.z);
+const sDir = [0, 0, 0], sUp = new THREE.Vector3(), sE1 = new THREE.Vector3(), sE2 = new THREE.Vector3(), sTry = new THREE.Vector3();
+/* Fester Boden in Richtung d? Unsicher ist nur Lava oder Säure über dem Boden. */
+function safeGround(t, d) {
+  const liq = t.profile?.liquid;
+  if (liq !== 'lava' && liq !== 'acid') return true;
+  const h = t.heightDir(d[0], d[1], d[2]);
+  return h >= 0.5 || t.shape.water(d[0], d[1], d[2], h) <= 0.5;
+}
+/* Nächster sicherer Punkt auf der Oberfläche (Welt-Position) oder null, wenn p schon sicher ist.
+   Gesucht wird in wachsenden Ringen bis 80 km; findet sich nichts, geht es zum Ankunftsort des Körpers (immer Land). */
+function nearestSafe(p) {
+  const t = terrainRef.current;
+  t.dirOf(p, sDir);
+  if (safeGround(t, sDir)) return null;
+  sUp.set(sDir[0], sDir[1], sDir[2]);
+  sE1.set(1, 0, 0).addScaledVector(sUp, -sUp.x);
+  if (sE1.lengthSq() < 1e-4) sE1.set(0, 0, 1).addScaledVector(sUp, -sUp.z);
+  sE1.normalize(); sE2.crossVectors(sUp, sE1);
+  for (let r = 12; r < 80000; r *= 1.15) {
+    const k = r / t.radius;
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      sTry.copy(sUp).addScaledVector(sE1, Math.cos(a) * k).addScaledVector(sE2, Math.sin(a) * k).normalize();
+      sDir[0] = sTry.x; sDir[1] = sTry.y; sDir[2] = sTry.z;
+      if (safeGround(t, sDir)) { const w = { x: 0, y: 0, z: 0 }; t.surfacePoint(sDir[0], sDir[1], sDir[2], w); return w; }
+    }
+  }
+  const sp = findSpawn();
+  return { x: sp.x, y: 0, z: sp.z };
+}
+/* Nach dem Laden: Figur und (gelandetes) Schiff aus Lava und Säure holen */
+function keepSafe(mode) {
+  let moved = false;
+  if (mode === 'foot' && !stationAt(foot.p.wp)) {
+    const w = nearestSafe(foot.p.wp);
+    if (w) { foot.placeAt(w, foot.p.yaw); moved = true; }
+  }
+  const s = ship.s;
+  if (!stationAt(s.wp) && terrainRef.current.altitude(s.wp) < 30) {
+    const w = nearestSafe(s.wp);
+    if (w) {
+      ship.placeAt(w, 0);
+      if (mode === 'foot') placeBesideShip();         // Figur und Schiff zusammen an den sicheren Ort
+      moved = true;
+    }
+  }
+  safeMoved = moved;
+}
+let safeMoved = false;
+
 function play(id) {
   const w = save.openWorld(id);
   if (!w) return;
@@ -683,16 +749,21 @@ function play(id) {
   waypoint = d?.wp && Number.isFinite(d.wp.system) && typeof d.wp.name === 'string' ? d.wp : null;
   wpCache = null;
   jumpTarget = d?.jt && Number.isFinite(d.jt.system) && typeof d.jt.name === 'string' ? d.jt : null;
-  const ref = d?.planet && Number.isFinite(d.planet.system) ? d.planet : HOME;
-  // Uhrzeit: gespeicherte Zeit der Welt, neue Welten beginnen am Morgen
-  if (d && Number.isFinite(d.time)) day.set(d.time); else day.setHourAt(UP_START, 8.5);
+  // Startplanet: gespeichert, sonst (neue Welt) zufällig aus dem Seed; ältere Spielstände starten auf der Erde
+  const validRef = (r) => r && Number.isFinite(r.system) && typeof r.name === 'string';
+  startRef = validRef(d?.start) ? { system: d.start.system, name: d.start.name } : d ? { ...HOME } : pickStartPlanet(worldGalaxy());
+  const ref = validRef(d?.planet) ? d.planet : startRef;
+  // Uhrzeit: gespeicherte Zeit der Welt, neue Welten beginnen am Vormittag (helles, freundliches Licht)
+  if (d && Number.isFinite(d.time)) day.set(d.time); else day.setHourAt(UP_START, 10);
   foot.vitals.revive(); downT = 0;
   const mode = arrive(w, ref, d);
   setPaused(false);
   setState(mode);
   hud.showHud(true);
   lockPointer();
-  hud.toast(d ? 'Willkommen zurück' : 'Willkommen in ' + w.name);
+  if (safeMoved) hud.toast('Der gespeicherte Ort war nicht sicher · du bist am nächsten festen Boden', 3.5);
+  else hud.toast(d ? 'Willkommen zurück' : 'Willkommen in ' + w.name + ' · dein Startplanet: ' + herePlanet.name + ' (' + herePlanet.typeLabel + ')', d ? 2 : 4);
+  thumbT = 2.5;                          // Vorschaubild, sobald das Bild steht
   save.saveNow('start');
 }
 
@@ -721,7 +792,7 @@ function pauseGame(v) {
   pauseT = performance.now();
   setPaused(v);
   showPause(v);
-  if (v) { unlockPointer(); save.saveNow('pause'); } else lockPointer();
+  if (v) { unlockPointer(); save.saveNow('pause'); thumbWanted = true; } else lockPointer();
 }
 document.addEventListener('pointerlockchange', () => {
   // Esc gibt im Browser zuerst den Mauszeiger frei → dann pausieren
@@ -773,11 +844,24 @@ const stats = startLoop({
     if (game.state !== 'map') {
       if (hyper.inTunnel()) hyperFx.renderTunnel(renderer, camera); else render();
       hyperFx.renderOverlay(renderer);
+      thumbTick(dt);
     }
     if (hud.debugOn()) hud.setDebug(debugText());
     endFrame();
   },
 });
+
+/* ---------- Vorschaubild der Welt (Prompt 12) ----------
+   Für die Weltenliste im Hauptmenü: kurz nach der Ankunft, alle 45 s Spielzeit und beim Pausieren. Muss direkt
+   nach dem Zeichnen im selben Bild geschehen (danach ist der Zeichenpuffer leer). Nicht im Tunnel oder unter der Abdeckung. */
+let thumbT = 0, thumbWanted = false;
+function thumbTick(dt) {
+  if (!save.currentWorld() || (game.state !== 'foot' && game.state !== 'ship')) return;
+  if (!game.paused && (thumbT -= dt) <= 0) { thumbT = 45; thumbWanted = true; }
+  if (!thumbWanted || veilUntil || foot.vitals.v.down) return;
+  thumbWanted = false;
+  save.setThumb(grabThumb(canvas));
+}
 
 /* ---------- Wegpunkt (Prompt 09a) ----------
    waypoint = { system, name, station? }: ein anderer Körper im selben System (Richtung und Abstand aus den Bahnen),
