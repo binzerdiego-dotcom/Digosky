@@ -265,7 +265,8 @@ function startWorkers() {
 const PER_WORKER = 2;
 
 /* ---------- Gelände ---------- */
-/* opts: { radius (m), profile (aus terrainProfile), gravity (1 = Erde), home (Heimatwelt mit Aussenposten) } */
+/* opts: { radius (m), profile (aus terrainProfile), gravity (1 = Erde), home (Startplatz mit Freifläche),
+   camp ('outpost' Aussenposten mit Landefeld oder 'hut' die Hütte, Prompt 14) } */
 export function createTerrain(scene, seed, opts = {}) {
   const R = opts.radius || RADIUS;
   const profile = opts.profile || terrainProfile(null);
@@ -518,7 +519,7 @@ export function createTerrain(scene, seed, opts = {}) {
   function clear() { alive = false; roots.forEach(dropTree); scene.remove(group); }
 
   return {
-    seed, radius: R, profile, gravity: opts.gravity ?? 1, home: opts.home ?? true, heightAt, update, prime, clear, shape,
+    seed, radius: R, profile, gravity: opts.gravity ?? 1, home: opts.home ?? true, camp: opts.camp ?? 'outpost', heightAt, update, prime, clear, shape,
     dirOf, upAt, heightDir, groundDir, altitude, waterDepth, surfacePoint, slopeDir, weightsDir,
     chunkCount: () => shown.length, tileTris: () => tris, tileTotal: () => tiles,
     workerInfo: () => { let pend = 0, nodes = 0, maxL = 0; const walk = (n) => { nodes++; if (n.pending) pend++; if (n.mesh && n.mesh.visible) maxL = Math.max(maxL, n.level); n.children?.forEach(walk); }; roots.forEach(walk); return { busy: workers.map((w) => w.busy), open: jobs.size, pend, nodes, maxL, lastWant, cam: [...cam] }; },

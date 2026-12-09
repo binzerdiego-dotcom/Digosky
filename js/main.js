@@ -1,6 +1,6 @@
 /* DigoSky – Einstieg. Verbindet Kern (Zustände, Schleife, Spielstand), Grafik, Welt, Spieler und Oberfläche. */
 import * as THREE from 'three';
-import { VERSION } from './core/version.js?v=4.27';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
+import { VERSION } from './core/version.js?v=4.28';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
 import { bus } from './core/bus.js';
 import { game, defineState, setState, setPaused, inGame, stateFixed, stateFrame } from './core/state.js';
 import { startLoop } from './core/loop.js';
@@ -14,15 +14,17 @@ import { createDayCycle } from './world/daycycle.js';
 import { createTerrain, RADIUS } from './world/terrain.js';
 import { terrainProfile } from './world/planettypes.js';
 import { createWeather } from './world/weather.js';
-import { initAudio, updateAudio, thunder, setFlight, touchdown, gearSound, warnBeep, setJetpack } from './audio/audio.js';
+import { initAudio, updateAudio, thunder, setFlight, touchdown, gearSound, warnBeep, setJetpack, hammer } from './audio/audio.js';
 import { createVegetation, vegetationTime } from './world/vegetation.js';
 import { createRocks, rocksTick } from './world/rocks.js';
 import { createMining } from './player/mining.js';
-import { serializeInventory, restoreInventory } from './player/inventory.js';
+import { serializeInventory, restoreInventory, count, takeItems } from './player/inventory.js';
+import { RESOURCES } from './world/resources.js';
 import { initInventory, openInventory, pickupTick } from './ui/inventory.js';
 import { createGrass, grassTime } from './world/grass.js';
 import { createRuins } from './world/ruins.js';
 import { createOutpost, outpostSite, outpostDist } from './world/outpost.js';
+import { createHut, hutSpawn, HUT_STEPS, HUT_LAST } from './world/hut.js';
 import { createStation } from './world/station.js';
 import { createFoot, frameAt } from './player/foot.js';
 import { PLANET_AXIS } from './world/planetshape.js';
@@ -61,6 +63,9 @@ const K = (id) => '[' + label(id) + ']';
    eigenen Seed, seinen Radius und das Profil seines Typs (Prompt 05c). Planetenmitte immer bei (0, -Radius, 0). */
 const terrainRef = { current: null };
 let terrainKey = null, veg = null, rocks = null, grass = null, ruins = null, outpost = null;
+/* Hütte am Startplatz (Prompt 14): Zustand 0 (kaputt) bis HUT_LAST (repariert). Neue Welten haben noch kein Schiff
+   (shipOwned = false, das Schiff kommt mit Prompt 18); ältere Spielstände behalten ihres. */
+let hut = null, hutStage = 0, shipOwned = true;
 let stations = [];          // Stationen und Andock-Plattformen über dem Startpunkt (Prompt 08)
 const HOME = { system: 0, name: 'Erde' };
 /* Galaxie der aktuellen Welt (aus ihrem Seed, erst bei Bedarf erzeugt) */
@@ -85,23 +90,25 @@ function findBody(galaxy, ref) {
 function useTerrain(seed, planet = null, ref = HOME) {
   const key = seed + ':' + (planet ? ref.system + ':' + planet.name + (isStart(ref) ? ':start' : '') : '');
   if (terrainKey === key && terrainRef.current) return;
-  terrainRef.current?.clear(); veg?.dispose(); rocks?.dispose(); grass?.dispose(); ruins?.dispose(); outpost?.dispose();
+  terrainRef.current?.clear(); veg?.dispose(); rocks?.dispose(); grass?.dispose(); ruins?.dispose(); outpost?.dispose(); hut?.dispose();
   for (const st of stations) st.dispose();
   stations = [];
-  // Aussehen der Erde nur für die Erde des Heimatsystems; Aussenposten auf dem Startplaneten der Welt
-  const earthLook = !planet || isHome(ref), home = !planet || isStart(ref);
+  // Aussehen der Erde nur für die Erde des Heimatsystems; auf dem Startplaneten der Welt steht die Hütte,
+  // in der Menü-Welt (ohne Planet) der Aussenposten mit dem Schiff
+  const earthLook = !planet || isHome(ref), startHere = !!planet && isStart(ref), home = !planet || startHere;
   const profile = terrainProfile(planet, { home: earthLook });
   const radius = planet ? planet.radiusKm * 1000 : RADIUS;
   // Auf der Plattform eines Gasriesen gilt höchstens 1,2 g (die Plattform gleicht aus)
   const gravity = planet?.type === 'gas' ? Math.min(1.2, planet.gravity) : planet?.gravity ?? 1;
-  terrainRef.current = createTerrain(scene, seed, { radius, profile, gravity, home });
+  terrainRef.current = createTerrain(scene, seed, { radius, profile, gravity, home, camp: startHere ? 'hut' : 'outpost' });
   veg = createVegetation(scene, terrainRef.current);
   rocks = createRocks(scene, terrainRef.current);
   grass = createGrass(scene, terrainRef.current);
   ruins = createRuins(scene, terrainRef.current);
-  // Aussenposten auf dem Startplaneten, Bergbau-Aussenposten mit Bohrturm auf Asteroiden
+  // Aussenposten in der Menü-Welt, Bergbau-Aussenposten mit Bohrturm auf Asteroiden, Hütte auf dem Startplaneten
   const mining = planet?.type === 'asteroid';
-  outpost = home || mining ? createOutpost(scene, terrainRef.current, { mining }) : null;
+  outpost = !planet || mining ? createOutpost(scene, terrainRef.current, { mining }) : null;
+  hut = startHere ? createHut(scene, terrainRef.current, hutStage) : null;
   stations = (planet?.stations || []).map((d) => createStation(scene, terrainRef.current, d));
   grass.setQuality(QUALITY[gfxName()].grass);
   // Luft, Himmel und Ringe dieses Planeten; Luna und die Nachbarplaneten nur am Himmel der Erde
@@ -146,6 +153,7 @@ useTerrain(hashSeed('DigoSky Menü'));
 const NO_SOLIDS = [];
 function solidsNear(p) {
   if (outpost && outpostDist(terrainRef.current, p) < 60) return outpost.solids;
+  if (hut && hut.near(p)) return hut.solids;
   for (const st of stations) if (st.near(p)) return st.solids;
   return NO_SOLIDS;
 }
@@ -154,6 +162,7 @@ const stationAt = (p) => stations.find((st) => st.near(p)) || null;
 const SHIP_BLOCK = [[0, 0, -3], [0, 0, -1.5], [0, 0, 0], [0, 0, 1.5], [0, 0, 3], [-1.4, -0.1, 2], [1.4, -0.1, 2], [-2.6, -0.3, 0.7], [2.6, -0.3, 0.7]];
 const shipBlockers = SHIP_BLOCK.map(() => ({ x: 0, y: 0, z: 0, r: 1.05 })), sbV = new THREE.Vector3();
 function shipBlock() {
+  if (!shipOwned) return [];
   const s = ship.s;
   if (Math.hypot(s.wp.x - foot.p.wp.x, s.wp.y - foot.p.wp.y, s.wp.z - foot.p.wp.z) > 25) return [];
   SHIP_BLOCK.forEach(([x, y, z], i) => {
@@ -208,6 +217,7 @@ function padsHere() {
 let repairMsg = 0;
 function padTick(dt) {
   const s = ship.s, flying = game.state === 'ship';
+  if (!shipOwned) { for (const pd of padsHere()) pd.padLights.update(dt, 'idle', 1e9); return; }
   for (const pd of padsHere()) {
     const d = pd.padDist(s.wp), on = s.grounded && pd.onPad(s.wp);
     pd.padLights.update(dt, on ? 'occupied' : flying && !s.grounded && d < 4000 ? 'approach' : 'idle', d);
@@ -265,10 +275,10 @@ let downT = 0;
 bus.on('player:down', () => { downT = 3.2; setJetpack(0); });
 function downTick(dt) {
   if (!foot.vitals.v.down || (downT -= dt) > 0) return;
-  placeBesideShip();
+  if (shipOwned) placeBesideShip(); else placeAtCamp();
   foot.vitals.revive();
   showVeil(true);
-  hud.toast('Du bist beim Schiff wieder aufgewacht', 2.6);
+  hud.toast(shipOwned ? 'Du bist beim Schiff wieder aufgewacht' : hut ? 'Du bist bei der Hütte wieder aufgewacht' : 'Du bist wieder aufgewacht', 2.6);
 }
 /* Figur neben das Schiff stellen (auf ein Landefeld oder Deck, wenn dort eins ist) */
 function placeBesideShip() {
@@ -277,6 +287,13 @@ function placeBesideShip() {
   if (f > -Infinity && f > e.p.y - 3) foot.placeOn({ x: e.p.x, y: f + 0.02, z: e.p.z }, e.yaw);
   else foot.placeAt(e.p, e.yaw);
   foot.p.camPitch = 0.3;          // Blick leicht von oben, wie beim Ankommen
+}
+
+/* Figur an den Startpunkt des Platzes stellen (vor der Hütte), Blick zur Hütte */
+function placeAtCamp() {
+  const sp = findSpawn();
+  foot.placeAt({ x: sp.x, y: 0, z: sp.z }, sp.yaw ?? 0);
+  foot.p.camPitch = 0.3;
 }
 
 /* Weicher Kamera-Übergang beim Ein- und Aussteigen (kein Schnitt, kein Blitz): die Kamera gleitet in ~0,6 s
@@ -300,18 +317,20 @@ function applyCamBlend(dt) {
 const mining = createMining(scene, { terrainRef, rocks: () => rocks, veg: () => veg, foot });
 foot.show(false); ship.model.visible = false;
 
-/* Startpunkt einer neuen Welt: flache Stelle nahe dem Ursprung, neben dem Aussenposten */
-const findSpawn = () => outpostSite(terrainRef.current).spawn;
+/* Startpunkt einer neuen Welt: vor der Hütte (Startplanet), sonst flache Stelle neben dem Aussenposten.
+   { x, z, yaw? } */
+const findSpawn = () => (hut ? hutSpawn(terrainRef.current) : outpostSite(terrainRef.current).spawn);
 
 /* ---------- Zustände ---------- */
 /* Hauptmenü-Szene: Kamera schwebt langsam vor einem Blickpunkt hin und her (kein voller Kreis, damit
    der Bildaufbau stimmt). Ohne gespielte Welt zeigt sie den Aussenposten mit geparktem Schiff. */
-const menuCam = { focus: { x: 0, y: 0, z: 0 }, base: 0, r: 26, h: 7, t: 0 };
+const menuCam = { focus: { x: 0, y: 0, z: 0 }, base: 0, r: 26, h: 7, t: 0, ship: true };
 const focusLocal = new THREE.Vector3(), camW = { x: 0, y: 0, z: 0 }, grassAt = { x: 0, y: 0, z: 0 }, upV = new THREE.Vector3();
 
-function menuSceneAtOutpost() {
+function menuSceneAtOutpost(showShip = true) {
   const o = outpostSite(terrainRef.current), sp = o.spawn, pd = o.pad;
   ship.placeAt({ x: pd.x, y: 0, z: pd.z }, Math.PI);
+  menuCam.ship = showShip;
   // Blickpunkt zwischen Posten und Schiff, Kamera von der Seite des Startpunkts
   menuCam.focus = { x: (o.x + pd.x) / 2 + 1, y: 0, z: (o.z + pd.z) / 2 };
   menuCam.base = Math.atan2(sp.z - 10 - menuCam.focus.z, sp.x - 8 - menuCam.focus.x);
@@ -355,7 +374,7 @@ function editorFrame(dt) {
 
 defineState('menu', {
   enter() {
-    foot.show(false); ship.model.visible = true;
+    foot.show(false); ship.model.visible = menuCam.ship;
     hud.showHud(false); showPause(false); showMenu(true); unlockPointer();
     day.setHourAt(UP_START, 16.3);        // Hauptmenü: immer später Nachmittag mit warmem Licht
     weather.force('klar');                // … und schönes Wetter mit ein paar Wolken
@@ -396,29 +415,58 @@ defineState('menu', {
 });
 
 defineState('foot', {
-  enter() { foot.show(true); ship.model.visible = true; hud.showShip(false); },
+  enter() { foot.show(true); ship.model.visible = shipOwned; hud.showShip(false); },
   exit() { mining.stop(); hud.setMining(null); hud.setVitals(null); setJetpack(0); },
-  fixed(dt) { foot.fixed(dt); ship.fixed(dt, false); },
+  fixed(dt) { foot.fixed(dt); if (shipOwned) ship.fixed(dt, false); },
   frame(dt) {
     beginFrame(foot.focus(), dt);
-    foot.frame(dt); ship.frame(dt, false);
-    shipEffects(dt, false);
+    foot.frame(dt);
+    if (shipOwned) { ship.frame(dt, false); shipEffects(dt, false); }
     footEffects(dt);
     downTick(dt);
     hud.setVitals(foot.vitals.v, dt);
     if (foot.vitals.v.down || foot.boarding()) { hud.setHint(''); return; }
-    const near = ship.distTo(foot.p.wp) < 7;
+    const near = shipOwned && ship.distTo(foot.p.wp) < 7;
     // Abbauen läuft nur, wenn das Spiel nicht pausiert ist (in der Pause ist dt = 0)
     const mineHint = dt > 0 ? mining.frame(dt, label('mine')) : '';
     hud.setMining(mining.status());
     const hullTxt = ship.s.hull < 1 ? ` · Rumpf ${Math.round(ship.s.hull * 100)} %` : '';
-    hud.setHint(near ? K('interact') + ' Einsteigen' + hullTxt : mineHint);
+    const hutHint = !near && dt > 0 ? hutTick() : '';
+    hud.setHint(near ? K('interact') + ' Einsteigen' + hullTxt : hutHint || mineHint);
     // Einsteigen (Prompt 13): kurzer Sprung auf den Sitz, dann übernimmt das Schiff
     if (near && hit('interact')) { mining.stop(); hud.setMining(null); foot.board(ship.s, () => { startCamBlend(); setState('ship'); }); return; }
     if (hit('inventory')) { openInv(); return; }
     if (hit('map')) setState('map');
   },
 });
+
+/* ---------- Hütte reparieren (Prompt 14) ----------
+   In der Nähe der Hütte zeigt der Hinweis den nächsten Schritt und was er kostet; [E] repariert, wenn alles da ist.
+   Drei Schritte: Dach, Fenster und Tür, Generator. Jeder macht die Hütte sichtbar schöner. */
+const costText = (cost) => Object.entries(cost).map(([id, n]) => `${RESOURCES[id].name} ${Math.min(count(id), n)}/${n}`).join(' · ');
+const missingText = (cost) => Object.entries(cost).filter(([id, n]) => count(id) < n).map(([id, n]) => `${n - count(id)} ${RESOURCES[id].name}`).join(', ');
+function hutTick() {
+  if (!hut || hutStage >= HUT_LAST || !hut.canRepair(foot.p.wp)) return '';
+  const step = HUT_STEPS[hutStage];
+  if (hit('interact')) {
+    if (takeItems(step.cost)) repairHut();
+    else hud.toast('Dafür fehlt noch: ' + missingText(step.cost), 2.6);
+    return '';
+  }
+  return `${K('interact')} ${step.name} · ${costText(step.cost)}`;
+}
+const repUp = new THREE.Vector3(), HUT_DUST = [0.72, 0.66, 0.58];
+function repairHut() {
+  const spots = hut.workSpots(hutStage);
+  hutStage++;
+  hut.setStage(hutStage);
+  hammer();
+  terrainRef.current.upAt(spots[0], repUp);
+  for (const p of spots) particles.puff(p, repUp, 14, HUT_DUST);
+  hud.toast(HUT_STEPS[hutStage - 1].done + (hutStage >= HUT_LAST ? ' · die Hütte ist wieder bewohnbar' : ''), 3);
+  save.saveNow('hütte');
+  thumbWanted = true;
+}
 
 /* Inventar (Prompt 07c): öffnet als Fenster, das Spiel steht solange still */
 function openInv() {
@@ -689,7 +737,8 @@ function collect() {
   if (game.state === 'menu') return null;
   const mode = game.state === 'map' ? mapReturn : game.state === 'hyper' ? 'ship' : game.state;
   stashRemoved();
-  return { planet: { ...here }, start: { ...startRef }, mode: mode === 'ship' ? 'ship' : 'foot', foot: foot.serialize(), ship: ship.serialize(), time: day.day,
+  return { planet: { ...here }, start: { ...startRef }, mode: mode === 'ship' ? 'ship' : 'foot', foot: foot.serialize(), ship: shipOwned ? ship.serialize() : null,
+    shipOwned, hut: hutStage, time: day.day,
     inv: serializeInventory(), removed: removedAll, ...(waypoint ? { wp: waypoint } : {}), ...(jumpTarget ? { jt: jumpTarget } : {}) };
 }
 save.setCollector(collect);
@@ -712,8 +761,8 @@ function arrive(w, ref, st, veilOn = true) {
   rocks.setRemoved(rm?.r); veg.setRemoved(rm?.p);
   weather.force(null);
   particles.clear(); camBlend.t = 0; deckOf = null; safeMoved = false;
-  if (st && validSpot(st.foot) && validSpot(st.ship)) {
-    ship.restore(st.ship);
+  if (st && validSpot(st.foot) && (!shipOwned || validSpot(st.ship))) {
+    if (shipOwned) ship.restore(st.ship);
     foot.restore(st.foot);
     keepSafe(st.mode === 'ship' ? 'ship' : 'foot');
   } else if (ref.station && stations.find((x) => x.def.name === ref.station)) {
@@ -722,12 +771,12 @@ function arrive(w, ref, st, veilOn = true) {
     foot.placeOn(fs, fs.yaw);
     ship.placeOn(ss, ss.heading);
   } else {
-    const sp = findSpawn();
-    foot.placeAt({ x: sp.x, y: 0, z: sp.z }, 0);
+    placeAtCamp();
+    foot.p.camPitch = 0.25;
     const pd = outpostSite(terrainRef.current).pad;
-    ship.placeAt({ x: pd.x, y: 0, z: pd.z }, Math.PI);   // Schiff steht auf dem Landefeld neben der Figur
+    if (shipOwned) ship.placeAt({ x: pd.x, y: 0, z: pd.z }, Math.PI);   // Schiff steht auf dem alten Landeplatz neben der Figur
   }
-  const mode = st && st.mode === 'ship' ? 'ship' : 'foot';
+  const mode = shipOwned && st && st.mode === 'ship' ? 'ship' : 'foot';
   const f = mode === 'ship' ? ship.focus() : foot.focus();
   setOrigin(f);
   terrainRef.current.prime(f);
@@ -781,7 +830,7 @@ function keepSafe(mode) {
     if (w) { foot.placeAt(w, foot.p.yaw); moved = true; }
   }
   const s = ship.s;
-  if (!stationAt(s.wp) && terrainRef.current.altitude(s.wp) < 30) {
+  if (shipOwned && !stationAt(s.wp) && terrainRef.current.altitude(s.wp) < 30) {
     const w = nearestSafe(s.wp);
     if (w) {
       ship.placeAt(w, 0);
@@ -798,6 +847,9 @@ function play(id) {
   if (!w) return;
   foot.setLook(w.look);                  // Aussehen der Figur (Charakter-Editor, Prompt 13)
   const d = w.data;
+  // Hütte und Schiff (Prompt 14): neue Welten beginnen vor der kaputten Hütte und ohne Schiff
+  shipOwned = d ? d.shipOwned !== false : false;
+  hutStage = d && Number.isInteger(d.hut) ? Math.max(0, Math.min(HUT_LAST, d.hut)) : 0;
   removedAll = d?.removed && typeof d.removed === 'object' ? d.removed : {};
   restoreInventory(d?.inv);
   waypoint = d?.wp && Number.isFinite(d.wp.system) && typeof d.wp.name === 'string' ? d.wp : null;
@@ -811,12 +863,14 @@ function play(id) {
   if (d && Number.isFinite(d.time)) day.set(d.time); else day.setHourAt(UP_START, 10);
   foot.vitals.revive(); downT = 0;
   const mode = arrive(w, ref, d);
+  hut?.setStage(hutStage);               // gleiche Welt erneut geöffnet: Gelände bleibt, Zustand der Hütte nachziehen
+  ship.model.visible = shipOwned;
   setPaused(false);
   setState(mode);
   hud.showHud(true);
   lockPointer();
   if (safeMoved) hud.toast('Der gespeicherte Ort war nicht sicher · du bist am nächsten festen Boden', 3.5);
-  else hud.toast(d ? 'Willkommen zurück' : 'Willkommen in ' + w.name + ' · dein Startplanet: ' + herePlanet.name + ' (' + herePlanet.typeLabel + ')', d ? 2 : 4);
+  else if (d) hud.toast('Willkommen zurück', 2);      // neue Welt: kein Text, man steht einfach vor der Hütte
   thumbT = 2.5;                          // Vorschaubild, sobald das Bild steht
   save.saveNow('start');
 }
@@ -828,8 +882,8 @@ function quitToMenu() {
     // nahe am Start („oben“ ≈ +Y): das Menü zeigt die Stelle, wo man aufgehört hat
     menuCam.focus = { x: f.x, y: f.y, z: f.z };
     menuCam.base = Math.atan2(camera.position.z + origin.z - f.z, camera.position.x + origin.x - f.x);
-    menuCam.r = 18; menuCam.h = 5;
-  } else menuSceneAtOutpost();      // weiter weg: zurück zum Aussenposten
+    menuCam.r = 18; menuCam.h = 5; menuCam.ship = shipOwned;
+  } else menuSceneAtOutpost(shipOwned);      // weiter weg: zurück zum Startplatz
   menuCam.t = 0;
   veilUntil = 0; veil.classList.remove('on');
   save.closeWorld();
@@ -928,7 +982,7 @@ function setWaypoint(w) {
   wpCache = null;
   hud.toast(w ? 'Wegpunkt: ' + (w.station || (w.system === here.system && w.name === here.name ? spotLabel() : w.name)) : 'Wegpunkt entfernt', 1.6);
 }
-const spotLabel = () => (outpost ? (herePlanet?.type === 'asteroid' ? 'Bergbau-Aussenposten' : 'Aussenposten') : 'Ankunftsort');
+const spotLabel = () => (hut ? 'Hütte' : outpost ? (herePlanet?.type === 'asteroid' ? 'Bergbau-Aussenposten' : 'Aussenposten') : 'Ankunftsort');
 /* Welt-Position eines Wegpunkts auf diesem Körper (einmal rechnen, solange sich Ziel und Ort nicht ändern) */
 function wpWorld() {
   const key = spotKey(here) + '>' + (waypoint.station || '');
@@ -1048,6 +1102,6 @@ function debugText() {
   ].join('\n');
 }
 
-if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, teleport, stats, setPaused, setState, pauseGame, setJumpTarget, startJump, play, save, here: () => here, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, rocks: () => rocks, mining, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy(), day, setRings, render, weather, skyBodies, setWaypoint: (w) => setWaypoint(w), photo: (p) => { photo = p; if (!p) { camera.fov = 62; camera.updateProjectionMatrix(); } } };
+if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, teleport, stats, setPaused, setState, pauseGame, setJumpTarget, startJump, play, save, here: () => here, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, rocks: () => rocks, mining, hut: () => hut, hutStage: (n) => { if (n != null) { hutStage = n; hut?.setStage(n); } return hutStage; }, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy(), day, setRings, render, weather, skyBodies, setWaypoint: (w) => setWaypoint(w), photo: (p) => { photo = p; if (!p) { camera.fov = 62; camera.updateProjectionMatrix(); } } };
 
 bus.on('saveError', () => hud.toast('Speichern fehlgeschlagen – Browser-Speicher voll?', 4));

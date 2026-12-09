@@ -254,7 +254,9 @@ export function createGrass(scene, terrain) {
   const site = terrain.home ? outpostSite(terrain) : null;
   const opt = () => ({
     cell: CELL, density, flora, grassTint: terrain.profile.grassTint, bloom: terrain.profile.bloom,
-    outpost: site ? { x: site.x, y: site.y, z: site.z, r: 8, pad: { x: site.pad.x, y: site.pad.y, z: site.pad.z, r: 9.5 } } : null,
+    // Hütte (Prompt 14): nur unter Hütte und Veranda kein Gras – Garten und Gerümpel stehen im hohen Gras
+    outpost: !site ? null : terrain.camp === 'hut' ? { x: site.x, y: site.y, z: site.z, r: 5.2, pad: null }
+      : { x: site.x, y: site.y, z: site.z, r: 8, pad: { x: site.pad.x, y: site.pad.y, z: site.pad.z, r: 9.5 } },
   });
   const store = (c) => cells.set(c.key, { O: { x: c.O[0], y: c.O[1], z: c.O[2] }, kinds: c.kinds });
 

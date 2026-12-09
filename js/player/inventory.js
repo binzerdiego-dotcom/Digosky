@@ -13,6 +13,13 @@ export function addItem(id, n = 1) {
   return items[id];
 }
 export const count = (id) => items[id] || 0;
+/* Kosten { rohstoff: anzahl } abziehen, nur wenn alles reicht. Gibt true zurück, wenn bezahlt wurde. */
+export function takeItems(cost) {
+  if (!Object.entries(cost).every(([id, n]) => count(id) >= n)) return false;
+  for (const [id, n] of Object.entries(cost)) { items[id] -= n; if (items[id] <= 0) delete items[id]; }
+  bus.emit('inventory', null);
+  return true;
+}
 export const allItems = () => ({ ...items });
 export const totalCount = () => Object.values(items).reduce((a, b) => a + b, 0);
 

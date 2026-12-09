@@ -120,6 +120,20 @@ export function createParticles(scene) {
         });
       }
     },
+    /* Kleine Staubwolke beim Bauen und Reparieren (Prompt 14): n langsame, kleine Wölkchen um g */
+    puff(g, up, n, tint) {
+      for (let i = 0; i < n; i++) {
+        const rx = Math.random() - 0.5, ry = Math.random() - 0.5, rz = Math.random() - 0.5, sp = 0.6 + Math.random() * 1.2;
+        const sh = 0.85 + Math.random() * 0.25;
+        emit(soft, {
+          x: g.x + rx * 1.2, y: g.y + ry * 0.8, z: g.z + rz * 1.2,
+          vx: rx * sp * 2 + up.x * 0.4, vy: ry * sp * 2 + up.y * 0.4, vz: rz * sp * 2 + up.z * 0.4,
+          ux: up.x * 0.15, uy: up.y * 0.15, uz: up.z * 0.15, drag: 1.4,
+          life: 1.0 + Math.random() * 1.2, s0: 0.35, s1: 1.1 + Math.random() * 0.6,
+          r: tint[0] * sh, g: tint[1] * sh, b: tint[2] * sh, a: 0.45,
+        });
+      }
+    },
     /* Rauch aus dem Heck (p = Welt-Position, v = Tempo des Schiffs, k = Stärke 0..1) */
     smoke(dt, p, v, up, k) {
       const n = Math.min(6, Math.floor(k * 22 * dt + Math.random()));

@@ -156,6 +156,33 @@ export function rustle() {
   g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(0.22, now + 0.06); g.gain.setTargetAtTime(0, now + 0.25, 0.18);
   src.start(now, 0.7); src.stop(now + 1.2);
 }
+/* Hütte repariert (Prompt 14): ein paar dumpfe Hammerschläge auf Holz, danach ein heller Abschluss-Ton */
+export function hammer(n = 5) {
+  if (!ctx || !active) return;
+  const now = ctx.currentTime;
+  for (let i = 0; i < n; i++) {
+    const t = now + i * 0.21 + (i % 2) * 0.03;
+    const o = ctx.createOscillator(), og = gain(0);
+    o.type = 'sine'; o.frequency.setValueAtTime(190 + (i % 3) * 25, t); o.frequency.exponentialRampToValueAtTime(70, t + 0.12);
+    o.connect(og); og.connect(master);
+    og.gain.setValueAtTime(0, t); og.gain.linearRampToValueAtTime(0.32, t + 0.004); og.gain.setTargetAtTime(0, t + 0.01, 0.045);
+    o.start(t); o.stop(t + 0.35);
+    const c = ctx.createBufferSource(); c.buffer = beds.white;
+    const bp = filter('bandpass', 1500 + (i % 2) * 400, 2.5), cg = gain(0);
+    c.connect(bp); bp.connect(cg); cg.connect(master);
+    cg.gain.setValueAtTime(0, t); cg.gain.linearRampToValueAtTime(0.16, t + 0.003); cg.gain.setTargetAtTime(0, t + 0.008, 0.025);
+    c.start(t, i * 0.41); c.stop(t + 0.2);
+  }
+  const end = now + n * 0.21 + 0.15;
+  [[660, 0], [990, 0.09], [1320, 0.18]].forEach(([f, d]) => {
+    const o = ctx.createOscillator(), g = gain(0);
+    o.type = 'sine'; o.frequency.value = f;
+    o.connect(g); g.connect(master);
+    g.gain.setValueAtTime(0, end + d); g.gain.linearRampToValueAtTime(0.07, end + d + 0.01); g.gain.setTargetAtTime(0, end + d + 0.04, 0.1);
+    o.start(end + d); o.stop(end + d + 0.6);
+  });
+}
+
 /* Rohstoff aufgesammelt: zwei kurze Töne nach oben */
 export function pickupSound() {
   if (!ctx || !active) return;
