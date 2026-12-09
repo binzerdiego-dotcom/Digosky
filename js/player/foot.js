@@ -1,6 +1,8 @@
-/* Zu Fuss: einfache Platzhalter-Figur (runde Formen) mit Laufen, Sprinten, Springen, Jetpack (zweimal springen,
-   halten = steigen), Ducken, Schlagen, Ergeben und Verfolgerkamera. Tasten kommen als Aktionen aus input.js.
-   Die richtige Spielfigur kommt in Prompt 13, Treibstoff für das Jetpack in Prompt 11.
+/* Zu Fuss: einfache Platzhalter-Figur (runde Formen) mit Laufen, Sprinten, Springen, Jetpack, Ducken, Schlagen,
+   Ergeben und Verfolgerkamera. Tasten kommen als Aktionen aus input.js. Die richtige Spielfigur kommt in Prompt 13.
+   Prompt 11: Leben und Ausdauer (vitals.js). Sprinten kostet Ausdauer; Stürze, Lava und Säure kosten Leben.
+   Jetpack ohne Treibstoff: zweimal springen schaltet es ein, halten = steigen, loslassen = gleiten (langsam
+   sinken, gut lenkbar); beim Aufsetzen geht es aus. Düsenflammen sind ein eigener Shader (jetflame).
    Laufen auf der Kugel (Prompt 05b): Die Figur hat einen eigenen Rahmen (Quaternion „frame“: lokal X, Y = oben,
    Z), der bei jedem Schritt so nachgedreht wird, dass Y von der Planetenmitte weg zeigt (Schwerkraft zur Mitte).
    Geschwindigkeit, Blickrichtung und Kamera rechnen in diesem Rahmen – so läuft man einmal um den Planeten,
@@ -12,9 +14,15 @@ import { toLocal, wpos } from '../core/origin.js';
 import { camera } from '../render/renderer.js';
 import { collideSolids } from '../world/outpost.js';
 import { tangentBasis } from '../world/sphere.js';
+import { createVitals } from './vitals.js';
+import { createJetFlames } from '../render/jetflame.js';
 
 const WALK = 4.4, SPRINT = 8.5, CROUCH = 2.2, ACC = 14, AIR_ACC = 3, GRAV = 18, JUMP = 6.6;
-const JET = 27, JET_MAX_UP = 7;          // Jetpack: Schubbeschleunigung, höchste Steiggeschwindigkeit
+const JET = 27, JET_MAX_UP = 7.5;        // Jetpack: Schubbeschleunigung, höchste Steiggeschwindigkeit
+const JET_SPEED = 8.5, JET_ACC = 4.5;    // Jetpack: Tempo und Lenkbarkeit in der Luft
+const GLIDE_FALL = 2.6;                  // Gleiten: höchstens so schnell sinken (m/s)
+const FALL_SAFE = 13, FALL_DMG = 9;      // Sturz: ab dieser Aufprall-Geschwindigkeit Schaden (Punkte pro m/s darüber)
+const LAVA_DPS = 34, ACID_DPS = 16;      // Schaden pro Sekunde auf Lava bzw. in Säure
 const tmp = new THREE.Vector3(), up = new THREE.Vector3(), cur = new THREE.Vector3(), qa = new THREE.Quaternion();
 const camW = { x: 0, y: 0, z: 0 };
 const Y = new THREE.Vector3(0, 1, 0), basisM = new THREE.Matrix4(), e1 = [0, 0, 0], e2 = [0, 0, 0];
@@ -26,6 +34,7 @@ export function frameAt(upv, out) {
   return out.setFromRotationMatrix(basisM);
 }
 
+const NOZZLE_X = [-0.13, 0.13], NOZZLE_Y = 0.8;     // Düsen-Austritt im Modell der Figur
 function buildFigure() {
   const g = new THREE.Group();
   const suit = new THREE.MeshStandardMaterial({ color: 0xf2efe6, roughness: 0.6 });
@@ -38,11 +47,14 @@ function buildFigure() {
   const head = add(new THREE.SphereGeometry(0.3, 24, 16), suit, 0, 1.68, 0);              // Helm
   add(new THREE.SphereGeometry(0.22, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.5).rotateX(Math.PI / 2), visor, 0, 0, 0.14, head).scale.set(1, 0.8, 0.7);
   add(new RoundedBoxGeometry(0.46, 0.56, 0.24, 3, 0.09), accent, 0, 1.15, -0.3);           // Rucksack
-  // Jetpack-Flammen unter dem Rucksack (nur sichtbar, wenn es schiebt)
-  const flameMat = new THREE.MeshBasicMaterial({ color: 0xffb055, transparent: true, opacity: 0.85, depthWrite: false });
-  const flames = new THREE.Group();
-  for (const x of [-0.13, 0.13]) { const f = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.5, 10).rotateX(Math.PI), flameMat); f.position.set(x, 0.62, -0.3); flames.add(f); }
-  flames.visible = false; g.add(flames);
+  // Zwei Düsen unter dem Rucksack (dunkles Metall, innen leicht glühend) und ihre Flammen
+  const metal = new THREE.MeshStandardMaterial({ color: 0x4a525c, roughness: 0.35, metalness: 0.8 });
+  for (const x of NOZZLE_X) {
+    add(new THREE.CylinderGeometry(0.062, 0.085, 0.13, 16, 1, true), metal, x, NOZZLE_Y + 0.065, -0.3);
+    add(new THREE.TorusGeometry(0.075, 0.016, 6, 16).rotateX(Math.PI / 2), dark, x, NOZZLE_Y + 0.005, -0.3);
+  }
+  const flames = createJetFlames(NOZZLE_X.map((x) => [x, NOZZLE_Y, -0.3]));
+  g.add(flames.group);
   const limb = (r, l) => new THREE.CapsuleGeometry(r, l, 4, 10).translate(0, -l / 2 - r * 0.5, 0);
   const mkJoint = (x, y, geo, mat) => { const p = new THREE.Group(); p.position.set(x, y, 0); g.add(p); add(geo, mat, 0, 0, 0, p); return p; };
   const armL = mkJoint(0.44, 1.38, limb(0.1, 0.5), suit), armR = mkJoint(-0.44, 1.38, limb(0.1, 0.5), suit);
@@ -60,10 +72,14 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     camYaw: 0, camPitch: 0.25, camDist: 6,
     grounded: true, phase: 0, speed: 0, swim: false,
     jet: false, jetOn: false,     // Jetpack aktiv (nach Doppelsprung) / schiebt gerade
+    jetK: 0,                      // Stärke der Flammen 0..1 (weich nachgeführt; Gleiten = kleine Flamme)
+    sprinting: false,
     crouch: false, punchT: 0, hands: false,
     aim: null,                    // Welt-Punkt, auf den die Figur den Abbau-Laser richtet (07c), sonst null
   };
   const ter = () => terrainRef.current;
+  const vitals = createVitals();
+  let hazardT = 0, hazard = '';       // Boden unter den Füssen alle 0,25 s prüfen: '' | 'lava' | 'acid'
   // Schwerkraft des Planeten (1 = Erde); sehr leichte Monde nicht ganz so schwebend, damit man noch gut läuft
   const gravityK = () => Math.max(0.3, ter().gravity ?? 1);
 
@@ -80,7 +96,7 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     ter().surfacePoint(d[0], d[1], d[2], p.wp);
     frameAt(up.set(d[0], d[1], d[2]), p.frame);
     p.vx = p.vy = p.vz = 0; p.yaw = yaw; p.camYaw = yaw + Math.PI; p.grounded = true;   // Kamera hinter der Figur
-    p.jet = p.jetOn = p.hands = false;
+    p.jet = p.jetOn = p.hands = false; p.jetK = 0;
   }
 
   /* Genau an eine Welt-Position stellen (Deck einer Station, Prompt 08); „oben“ von der Planetenmitte weg */
@@ -89,7 +105,7 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     ter().upAt(p.wp, up);
     frameAt(up, p.frame);
     p.vx = p.vy = p.vz = 0; p.yaw = yaw; p.camYaw = yaw + Math.PI; p.grounded = true;
-    p.jet = p.jetOn = p.hands = false;
+    p.jet = p.jetOn = p.hands = false; p.jetK = 0;
   }
 
   /* Höhe der Füsse über dem Boden (m), Bauten am Aussenposten mitgerechnet. Schiebt die Figur aus Kästen. */
@@ -109,36 +125,66 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     return gap;
   }
 
+  /* Flüssigkeit unter der Figur: 'lava', 'acid' oder '' (wie die Bodenart beim Schiff) */
+  const hd = [0, 0, 0];
+  function hazardHere() {
+    const t = ter(), liq = t.profile?.liquid;
+    if (liq !== 'lava' && liq !== 'acid') return '';
+    if (t.altitude(p.wp) > 1.5) return '';
+    t.dirOf(p.wp, hd);
+    const h = t.heightDir(hd[0], hd[1], hd[2]);
+    if (h >= 0 || t.shape.water(hd[0], hd[1], hd[2], h) <= 0.5) return '';
+    return liq;
+  }
+
   function fixed(dt) {
+    if (vitals.v.down) { p.vx = p.vz = 0; p.jet = p.jetOn = false; }
     realign();
     let f = axis('moveB', 'moveF'), s = axis('moveL', 'moveR');
     if (p.hands) f = s = 0;                          // ergeben: stehen bleiben
     p.crouch = held('crouch') && p.grounded;
-    const sprint = held('sprint') && !p.crouch;
+    const sprint = held('sprint') && !p.crouch && vitals.canSprint() && !p.jet;
     let tx = 0, tz = 0;
     if (f || s) {
-      const L = Math.max(1, Math.hypot(f, s)), sp = (p.swim ? (sprint ? 3.2 : 2.1) : p.crouch ? CROUCH : sprint && f >= 0 ? SPRINT : WALK) / L;
+      const run = p.jet ? JET_SPEED : p.swim ? (sprint ? 3.2 : 2.1) : p.crouch ? CROUCH : sprint && f >= 0 ? SPRINT : WALK;
+      const L = Math.max(1, Math.hypot(f, s)), sp = run / L;
       // vorwärts = weg von der Kamera (-sin, -cos), rechts = (cos, -sin)
       const sy = Math.sin(p.camYaw), cy = Math.cos(p.camYaw);
       tx = (-sy * f + cy * s) * sp; tz = (-cy * f - sy * s) * sp;
     }
-    const k = Math.min(1, (p.grounded ? ACC : AIR_ACC) * dt);
+    p.sprinting = sprint && (f > 0.1 || Math.abs(s) > 0.1) && p.speed > 1.5;
+    vitals.tick(dt, p.sprinting);
+    const k = Math.min(1, (p.grounded ? ACC : p.jet ? JET_ACC : AIR_ACC) * dt);
     p.vx += (tx - p.vx) * k;
     p.vz += (tz - p.vz) * k;
-    if (p.grounded && held('jump') && !p.crouch && !p.hands) { p.vy = p.swim ? JUMP * 0.55 : JUMP; p.grounded = false; }
-    // Jetpack: nach zweimal Springen, solange Springen gehalten wird
+    if (p.grounded && held('jump') && !p.crouch && !p.hands && !vitals.v.down) { p.vy = p.swim ? JUMP * 0.55 : JUMP; p.grounded = false; }
+    // Jetpack: nach zweimal Springen; halten = steigen, loslassen = gleiten
     p.jetOn = p.jet && !p.grounded && held('jump');
     if (p.jetOn) p.vy = Math.min(JET_MAX_UP, p.vy + JET * dt);
-    p.vy -= GRAV * gravityK() * dt;                  // Schwerkraft zur Planetenmitte (lokal -Y), je nach Planet
+    const fall = GRAV * gravityK() * dt;             // Schwerkraft zur Planetenmitte (lokal -Y), je nach Planet
+    if (p.jet && !p.jetOn) {
+      // Gleiten: höchstens GLIDE_FALL sinken; wer schneller fällt, wird weich abgefangen
+      if (p.vy > -GLIDE_FALL) p.vy = Math.max(-GLIDE_FALL, p.vy - fall);
+      else p.vy += (-GLIDE_FALL - p.vy) * Math.min(1, 4 * dt);
+    } else p.vy -= fall;
+    p.jetK += ((p.jetOn ? 1 : p.jet && !p.grounded ? 0.28 : 0) - p.jetK) * Math.min(1, dt * (p.jetOn ? 14 : 6));
     tmp.set(p.vx, p.vy, p.vz).applyQuaternion(p.frame).multiplyScalar(dt);
     p.wp.x += tmp.x; p.wp.y += tmp.y; p.wp.z += tmp.z;
     const gap = groundGap();
     ter().upAt(p.wp, up);
     const lift = (h) => { p.wp.x += up.x * h; p.wp.y += up.y * h; p.wp.z += up.z * h; };
-    if (gap <= 0) { if (p.vy < -9) rumble(0.6, 0.3, 140); lift(-gap); p.vy = Math.max(0, p.vy); p.grounded = true; p.jet = false; }
+    if (gap <= 0) {
+      if (p.vy < -9) rumble(0.6, 0.3, 140);
+      // Sturz: Aufprall-Tempo über der sicheren Grenze kostet Leben (im Wasser nicht)
+      if (!p.swim && -p.vy > FALL_SAFE) { vitals.damage((-p.vy - FALL_SAFE) * FALL_DMG, 'Sturz'); rumble(0.9, 0.6, 260); }
+      lift(-gap); p.vy = Math.max(0, p.vy); p.grounded = true; p.jet = false;
+    }
     else if (gap > 0.25) p.grounded = false;
     else if (p.vy <= 0) { lift(-gap); p.vy = 0; p.grounded = true; }   // Hang hinunter: am Boden bleiben
     p.speed = Math.hypot(p.vx, p.vz);
+    // Gefährlicher Boden: auf Lava stehen oder in Säure schwimmen kostet Leben
+    if ((hazardT -= dt) <= 0) { hazardT = 0.25; hazard = hazardHere(); }
+    if (hazard && (p.grounded || p.swim)) vitals.damage((hazard === 'lava' ? LAVA_DPS : ACID_DPS) * dt, hazard === 'lava' ? 'Lava' : 'Säure');
     // Beim Abbauen schaut die Figur zum Ziel, sonst in Laufrichtung
     if (p.aim) {
       tmp.set(p.aim.x - p.wp.x, p.aim.y - p.wp.y, p.aim.z - p.wp.z).applyQuaternion(qa.copy(p.frame).invert());
@@ -181,8 +227,7 @@ export function createFoot(scene, terrainRef, solids = () => []) {
     // Ducken: Figur tiefer und etwas gestaucht
     const cr = p.crouch ? 1 : 0;
     fig.g.scale.y += ((1 - cr * 0.28) - fig.g.scale.y) * Math.min(1, dt * 12);
-    fig.flames.visible = p.jetOn;
-    if (p.jetOn) fig.flames.scale.y = 0.8 + Math.random() * 0.4;     // Flackern (nur Optik, kein Welt-Inhalt)
+    fig.flames.update(dt, p.jetK);
     // Verfolgerkamera (im Rahmen der Figur, dann in die Welt gedreht)
     const cp = Math.cos(p.camPitch);
     tmp.set(Math.sin(p.camYaw) * cp, Math.sin(p.camPitch), Math.cos(p.camYaw) * cp).multiplyScalar(p.camDist).applyQuaternion(p.frame);
@@ -204,20 +249,32 @@ export function createFoot(scene, terrainRef, solids = () => []) {
   }
 
   return {
-    p, fig,
+    p, fig, vitals,
+    /* Welt-Positionen der Düsen-Austritte (für Partikel) und Richtung der Flammen (nach unten, Welt) */
+    nozzles(out, dir) {
+      for (let i = 0; i < NOZZLE_X.length; i++) {
+        tmp.set(NOZZLE_X[i], NOZZLE_Y - 0.05, -0.3).multiply(fig.g.scale).applyQuaternion(fig.g.quaternion);
+        out[i].x = p.wp.x + tmp.x; out[i].y = p.wp.y + tmp.y; out[i].z = p.wp.z + tmp.z;
+      }
+      dir.set(0, -1, 0).applyQuaternion(fig.g.quaternion);
+    },
     show(v) { fig.g.visible = v; },
     placeAt, placeOn, fixed, frame,
     focus: () => p.wp,
     up: () => ter().upAt(p.wp, new THREE.Vector3()),
-    serialize: () => ({ x: p.wp.x, y: p.wp.y, z: p.wp.z, yaw: p.yaw, camYaw: p.camYaw, camPitch: p.camPitch, camDist: p.camDist, frame: p.frame.toArray() }),
+    serialize: () => ({ x: p.wp.x, y: p.wp.y, z: p.wp.z, yaw: p.yaw, camYaw: p.camYaw, camPitch: p.camPitch, camDist: p.camDist, frame: p.frame.toArray(),
+      hp: Math.round(vitals.v.health) }),
     restore(d) {
       Object.assign(p, { yaw: d.yaw || 0, camYaw: d.camYaw ?? (d.yaw || 0) + Math.PI, camPitch: d.camPitch ?? 0.25, camDist: d.camDist ?? 6, vx: 0, vy: 0, vz: 0 });
       p.wp.x = d.x; p.wp.y = d.y ?? 0; p.wp.z = d.z;
+      vitals.revive();
+      if (d.hp > 0) vitals.v.health = Math.min(vitals.v.health, d.hp);
       if (d.frame) p.frame.fromArray(d.frame).normalize(); else frameAt(ter().upAt(p.wp, up), p.frame);
       realign();
-      const gap = ter().altitude(p.wp);
-      if (gap < 0) { ter().upAt(p.wp, up); p.wp.x -= up.x * gap; p.wp.y -= up.y * gap; p.wp.z -= up.z * gap; }   // nie im Boden starten
-      p.grounded = gap <= 0.05;
+      // immer auf dem Boden (oder Deck) starten: nie darin, und nie in der Luft (sonst Sturz beim Laden)
+      const gap = groundGap();
+      ter().upAt(p.wp, up); p.wp.x -= up.x * gap; p.wp.y -= up.y * gap; p.wp.z -= up.z * gap;
+      p.grounded = true; p.jet = p.jetOn = false; p.jetK = 0;
     },
   };
 }

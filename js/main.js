@@ -1,6 +1,6 @@
 /* DigoSky – Einstieg. Verbindet Kern (Zustände, Schleife, Spielstand), Grafik, Welt, Spieler und Oberfläche. */
 import * as THREE from 'three';
-import { VERSION } from './core/version.js?v=4.23';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
+import { VERSION } from './core/version.js?v=4.24';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
 import { bus } from './core/bus.js';
 import { game, defineState, setState, setPaused, inGame, stateFixed, stateFrame } from './core/state.js';
 import { startLoop } from './core/loop.js';
@@ -14,7 +14,7 @@ import { createDayCycle } from './world/daycycle.js';
 import { createTerrain, RADIUS } from './world/terrain.js';
 import { terrainProfile } from './world/planettypes.js';
 import { createWeather } from './world/weather.js';
-import { initAudio, updateAudio, thunder, setFlight, touchdown, gearSound, warnBeep } from './audio/audio.js';
+import { initAudio, updateAudio, thunder, setFlight, touchdown, gearSound, warnBeep, setJetpack } from './audio/audio.js';
 import { createVegetation, vegetationTime } from './world/vegetation.js';
 import { createRocks, rocksTick } from './world/rocks.js';
 import { createMining } from './player/mining.js';
@@ -220,6 +220,45 @@ function shipEffects(dt, piloted) {
   }
 }
 
+/* Jetpack (Prompt 11): Funken, Dunst und Staub aus den Düsen, Klang */
+const jetExits = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }], jetDir = new THREE.Vector3(), jetVel = new THREE.Vector3();
+const jetUp = new THREE.Vector3(), jetGround = { x: 0, y: 0, z: 0 };
+function footEffects(dt) {
+  const p = foot.p;
+  setJetpack(dt > 0 ? p.jetK : 0, dt);
+  if (dt <= 0 || p.jetK < 0.05) return;
+  foot.nozzles(jetExits, jetDir);
+  jetVel.set(p.vx, p.vy, p.vz).applyQuaternion(p.frame);
+  const t = terrainRef.current, alt = t.altitude(p.wp);
+  t.upAt(p.wp, jetUp);
+  let ground = null;
+  if (p.jetOn && alt < 3.5 && !p.swim && t.waterDepth(p.wp) <= 0) {
+    jetGround.x = p.wp.x - jetUp.x * alt; jetGround.y = p.wp.y - jetUp.y * alt; jetGround.z = p.wp.z - jetUp.z * alt;
+    ground = jetGround;
+  }
+  particles.jet(dt, jetExits, jetDir, jetVel, p.jetK, ground, jetUp, DUST);
+}
+
+/* Bewusstlos (Prompt 11): Bild wird dunkel, nach kurzer Zeit wacht die Figur neben dem Schiff mit vollem
+   Leben wieder auf. Nichts geht verloren. */
+let downT = 0;
+bus.on('player:down', () => { downT = 3.2; setJetpack(0); });
+function downTick(dt) {
+  if (!foot.vitals.v.down || (downT -= dt) > 0) return;
+  placeBesideShip();
+  foot.vitals.revive();
+  showVeil(true);
+  hud.toast('Du bist beim Schiff wieder aufgewacht', 2.6);
+}
+/* Figur neben das Schiff stellen (auf ein Landefeld oder Deck, wenn dort eins ist) */
+function placeBesideShip() {
+  const e = ship.exitPoint();
+  const f = floorAt({ x: e.p.x, y: e.p.y + 1.5, z: e.p.z });
+  if (f > -Infinity && f > e.p.y - 3) foot.placeOn({ x: e.p.x, y: f + 0.02, z: e.p.z }, e.yaw);
+  else foot.placeAt(e.p, e.yaw);
+  foot.p.camPitch = 0.3;          // Blick leicht von oben, wie beim Ankommen
+}
+
 /* Weicher Kamera-Übergang beim Ein- und Aussteigen (kein Schnitt, kein Blitz): die Kamera gleitet in ~0,6 s
    vom alten Blickpunkt zum neuen. Gemerkt wird die Welt-Position (der Ursprung kann sich dazwischen verschieben). */
 const CAM_BLEND = 0.6;
@@ -302,12 +341,16 @@ defineState('menu', {
 
 defineState('foot', {
   enter() { foot.show(true); ship.model.visible = true; hud.showShip(false); },
-  exit() { mining.stop(); hud.setMining(null); },
+  exit() { mining.stop(); hud.setMining(null); hud.setVitals(null); setJetpack(0); },
   fixed(dt) { foot.fixed(dt); ship.fixed(dt, false); },
   frame(dt) {
     beginFrame(foot.focus(), dt);
     foot.frame(dt); ship.frame(dt, false);
     shipEffects(dt, false);
+    footEffects(dt);
+    downTick(dt);
+    hud.setVitals(foot.vitals.v, dt);
+    if (foot.vitals.v.down) { hud.setHint(''); return; }
     const near = ship.distTo(foot.p.wp) < 7;
     // Abbauen läuft nur, wenn das Spiel nicht pausiert ist (in der Pause ist dt = 0)
     const mineHint = dt > 0 ? mining.frame(dt, label('mine')) : '';
@@ -371,13 +414,8 @@ defineState('ship', {
     if (hit('hyper')) { startJump(); return; }
     if (hit('map')) { setState('map'); return; }
     if (ex && hit('interact')) {
-      const e = ship.exitPoint();
       startCamBlend();
-      // Neben dem Schiff ein Landefeld oder Deck? Dann darauf stellen, sonst auf den Boden
-      const f = floorAt({ x: e.p.x, y: e.p.y + 1.5, z: e.p.z });
-      if (f > -Infinity && f > e.p.y - 3) foot.placeOn({ x: e.p.x, y: f + 0.02, z: e.p.z }, e.yaw);
-      else foot.placeAt(e.p, e.yaw);
-      foot.p.camPitch = 0.3;          // Blick leicht von oben, wie beim Ankommen
+      placeBesideShip();
       setState('foot');
     }
   },
@@ -648,6 +686,7 @@ function play(id) {
   const ref = d?.planet && Number.isFinite(d.planet.system) ? d.planet : HOME;
   // Uhrzeit: gespeicherte Zeit der Welt, neue Welten beginnen am Morgen
   if (d && Number.isFinite(d.time)) day.set(d.time); else day.setHourAt(UP_START, 8.5);
+  foot.vitals.revive(); downT = 0;
   const mode = arrive(w, ref, d);
   setPaused(false);
   setState(mode);

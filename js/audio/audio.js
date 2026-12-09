@@ -365,3 +365,28 @@ export function hyperExit() {
   og.gain.setValueAtTime(0, now); og.gain.linearRampToValueAtTime(0.4, now + 0.02); og.gain.setTargetAtTime(0, now + 0.08, 0.25);
   o.start(now); o.stop(now + 1.5);
 }
+
+/* ---------- Jetpack (Prompt 11) ----------
+   Fauchen (Rauschen durch einen Bandpass) und ein tiefes Brummen; beim Gleiten nur leise, bei vollem Schub
+   lauter und heller. k = Stärke 0..1 (0 = aus). */
+let jet = null;
+function makeJet() {
+  const hiss = ctx.createBufferSource(); hiss.buffer = beds.white; hiss.loop = true;
+  const hf = filter('bandpass', 900, 0.7), hg = gain(0);
+  hiss.connect(hf); hf.connect(hg); hg.connect(master); hiss.start(0, 0.7);
+  const roar = ctx.createBufferSource(); roar.buffer = beds.brown; roar.loop = true;
+  const rf = filter('lowpass', 220, 0.9), rg = gain(0);
+  roar.connect(rf); rf.connect(rg); rg.connect(master); roar.start(0, 1.9);
+  jet = { hf, hg, rf, rg, t: 0 };
+}
+export function setJetpack(k, dt = 0) {
+  if (!ctx || !beds) return;
+  if (!jet) { if (k <= 0.01) return; makeJet(); }
+  const now = ctx.currentTime, on = active ? 1 : 0;
+  jet.t += dt;
+  const flick = 0.9 + 0.1 * Math.sin(jet.t * 37) * Math.sin(jet.t * 13.7);
+  jet.hg.gain.setTargetAtTime(on * k * k * 0.11 * flick, now, 0.05);
+  jet.hf.frequency.setTargetAtTime(600 + k * 1300, now, 0.08);
+  jet.rg.gain.setTargetAtTime(on * k * 0.34, now, 0.06);
+  jet.rf.frequency.setTargetAtTime(140 + k * 200, now, 0.08);
+}

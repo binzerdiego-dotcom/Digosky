@@ -129,6 +129,49 @@ export function setMining(st) {
   $('mine-fill').style.width = (st.p * 100).toFixed(1) + '%';
 }
 
+/* Leben und Ausdauer (Prompt 11). v = Werte aus vitals.js oder null (ausblenden, z. B. im Schiff).
+   Die Anzeige erscheint, sobald etwas nicht voll ist oder sich ändert, und verschwindet 3 s nachdem alles
+   wieder voll ist. Treffer lassen den Bildrand kurz rot aufleuchten. */
+let vitShow = false, vitIdle = 0, lastHp = -1, lastSt = -1, vitEmpty = false, hurt = 0, lastLvl = '', downOn = false;
+export function setVitals(v, dt = 0, max = 200) {
+  const box = $('hud-vitals');
+  if (!v) {
+    if (vitShow) { vitShow = false; box.classList.remove('on'); }
+    if (hurt) { hurt = 0; $('hurt-glow').style.opacity = 0; }
+    if (downOn) { downOn = false; $('hud-down').classList.remove('on'); }
+    return;
+  }
+  const hp = Math.ceil(v.health), st = Math.round(v.stamina * 100);
+  if (lastHp >= 0 && hp < lastHp - 0.5) hurt = Math.min(1, hurt + 0.35 + (lastHp - hp) / max * 2.5);
+  const full = hp >= max && st >= 100;
+  vitIdle = full ? vitIdle + dt : 0;
+  const show = !full || vitIdle < 3;
+  if (show !== vitShow) { vitShow = show; box.classList.toggle('on', show); }
+  if (hp !== lastHp) {
+    const w = (hp / max * 100).toFixed(1) + '%';
+    $('hp-fill').style.width = w;
+    // Nachlauf: bei Schaden bleibt er kurz stehen und läuft dann nach, bei Erholung geht er gleich mit
+    if (hp > lastHp) $('hp-lag').style.transition = 'none';
+    $('hp-lag').style.width = w;
+    if (hp > lastHp) { void $('hp-lag').offsetWidth; $('hp-lag').style.transition = ''; }
+    $('hp-txt').textContent = hp;
+    lastHp = hp;
+    const lvl = hp / max < 0.25 ? 'low' : hp / max < 0.55 ? 'mid' : 'ok';
+    if (lvl !== lastLvl) { lastLvl = lvl; $('vit-hp').dataset.l = lvl; }
+  }
+  if (st !== lastSt) { $('st-fill').style.width = st + '%'; $('st-txt').textContent = st; lastSt = st; }
+  if (v.exhausted !== vitEmpty) { vitEmpty = v.exhausted; $('vit-st').classList.toggle('empty', vitEmpty); }
+  // roter Rand: Treffer klingen ab, bei wenig Leben bleibt ein leichter Rand
+  hurt = Math.max(0, hurt - dt * 1.6);
+  const base = hp / max < 0.25 ? 0.28 + 0.1 * Math.sin(performance.now() / 280) : 0;
+  $('hurt-glow').style.opacity = Math.min(1, Math.max(hurt, base)).toFixed(3);
+  if (v.down !== downOn) {
+    downOn = v.down;
+    $('hud-down').classList.toggle('on', downOn);
+    if (downOn) $('down-cause').textContent = v.lastCause ? 'Ursache: ' + v.lastCause : '';
+  }
+}
+
 /* Hyperraum-Anzeige (Prompt 10). f = { name, status, k 0..1, key } oder null (ausblenden) */
 let hyOn = false;
 const hyTxt = {};

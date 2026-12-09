@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DigoSky Beta 4.23</title>
+<title>DigoSky Beta 4.24</title>
 <link rel="preload" href="fonts/Nunito-Variable.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=4.23">
+<link rel="stylesheet" href="css/style.css?v=4.24">
 <script type="importmap">
 { "imports": { "three": "./lib/three/three.module.js", "three/addons/": "./lib/three/addons/" } }
 </script>
@@ -47,6 +47,12 @@
   </div>
   <div id="hud-wp" hidden><i class="wp-mark"></i><span class="wp-txt"><span id="wp-name"></span><b id="wp-dist"></b></span></div>
   <div id="heat-glow"></div>
+  <div id="hurt-glow"></div>
+  <div id="hud-vitals" class="glass">
+    <div class="vit" id="vit-hp"><svg viewBox="0 0 24 24" class="ico"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg><i class="vbar"><i id="hp-lag"></i><i id="hp-fill"></i></i><b id="hp-txt">200</b></div>
+    <div class="vit" id="vit-st"><svg viewBox="0 0 24 24" class="ico"><path d="M13.5 2.8 5.5 13.4h5.6l-1.1 7.8 8.5-11.1h-5.8z"/></svg><i class="vbar"><i id="st-fill"></i></i><b id="st-txt">100</b></div>
+  </div>
+  <div id="hud-down"><span>Bewusstlos</span><small id="down-cause"></small></div>
   <div id="hud-hint" class="glass" hidden></div>
   <div id="hud-click" class="glass" hidden>Klicken, um zu spielen</div>
   <div id="toast"></div>
@@ -191,6 +197,6 @@
 </div>
 
 <noscript>DigoSky braucht JavaScript.</noscript>
-<script type="module" src="js/main.js?v=4.23"></script>
+<script type="module" src="js/main.js?v=4.24"></script>
 </body>
 </html>

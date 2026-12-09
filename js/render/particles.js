@@ -150,6 +150,55 @@ export function createParticles(scene) {
       }
       for (let i = 0; i < 18 + k * 30; i++) this.dust(1 / 60, g, up, 1, water, tint);
     },
+    /* Jetpack (Prompt 11): Funken und heisser Dunst aus den Düsen, Staub am Boden, wenn man tief schwebt.
+       exits = Welt-Positionen der Düsen, dir = Richtung der Flamme (Welt), v = Tempo der Figur (Welt),
+       k = Stärke 0..1, ground = Bodenpunkt (Welt) oder null, up = „oben“, tint = Bodenfarbe */
+    jet(dt, exits, dir, v, k, ground, up, tint) {
+      if (k < 0.05) return;
+      for (const e of exits) {
+        const sparks = Math.floor(k * k * 26 * dt + Math.random());
+        for (let i = 0; i < sparks; i++) {
+          const sp = 6 + Math.random() * 6, j = () => (Math.random() - 0.5) * 2.2;
+          emit(glow, {
+            x: e.x, y: e.y, z: e.z,
+            vx: v.x + dir.x * sp + j(), vy: v.y + dir.y * sp + j(), vz: v.z + dir.z * sp + j(),
+            drag: 2.2, life: 0.18 + Math.random() * 0.22, s0: 0.07, s1: 0.02,
+            r: 1, g: 0.7 + Math.random() * 0.25, b: 0.35, a: 0.9,
+          });
+        }
+        const puffs = Math.floor(k * 12 * dt + Math.random() * 0.6);
+        for (let i = 0; i < puffs; i++) {
+          const sp = 2.5 + Math.random() * 2.5 * k, j = () => (Math.random() - 0.5) * 0.8;
+          const d = 0.78 + Math.random() * 0.12;
+          emit(soft, {
+            x: e.x + dir.x * 0.5, y: e.y + dir.y * 0.5, z: e.z + dir.z * 0.5,
+            vx: v.x * 0.4 + dir.x * sp + j(), vy: v.y * 0.4 + dir.y * sp + j(), vz: v.z * 0.4 + dir.z * sp + j(),
+            ux: up.x * 0.8, uy: up.y * 0.8, uz: up.z * 0.8, drag: 2,
+            life: 0.7 + Math.random() * 0.6, s0: 0.15, s1: 0.9 + Math.random() * 0.5,
+            r: d, g: d, b: d * 1.02, a: 0.16 * k,
+          });
+        }
+      }
+      if (!ground) return;
+      // Staubring unter der Figur (klein, nur bei kräftigem Schub)
+      const n = Math.min(6, Math.floor(k * 40 * dt + Math.random() * 0.5));
+      const ax = Math.abs(up.y) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+      let ex = up.y * ax[2] - up.z * ax[1], ey = up.z * ax[0] - up.x * ax[2], ez = up.x * ax[1] - up.y * ax[0];
+      const el = Math.hypot(ex, ey, ez); ex /= el; ey /= el; ez /= el;
+      const fx = up.y * ez - up.z * ey, fy = up.z * ex - up.x * ez, fz = up.x * ey - up.y * ex;
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+        const dx = ex * c + fx * s, dy = ey * c + fy * s, dz = ez * c + fz * s;
+        const sp = 2.5 + Math.random() * 3 * k, sh = 0.85 + Math.random() * 0.25;
+        emit(soft, {
+          x: ground.x + dx * 0.4 + up.x * 0.1, y: ground.y + dy * 0.4 + up.y * 0.1, z: ground.z + dz * 0.4 + up.z * 0.1,
+          vx: dx * sp + up.x * 0.6, vy: dy * sp + up.y * 0.6, vz: dz * sp + up.z * 0.6,
+          ux: up.x * 0.4, uy: up.y * 0.4, uz: up.z * 0.4, drag: 1.6,
+          life: 0.8 + Math.random() * 0.7, s0: 0.3, s1: 1.3 + Math.random() * 0.6,
+          r: tint[0] * sh, g: tint[1] * sh, b: tint[2] * sh, a: 0.45 * k,
+        });
+      }
+    },
     /* cam = Kamera, h = Höhe der Zeichenfläche in Pixeln */
     update(dt, cam, h) {
       step(soft, dt); step(glow, dt);
