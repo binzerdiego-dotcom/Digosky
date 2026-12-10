@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DigoSky Beta 4.28</title>
+<title>DigoSky Beta 4.29</title>
 <link rel="preload" href="fonts/Nunito-Variable.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=4.28">
+<link rel="stylesheet" href="css/style.css?v=4.29">
 <script type="importmap">
 { "imports": { "three": "./lib/three/three.module.js", "three/addons/": "./lib/three/addons/" } }
 </script>
@@ -16,7 +16,21 @@
 
 <!-- HUD im Spiel -->
 <div id="hud" hidden>
-  <div id="hud-place" class="glass small"><span id="hud-name"></span><span id="hud-time"></span></div>
+  <div id="hud-place" class="glass small"><span id="hud-name"></span><span id="hud-time"></span>
+    <span id="hud-lvl" title="Level"><svg viewBox="0 0 36 36" class="lvl-svg"><circle cx="18" cy="18" r="15.9" class="lvl-bg"/><circle id="lvl-ring" cx="18" cy="18" r="15.9" pathLength="100"/></svg><b id="lvl-n">1</b></span>
+    <span id="hud-coins" title="Münzen"><i class="coin"></i><b id="coin-n">0</b></span></div>
+  <div id="hud-tut" class="glass">
+    <div class="tut-head"><span id="tut-eye">Tutorial</span><span id="tut-count"></span></div>
+    <div id="tut-dots"></div>
+    <b id="tut-title"></b>
+    <p id="tut-text"></p>
+    <div id="tut-chips"></div>
+    <i class="tut-bar"><i id="tut-fill"></i></i>
+    <small id="tut-foot"></small>
+    <span class="tut-check"><svg class="ic"><use href="#i-check"/></svg></span>
+  </div>
+  <div id="hud-goal" hidden><i class="goal-ring"></i><span class="goal-txt"><span id="goal-name"></span><b id="goal-dist"></b></span></div>
+  <div id="hud-banner"><small id="ban-eye"></small><b id="ban-title"></b><span id="ban-sub"></span></div>
   <div id="hud-ship" class="glass small" hidden>
     <span id="hud-zone">Bodennähe</span>
     <span class="fl"><b id="hud-speed">0</b><small>km/h</small></span>
@@ -141,6 +155,8 @@
     <p class="sub" id="pause-info"></p>
     <div class="menu-list">
       <button id="btn-resume" class="btn primary" data-back><svg class="ic"><use href="#i-play"/></svg><span class="lbl">Weiterspielen</span></button>
+      <button id="btn-tut-skip" class="btn" hidden><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Tutorial überspringen<small>Werkzeug, Level 2 und Startgeld gibt es trotzdem</small></span></button>
+      <button id="btn-tut-restart" class="btn" hidden><svg class="ic"><use href="#i-back"/></svg><span class="lbl">Tutorial neu starten</span></button>
       <button id="btn-settings" class="btn"><svg class="ic"><use href="#i-sliders"/></svg><span class="lbl">Einstellungen</span></button>
       <button id="btn-quit" class="btn"><svg class="ic"><use href="#i-exit"/></svg><span class="lbl">Speichern und zum Hauptmenü</span></button>
     </div>
@@ -196,6 +212,17 @@
   </div>
 </div>
 
+<!-- Handelskiste: Rohstoffe verkaufen (Prompt 15) -->
+<div id="trade" class="screen dim" hidden>
+  <div class="panel glass wide inv trade">
+    <p class="eyebrow">Handelskiste</p>
+    <h2>Rohstoffe verkaufen</h2>
+    <p class="sub">Die Fracht-Drohne holt alles ab und zahlt sofort. <span class="trade-purse"><i class="coin"></i><b id="trade-coins">0</b></span></p>
+    <div id="trade-list"></div>
+    <div class="row end"><button id="btn-trade-close" class="btn primary" data-back><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Fertig</span></button></div>
+  </div>
+</div>
+
 <!-- Sternenkarte: Galaxie → System → Planet -->
 <div id="starmap" class="starmap" hidden>
   <canvas id="starmap-canvas"></canvas>
@@ -212,7 +239,7 @@
      im Browser-Speicher; sonst mischt der Browser alte und neue Module und das Spiel startet nicht). Die Liste der
      Module ergibt sich aus den import-Zeilen, ab main.js. Danach erst das Spiel laden. -->
 <script type="module">
-const V = '4.28';
+const V = '4.29';
 const seen = new Set();
 const deps = /(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]|new URL\(\s*['"](\.{1,2}\/[^'"]+)['"]/g;
 async function fresh(url) {

@@ -417,3 +417,29 @@ export function setJetpack(k, dt = 0) {
   jet.rg.gain.setTargetAtTime(on * k * 0.34, now, 0.06);
   jet.rf.frequency.setTargetAtTime(140 + k * 200, now, 0.08);
 }
+
+/* Kurze Melodie aus Sinustönen mit weichem Ausklang: [[Frequenz, Startzeit s, Lautstärke]] */
+function notes(list, decay = 0.25, type = 'sine') {
+  if (!ctx || !active) return;
+  const now = ctx.currentTime;
+  for (const [f, d, v = 0.08] of list) {
+    const o = ctx.createOscillator(), g = gain(0);
+    o.type = type; o.frequency.value = f;
+    o.connect(g); g.connect(master);
+    g.gain.setValueAtTime(0, now + d); g.gain.linearRampToValueAtTime(v, now + d + 0.012); g.gain.setTargetAtTime(0, now + d + 0.03, decay);
+    o.start(now + d); o.stop(now + d + decay * 6);
+  }
+}
+/* Level aufgestiegen (Prompt 15): aufsteigender Dur-Akkord mit Glanz */
+export function levelUp() {
+  notes([[523, 0], [659, 0.1], [784, 0.2], [1047, 0.32, 0.1], [1319, 0.32, 0.05], [1568, 0.46, 0.04]], 0.35);
+}
+/* Münzen bekommen: helles Klimpern, mehr Münzen = mehr Töne */
+export function coinSound(n = 1) {
+  const k = Math.min(6, 2 + Math.floor(Math.log2(1 + n)));
+  notes(Array.from({ length: k }, (_, i) => [1900 + (i % 3) * 260, i * 0.055, 0.05]), 0.09, 'triangle');
+}
+/* Tutorial-Schritt geschafft: zwei sanfte Töne */
+export function stepDone() { notes([[784, 0, 0.06], [1175, 0.09, 0.06]], 0.18); }
+/* Neue Mission: tiefer, feierlicher Dreiklang */
+export function missionSound() { notes([[392, 0, 0.07], [494, 0.18, 0.07], [587, 0.36, 0.08], [784, 0.56, 0.07]], 0.5); }

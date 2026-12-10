@@ -129,6 +129,10 @@ export function showPause(v) {
   const w = currentWorld();
   $('pause-world').textContent = w ? w.name : 'Pause';
   $('pause-info').textContent = w ? fmtTime(w.playTime) + ' gespielt' : '';
+  // Tutorial (Prompt 15): überspringen, solange es läuft; neu starten, wenn es vorbei ist
+  const tut = handlers?.tutorial?.();
+  $('btn-tut-skip').hidden = !tut || !tut.active;
+  $('btn-tut-restart').hidden = !tut || tut.active;
   $('btn-resume').focus({ preventScroll: true });
 }
 export const menuOpen = () => !menu.hidden;
@@ -143,7 +147,7 @@ export function menuTick() {
   $('menu-keys').innerHTML = `<span><kbd>${ok}</kbd> Auswählen</span><span><kbd>${back}</kbd> Zurück</span>`;
 }
 
-/* handlers: { play(worldId), resume(), quit(), settings(btn) } */
+/* handlers: { play(worldId), resume(), quit(), settings(btn), tutorial() → { active }, tutSkip(), tutRestart() } */
 export function initMenu(h) {
   handlers = h;
   $('btn-continue').onclick = () => { const w = lastWorld(); if (w) handlers.play(w.id); };
@@ -176,6 +180,8 @@ export function initMenu(h) {
     if (menuOpen() && e.code === 'Escape' && pages.main.hidden) { e.preventDefault(); page('main'); }
   });
   $('btn-resume').onclick = () => handlers.resume();
+  $('btn-tut-skip').onclick = (e) => confirmTwice(e.currentTarget, 'Wirklich überspringen?', () => { handlers.tutSkip(); handlers.resume(); });
+  $('btn-tut-restart').onclick = () => { handlers.tutRestart(); handlers.resume(); };
   $('btn-settings').onclick = () => handlers.settings();
   $('btn-quit').onclick = () => handlers.quit();
 }

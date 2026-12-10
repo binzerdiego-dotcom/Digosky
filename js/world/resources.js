@@ -76,3 +76,11 @@ export function rollYield(list, size, r) {
   }
   return out;
 }
+
+/* Verkaufspreise an der Handelskiste in Münzen je Stück (Prompt 15; Handel und Preise wachsen mit Prompt 17b/28) */
+export const PRICE = {
+  eisen: 4, kupfer: 5, gold: 14, titan: 12, schwefel: 3,
+  quarz: 6, edelstein: 25, kristall: 18, lumen: 22, obsidian: 9,
+  stein: 1, sand: 1, marmor: 3, eis: 2,
+  holz: 2, harz: 3, fasern: 2, moos: 1, beeren: 4, sporen: 3, leuchtsaft: 6,
+};

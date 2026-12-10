@@ -378,3 +378,97 @@ kbd, .key { display: inline-block; min-width: 26px; padding: 2px 8px; margin: 0 
   .menu.editing .menu-side { padding-top: 20px; }
 }
 @media (max-height: 720px) { #menu-new .hint { display: none; } #menu-new.card { padding-top: 16px; } }
+
+/* ---------- Tutorial, Ziele, Level und Münzen (Prompt 15) ---------- */
+/* Münze: goldene Scheibe mit Rand und Glanz (als Symbol überall gleich) */
+.coin, .coin-s { display: inline-block; width: 16px; height: 16px; border-radius: 50%; flex: 0 0 auto; vertical-align: -3px;
+  background: radial-gradient(circle at 35% 30%, #fff6c8 0 12%, #ffd45a 30%, #e9a21f 70%, #b8720e 100%);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 236, 170, .75), inset 0 -2px 3px rgba(120, 60, 0, .35), 0 1px 3px rgba(0, 0, 0, .35); }
+.coin-s { width: 12px; height: 12px; vertical-align: -2px; }
+#hud-lvl, #hud-coins { display: inline-flex; align-items: center; gap: 6px; padding-left: 12px; border-left: 1px solid rgba(255, 255, 255, .22); font-variant-numeric: tabular-nums; }
+#hud-lvl { position: relative; width: 26px; height: 26px; padding-left: 0; margin-left: 12px; border-left: 0; justify-content: center; }
+#hud-lvl::before { content: ""; position: absolute; left: -12px; top: 3px; bottom: 3px; border-left: 1px solid rgba(255, 255, 255, .22); }
+.lvl-svg { position: absolute; inset: 0; width: 26px; height: 26px; transform: rotate(-90deg); }
+.lvl-svg circle { fill: none; stroke-width: 3.4; }
+.lvl-bg { stroke: rgba(255, 255, 255, .16); }
+#lvl-ring { stroke: var(--focus); stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; transition: stroke-dashoffset .6s var(--ease); filter: drop-shadow(0 0 3px rgba(127, 212, 255, .7)); }
+#lvl-n { position: relative; font-size: 12px; font-weight: 800; }
+#hud-coins b { font-weight: 800; color: #ffe3a0; }
+#hud-lvl.bump, #hud-coins.bump, .trade-purse.bump { animation: pickbump .35s var(--ease); }
+
+/* Karte am linken Rand: gleitet herein, beim Abschluss grüner Rand mit Haken */
+#hud-tut { position: absolute; left: 16px; top: 66px; width: 300px; padding: 13px 16px 12px; border-radius: 18px;
+  opacity: 0; transform: translateX(-24px); transition: opacity .45s var(--ease), transform .45s var(--ease), border-color .3s, box-shadow .3s; }
+#hud-tut.on { opacity: 1; transform: none; }
+#hud-tut.enter #tut-title, #hud-tut.enter #tut-text, #hud-tut.enter #tut-chips { animation: tutin .5s var(--ease) backwards; }
+#hud-tut.enter #tut-text { animation-delay: .06s; }
+#hud-tut.enter #tut-chips { animation-delay: .12s; }
+@keyframes tutin { from { opacity: 0; transform: translateX(-10px); } }
+.tut-head { display: flex; justify-content: space-between; align-items: baseline; }
+#tut-eye { font-size: 11px; font-weight: 800; letter-spacing: .22em; text-transform: uppercase; color: var(--accent-hi); }
+#tut-count { font-size: 12px; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; }
+#tut-dots { display: flex; gap: 3px; margin: 7px 0 9px; }
+#tut-dots i { flex: 1; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .14); transition: background .4s; }
+#tut-dots i.ok { background: var(--ok); }
+#tut-dots i.now { background: var(--accent-hi); box-shadow: 0 0 6px rgba(255, 178, 106, .7); }
+#tut-title { display: block; font-size: 18px; font-weight: 800; line-height: 1.2; }
+#tut-text { margin: 5px 0 0; font-size: 14px; line-height: 1.5; color: #dfe8f0; }
+#tut-text kbd { font-size: 12px; min-width: 22px; padding: 1px 6px; }
+#tut-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+#tut-chips:empty { display: none; }
+.chip-res { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px 3px 4px; border-radius: 99px; background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .1);
+  font-size: 13px; transition: background .3s, border-color .3s; }
+.chip-res b { font-weight: 800; color: #ffd0b0; font-variant-numeric: tabular-nums; }
+.chip-res.ok { background: rgba(107, 227, 160, .14); border-color: rgba(107, 227, 160, .35); }
+.chip-res.ok b { color: #b9f5d4; }
+.tut-bar { display: none; height: 5px; margin-top: 10px; border-radius: 99px; background: rgba(255, 255, 255, .13); overflow: hidden; }
+#hud-tut.bar .tut-bar { display: block; }
+#tut-fill { display: block; height: 100%; width: 0; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--accent-hi)); transition: width .25s linear; }
+#tut-foot { display: block; margin-top: 9px; font-size: 11px; color: rgba(185, 200, 212, .75); }
+#tut-foot:empty { display: none; }
+.tut-check { position: absolute; top: 12px; right: 12px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--ok); color: #0f3a24; opacity: 0; transform: scale(.4); transition: opacity .25s, transform .35s cubic-bezier(.3, 1.6, .5, 1); }
+.tut-check .ic { width: 20px; height: 20px; }
+#hud-tut.done { border-color: rgba(107, 227, 160, .7); box-shadow: var(--shadow), 0 0 0 2px rgba(107, 227, 160, .35), 0 0 30px rgba(107, 227, 160, .25); }
+#hud-tut.done .tut-check { opacity: 1; transform: none; }
+#hud-tut.done #tut-fill { background: var(--ok); }
+#hud-tut.mission #tut-eye { color: var(--focus); }
+#hud-tut.mission { width: 280px; }
+
+/* Ziel in der Welt: ruhiger Ring mit pulsierendem Kern, am Bildrand ein Pfeil */
+#hud-goal { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 9px; will-change: transform; filter: drop-shadow(0 2px 6px rgba(0, 20, 40, .6)); transition: opacity .3s; }
+.goal-ring { position: relative; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 2.5px solid #fff; flex: 0 0 auto; }
+.goal-ring::after { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: var(--accent-hi); animation: goalpulse 1.4s ease-in-out infinite; }
+@keyframes goalpulse { 50% { transform: scale(.55); opacity: .65; } }
+#hud-goal.off .goal-ring { border: 0; width: 0; height: 0; border-radius: 0; margin-top: 0; border-style: solid; border-width: 10px 0 10px 18px;
+  border-color: transparent transparent transparent #fff; transform: rotate(var(--goal-rot, 0deg)); }
+#hud-goal.off .goal-ring::after { display: none; }
+.goal-txt { display: flex; flex-direction: column; line-height: 1.15; margin-top: -11px; font-size: 13px; font-weight: 800; white-space: nowrap; }
+#goal-dist { color: var(--accent-hi); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* Banner: Level-Aufstieg (blau) und neue Mission (orange), weich auf- und abblendend */
+#hud-banner { position: absolute; top: 21%; left: 50%; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 16px 48px 18px; text-align: center;
+  transform: translate(-50%, 0) scale(.92); opacity: 0; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 50%, rgba(14, 30, 48, .72), rgba(14, 30, 48, 0) 72%); }
+#hud-banner.on { animation: banner 3.4s var(--ease) forwards; }
+@keyframes banner { 0% { opacity: 0; transform: translate(-50%, 10px) scale(.9); } 10% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  82% { opacity: 1; transform: translate(-50%, 0) scale(1); } 100% { opacity: 0; transform: translate(-50%, -8px) scale(1.02); } }
+#ban-eye { font-size: 12px; font-weight: 800; letter-spacing: .3em; text-transform: uppercase; color: var(--focus); }
+#ban-title { font-size: 44px; font-weight: 900; letter-spacing: .02em; line-height: 1.1; text-shadow: 0 0 26px rgba(127, 212, 255, .7), 0 3px 12px rgba(0, 20, 40, .6); }
+#ban-sub { font-size: 15px; font-weight: 700; color: #dfe8f0; text-shadow: 0 2px 8px rgba(0, 20, 40, .8); }
+#ban-sub:empty { display: none; }
+#hud-banner[data-kind="mission"] #ban-eye { color: var(--accent-hi); }
+#hud-banner[data-kind="mission"] #ban-title { text-shadow: 0 0 26px rgba(255, 150, 70, .7), 0 3px 12px rgba(0, 20, 40, .6); }
+
+/* Handelskiste */
+.trade .sub { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.trade-purse { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 99px; background: rgba(255, 212, 90, .12); border: 1px solid rgba(255, 212, 90, .3); }
+.trade-purse b { font-size: 17px; font-weight: 800; color: #ffe3a0; font-variant-numeric: tabular-nums; }
+.trade-purse .coin { width: 18px; height: 18px; }
+#trade-list { max-height: 56vh; overflow: auto; padding-right: 4px; display: flex; flex-direction: column; gap: 6px; scrollbar-width: thin; }
+.trade-row { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: var(--r-md); background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .06); }
+.tr-name { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.tr-name b { font-size: 15px; }
+.tr-name small { font-size: 12px; color: var(--muted); }
+.trade-row .btn { white-space: nowrap; }
+.trade-row .btn:hover, .trade-row .btn:focus { transform: none; }

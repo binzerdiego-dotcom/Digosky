@@ -6,6 +6,7 @@
    Matrizen nur noch in die Instanz-Puffer kopiert. */
 import * as THREE from 'three';
 import { outpostSite } from './outpost.js';
+import { HUT } from '../models/hut.js';
 import { anchor } from '../core/origin.js';
 import { rng } from '../core/rng.js';
 import { cellsPerFace, cellsAround, cellOf, tangentBasis } from './sphere.js';
@@ -252,10 +253,17 @@ export function createGrass(scene, terrain) {
   let density = 6, radius = 30, gen = 0, inFlight = 0;
   const flora = terrain.profile.flora;
   const site = terrain.home ? outpostSite(terrain) : null;
+  /* Mitte der Bodenplatte der Sammelmaschine neben der Hütte (Hütten-Koordinaten → Welt, wie js/world/hut.js) */
+  function collectorPad() {
+    const C = HUT.collector, c = Math.cos(site.rot), sn = Math.sin(site.rot);
+    const x = site.x + C.x * c + C.z * sn, z = site.z - C.x * sn + C.z * c;
+    return { x, y: terrain.heightAt(x, z), z, r: 1.6 };
+  }
   const opt = () => ({
     cell: CELL, density, flora, grassTint: terrain.profile.grassTint, bloom: terrain.profile.bloom,
     // Hütte (Prompt 14): nur unter Hütte und Veranda kein Gras – Garten und Gerümpel stehen im hohen Gras
-    outpost: !site ? null : terrain.camp === 'hut' ? { x: site.x, y: site.y, z: site.z, r: 5.2, pad: null }
+    // Hütte (Prompt 15): dazu kein Gras auf der Bodenplatte der Sammelmaschine
+    outpost: !site ? null : terrain.camp === 'hut' ? { x: site.x, y: site.y, z: site.z, r: 5.2, pad: collectorPad() }
       : { x: site.x, y: site.y, z: site.z, r: 8, pad: { x: site.pad.x, y: site.pad.y, z: site.pad.z, r: 9.5 } },
   });
   const store = (c) => cells.set(c.key, { O: { x: c.O[0], y: c.O[1], z: c.O[2] }, kinds: c.kinds });

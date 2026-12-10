@@ -24,6 +24,10 @@ export const HUT = {
   generator: { x: 4.75, z: -1.1, rot: 0.25 },
   bench: { x: 4.75, z: 3.1, rot: -0.55 },
   garden: { x0: -10.4, x1: -5.4, z0: -3.6, z1: 2.6 },
+  // Prompt 15: erstes Beet (das hintere im Garten), Bauplatz der Sammelmaschine, Handelskiste vorn links
+  bed: { x: -7.9, z: -1.9, w: 3.4, d: 1.3 },
+  collector: { x: 7.7, z: 0.9, rot: -0.35 },
+  crate: { x: -3.6, z: 7.4, rot: 0.4 },
   junk: [
     { x: -3.95, z: 3.35, r: 0.45 }, { x: -4.55, z: 2.65, r: 0.45 },   // Fässer
     { x: -3.9, z: -3.0, r: 0.7 },                                     // Kisten
@@ -479,7 +483,7 @@ function planks(add, x, y, z, rot, M, neat, R) {
 }
 
 /* ---------- Garten ---------- Zaun aus Latten (bis zur Reparatur fehlen welche), Beete mit Unkraut, Vogelscheuche */
-function buildGarden(g, stage, M, R, gy) {
+function buildGarden(g, stage, M, R, gy, bedClean) {
   const add = adder(g), G = HUT.garden;
   const picket = extrude([[-0.045, 0], [0.045, 0], [0.045, 0.82], [0, 0.9], [-0.045, 0.82]], 0.022, 0.006);
   const side = (ax, az, bx, bz, gate) => {
@@ -514,12 +518,19 @@ function buildGarden(g, stage, M, R, gy) {
   // Beete mit Holzrand: verwildert (hohes Unkraut, ein paar Blüten)
   const leaf = new THREE.SphereGeometry(1, 9, 5);
   for (const [cx, cz] of [[-7.9, -1.9], [-7.9, 0.9]]) {
-    const y = gy(cx, cz), bw = 3.4, bd = 1.3;
+    const y = gy(cx, cz), bw = 3.4, bd = 1.3, clean = bedClean && cx === HUT.bed.x && cz === HUT.bed.z;
     for (const s of [-1, 1]) {
-      add(roundedBox(bw, 0.22, 0.06, 0.02), M.walls[1], cx, y + 0.05, cz + s * bd / 2);
-      add(roundedBox(0.06, 0.22, bd, 0.02), M.walls[2], cx + s * bw / 2, y + 0.05, cz);
+      add(roundedBox(bw, 0.22, 0.06, 0.02), clean ? M.wallNew : M.walls[1], cx, y + 0.05, cz + s * bd / 2);
+      add(roundedBox(0.06, 0.22, bd, 0.02), clean ? M.wallNew : M.walls[2], cx + s * bw / 2, y + 0.05, cz);
     }
-    add(roundedBox(bw - 0.08, 0.06, bd - 0.08, 0.02), M.soil, cx, y + 0.1, cz);
+    add(roundedBox(bw - 0.08, 0.06, bd - 0.08, 0.02), clean ? M.soilFresh : M.soil, cx, y + 0.1, cz);
+    if (clean) {
+      // umgegraben: drei Erdwälle der Länge nach, die Pflanzen setzt js/models/yard.js darauf
+      for (const k of [-1, 0, 1]) add(capsule(0.13, bw - 0.3, 10).rotateZ(Math.PI / 2), M.soilFresh, cx, y + 0.12, cz + k * 0.38).scale.set(1, 0.45, 1);
+      // die Zufallszahlen trotzdem ziehen, damit alles andere gleich bleibt
+      for (let i = 0; i < 7 * 4 + 8 * 5 + 10 * 3; i++) R();     // Unkraut, Blätter, Blüten
+      continue;
+    }
     for (let i = 0; i < 7; i++) {
       const t = add(tuft(0.35, 22, 0.55 + R() * 0.35, 300 + i + cx * 10 + cz), M.weed[i % M.weed.length], cx + (R() - 0.5) * (bw - 0.6), y + 0.1, cz + (R() - 0.5) * (bd - 0.4));
       t.rotation.y = R() * 6.3; t.castShadow = false;
@@ -563,7 +574,7 @@ function materials() {
     glass: MAT.glass(0xcfe6f2, 0.3), curtain: MAT.fabric(0xd8c39a), board: MAT.wood(0xb9a68e),
     tarp: MAT.fabric(0x35587a), rope: MAT.fabric(0xb8a27c), mossy: [MAT.plant(0x4a5a26), MAT.plant(0x5c6a2e), MAT.plant(0x3e4e22)],
     step: MAT.stone(0xbdb5a8, 0),
-    leaf: MAT.plant(0x3d6a26), leafBig: MAT.plant(0x5b8a32), soil: MAT.stone(0x5a4030, 0),
+    leaf: MAT.plant(0x3d6a26), leafBig: MAT.plant(0x5b8a32), soil: MAT.stone(0x5a4030, 0), soilFresh: MAT.stone(0x4a3324, 0),
     weed: [MAT.plant(0x5d8a2e), MAT.plant(0x7a9a3a), MAT.plant(0x4e7a2c)],
     bloom: [MAT.plant(0xf2c230), MAT.plant(0xf4f0e4), MAT.plant(0xe8743a), MAT.plant(0xc84a6a)],
     shirt: MAT.fabric(0x6c7fa0), sack: MAT.fabric(0xc9b18a), mat: MAT.fabric(0x8a4a3a),
@@ -573,7 +584,7 @@ function materials() {
 
 /* Den ganzen Platz bauen. gy(x, z) = Geländehöhe relativ zum Hüttenboden. plinthDepth = Sockel unter dem Boden.
    Gibt eine (noch nicht gebackene) Gruppe zurück. */
-export function buildHomestead(stage, gy, plinthDepth) {
+export function buildHomestead(stage, gy, plinthDepth, opts = {}) {
   const g = new THREE.Group(), M = materials(), R = rng(1414);
   const add = adder(g); add.parentGroup = g;
   buildHouse(g, stage, M, R, gy, plinthDepth);
@@ -616,7 +627,7 @@ export function buildHomestead(stage, gy, plinthDepth) {
     if (z > 0 && Math.abs(x) < 3.2) continue;           // nicht vor der Veranda
     const t = add(tuft(0.3, 16, 0.45 + R() * 0.3, 500 + i), M.weed[i % 3], x, gy(x, z) - 0.02, z); t.castShadow = false;
   }
-  buildGarden(g, stage, M, R, gy);
+  buildGarden(g, stage, M, R, gy, !!opts.bedClean);
   return g;
 }
 

@@ -15,6 +15,7 @@ import { camera } from '../render/renderer.js';
 import { ROCK_KINDS } from '../world/rocks.js';
 import { PLANT_YIELD, PLANT_NAME, rollYield } from '../world/resources.js';
 import { addItem } from './inventory.js';
+import { addXp } from './progress.js';
 import { setMining, crumble, rustle, pickupSound } from '../audio/audio.js';
 
 const REACH = 2.6;            // so nah muss man an der Oberfläche des Ziels stehen (m)
@@ -196,6 +197,7 @@ export function createMining(scene, { terrainRef, rocks, veg, foot }) {
       veg().remove(it.id);
     }
     for (const [id, n] of got) addItem(id, n);
+    addXp(got.reduce((sum, [, n]) => sum + n, 0));      // 1 EP je abgebautes Stück (Prompt 15)
     if (got.length) pickupSound();
     progress.delete(it.id);
   }
