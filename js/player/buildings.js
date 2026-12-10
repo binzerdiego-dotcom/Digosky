@@ -1,0 +1,114 @@
+/* Gebäude-Katalog für den Basis-Ausbau (Prompt 16): was man bauen kann, in welchen Stufen, was es kostet und ab
+   welchem Level es freigeschaltet ist. Nur Daten und kleine Hilfen – gebaut wird in js/player/base.js, gezeichnet
+   in js/models/base.js.
+
+   Kosten: coins (Münzen) und items { rohstoff: anzahl }. Auf der Heimatbasis nur Holz, Stein, Fasern, Moos und
+   Sand, damit alles auf jedem Startplaneten erreichbar ist (Erze und Barren kommen mit 17a/17b).
+   size: Grundfläche [Breite x, Tiefe z] in Metern (Tür bzw. Vorderseite nach +Z). Alle Stufen eines Gebäudes
+   haben dieselbe Grundfläche, damit ein Ausbau nie mit Nachbarn zusammenstösst.
+   power: Leistung in kW (+ erzeugt, − braucht), store: Lagerplätze, prod: kleine Produktion { id, every s, max }. */
+
+export const CATEGORIES = [
+  { id: 'bau', name: 'Gebäude' },
+  { id: 'energie', name: 'Energie' },
+  { id: 'deko', name: 'Deko' },
+];
+
+export const BUILDINGS = {
+  lager: {
+    cat: 'bau', size: [4.4, 3.6], icon: 'crate',
+    tiers: [
+      { name: 'Holzschuppen', level: 2, coins: 40, items: { holz: 14, stein: 6 }, store: 200, power: 0,
+        desc: 'Platz für Vorräte. Später fördern Maschinen hierher.' },
+      { name: 'Lagerhalle', level: 5, coins: 220, items: { holz: 10, stein: 24, sand: 6 }, store: 600, power: -2,
+        desc: 'Grösser, mit Rolltor und Licht.' },
+    ],
+  },
+  werkstatt: {
+    cat: 'bau', size: [4.6, 3.6], icon: 'wrench',
+    tiers: [
+      { name: 'Werkstatt', level: 2, coins: 60, items: { holz: 12, stein: 8, fasern: 4 }, power: -2,
+        desc: 'Werkbank, Werkzeugwand und Amboss. Nötig für jeden Ausbau.' },
+      { name: 'Werkstatt mit Kran', level: 6, coins: 260, items: { holz: 8, stein: 20, sand: 8 }, power: -4,
+        desc: 'Mit Laufkran und Schweissplatz.' },
+    ],
+  },
+  gewaechshaus: {
+    cat: 'bau', size: [5.2, 3.4], icon: 'leaf',
+    tiers: [
+      { name: 'Gewächshaus', level: 3, coins: 90, items: { holz: 12, sand: 8, fasern: 6 }, power: -1, prod: { id: 'beeren', every: 30, max: 12 },
+        desc: 'Glas und Hochbeete. Wächst von selbst Beeren.' },
+      { name: 'Glas-Gewächshaus', level: 6, coins: 300, items: { stein: 12, sand: 20, moos: 6 }, power: -3, prod: { id: 'beeren', every: 15, max: 24 },
+        desc: 'Mehr Licht, Bewässerung, doppelte Ernte.' },
+    ],
+  },
+  wohnen: {
+    cat: 'bau', size: [5.4, 4.2], icon: 'home',
+    tiers: [
+      { name: 'Wohnmodul', level: 4, coins: 160, items: { stein: 18, holz: 10, sand: 8 }, power: -3,
+        desc: 'Modernes Wohnmodul auf Stelzen mit Terrasse.' },
+      { name: 'Wohnmodul mit Dachgarten', level: 7, coins: 420, items: { stein: 20, sand: 14, moos: 10 }, power: -4,
+        desc: 'Mit Dachgarten, Markise und warmem Licht.' },
+    ],
+  },
+  landeplatz: {
+    cat: 'bau', size: [12, 12], icon: 'pad',
+    tiers: [
+      { name: 'Landeplatz', level: 3, coins: 120, items: { stein: 30, sand: 12 }, power: -1,
+        desc: 'Betonplatte mit Markierung und Randlichtern für dein Schiff.' },
+    ],
+  },
+  garage: {
+    cat: 'bau', size: [6.2, 5.2], icon: 'garage',
+    tiers: [
+      { name: 'Garage', level: 5, coins: 200, items: { stein: 26, holz: 12, sand: 10 }, power: -2,
+        desc: 'Für Fahrzeuge (kommen später). Mit Rolltor und Werkzeug.' },
+    ],
+  },
+  energie: {
+    cat: 'energie', size: [5.6, 4.4], icon: 'bolt',
+    tiers: [
+      { name: 'Generator', level: 2, coins: 50, items: { stein: 8, holz: 4, fasern: 4 }, power: 12,
+        desc: 'Brummt zuverlässig. Liefert Strom für die ersten Bauten.' },
+      { name: 'Solarfeld', level: 4, coins: 240, items: { stein: 14, sand: 20 }, power: 40,
+        desc: 'Sechs Paneele, still und sauber.' },
+      { name: 'Fusionsreaktor', level: 8, coins: 900, items: { stein: 40, sand: 30, moos: 12 }, power: 160,
+        desc: 'Ein leuchtender Ring aus gebändigtem Sternenfeuer.' },
+    ],
+  },
+  laterne: { cat: 'deko', size: [0.7, 0.7], icon: 'lamp', deco: true,
+    tiers: [{ name: 'Laterne', level: 1, coins: 8, items: { stein: 2, holz: 1 }, power: 0, desc: 'Warmes Licht für Wege und Plätze.' }] },
+  bank: { cat: 'deko', size: [1.8, 0.8], icon: 'bench', deco: true,
+    tiers: [{ name: 'Bank', level: 1, coins: 6, items: { holz: 4 }, power: 0, desc: 'Zum Ausruhen und Sterne schauen.' }] },
+  kuebel: { cat: 'deko', size: [1, 1], icon: 'flower', deco: true,
+    tiers: [{ name: 'Blumenkübel', level: 1, coins: 6, items: { stein: 2, fasern: 2 }, power: 0, desc: 'Steinkübel voller Blumen.' }] },
+  fahne: { cat: 'deko', size: [0.8, 0.8], icon: 'flag', deco: true,
+    tiers: [{ name: 'Fahne', level: 2, coins: 15, items: { holz: 3, fasern: 4 }, power: 0, desc: 'Zeigt allen: Hier wohnst du.' }] },
+  weg: { cat: 'deko', size: [2, 2], icon: 'path', deco: true, flat: true,
+    tiers: [{ name: 'Steinplatten', level: 1, coins: 3, items: { stein: 3 }, power: 0, desc: 'Platten für Wege, dürfen dicht an dicht liegen.' }] },
+  bake: { cat: 'bau', size: [1.8, 1.8], icon: 'beacon', beacon: true,
+    tiers: [{ name: 'Basis-Bake', level: 4, coins: 200, items: { stein: 10, holz: 6, fasern: 4 }, power: 4,
+      desc: 'Gründet eine neue Basis auf diesem Planeten.' }] },
+};
+
+/* Hauptgebäude der Heimatbasis: Hütte → Haus → Basis-Zentrale. Stufe 0 ist die reparierte Hütte (Prompt 14).
+   radius: so weit (m) um die Hütte darf gebaut werden. */
+export const MAIN_TIERS = [
+  { name: 'Hütte', radius: 26 },
+  { name: 'Haus', level: 3, coins: 150, items: { holz: 24, stein: 20, fasern: 8 }, radius: 34, power: -1,
+    desc: 'Steinanbau mit Giebel, neue Schindeln, Fensterläden.', needs: { werkstatt: 1 } },
+  { name: 'Basis-Zentrale', level: 6, coins: 700, items: { stein: 40, sand: 24, holz: 16, moos: 8 }, radius: 46, power: -6,
+    desc: 'Kommandomodul mit Glaskuppel, Funkmast und Basis-Licht.', needs: { werkstatt: 1, energie: 2 } },
+];
+export const BEACON_RADIUS = 28;
+
+export const tierOf = (type, tier) => BUILDINGS[type]?.tiers[tier] || null;
+export const maxTier = (type) => BUILDINGS[type].tiers.length - 1;
+
+/* Was mit einem Level neu dazukommt (für das Banner beim Aufsteigen) */
+export function unlocksAt(level) {
+  const out = [];
+  for (const b of Object.values(BUILDINGS)) b.tiers.forEach((t) => { if (t.level === level) out.push(t.name); });
+  MAIN_TIERS.forEach((t) => { if (t.level === level) out.push(t.name); });
+  return out;
+}

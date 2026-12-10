@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DigoSky Beta 4.29</title>
+<title>DigoSky Beta 4.30</title>
 <link rel="preload" href="fonts/Nunito-Variable.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=4.29">
+<link rel="stylesheet" href="css/style.css?v=4.30">
 <script type="importmap">
 { "imports": { "three": "./lib/three/three.module.js", "three/addons/": "./lib/three/addons/" } }
 </script>
@@ -71,6 +71,7 @@
   <div id="hud-click" class="glass" hidden>Klicken, um zu spielen</div>
   <div id="toast"></div>
   <div id="hud-hyper" class="glass"><span class="hy-eye">Hyperraum</span><b id="hy-name"></b><span id="hy-status"></span><i class="hy-bar"><i id="hy-fill"></i></i><span id="hy-key"></span></div>
+  <div id="hud-build" class="glass" hidden></div>
   <div id="hud-mine" class="glass" hidden><span id="mine-name"></span><i class="mine-bar"><i id="mine-fill"></i></i></div>
   <div id="pickups"></div>
 </div>
@@ -155,6 +156,7 @@
     <p class="sub" id="pause-info"></p>
     <div class="menu-list">
       <button id="btn-resume" class="btn primary" data-back><svg class="ic"><use href="#i-play"/></svg><span class="lbl">Weiterspielen</span></button>
+      <button id="btn-bases" class="btn" hidden><svg class="ic"><use href="#i-planet"/></svg><span class="lbl">Basis-Übersicht<small>Gebäude, Strom und Lager aller Basen</small></span></button>
       <button id="btn-tut-skip" class="btn" hidden><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Tutorial überspringen<small>Werkzeug, Level 2 und Startgeld gibt es trotzdem</small></span></button>
       <button id="btn-tut-restart" class="btn" hidden><svg class="ic"><use href="#i-back"/></svg><span class="lbl">Tutorial neu starten</span></button>
       <button id="btn-settings" class="btn"><svg class="ic"><use href="#i-sliders"/></svg><span class="lbl">Einstellungen</span></button>
@@ -223,6 +225,28 @@
   </div>
 </div>
 
+<!-- Bau-Menü (Prompt 16) -->
+<div id="build-menu" class="screen dim" hidden>
+  <div class="panel glass wide inv bm">
+    <p class="eyebrow">Basis</p>
+    <h2>Bauen</h2>
+    <p class="sub">Wähle ein Gebäude und setze es vor dir aufs Gelände. <span class="bm-purse"><span class="lvl-chip">Level <b id="bm-level">1</b></span><span class="trade-purse"><i class="coin"></i><b id="bm-coins">0</b></span></span></p>
+    <div id="bm-list"></div>
+    <div class="row end"><button id="btn-bm-close" class="btn primary" data-back><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Schliessen</span></button></div>
+  </div>
+</div>
+
+<!-- Basis-Übersicht (Prompt 16) -->
+<div id="bases" class="screen dim" hidden>
+  <div class="panel glass wide inv">
+    <p class="eyebrow">Übersicht</p>
+    <h2>Deine Basen</h2>
+    <p class="sub" id="bases-next"></p>
+    <div id="bases-list"></div>
+    <div class="row end"><button id="btn-bases-close" class="btn primary" data-back><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Schliessen</span></button></div>
+  </div>
+</div>
+
 <!-- Sternenkarte: Galaxie → System → Planet -->
 <div id="starmap" class="starmap" hidden>
   <canvas id="starmap-canvas"></canvas>
@@ -239,7 +263,7 @@
      im Browser-Speicher; sonst mischt der Browser alte und neue Module und das Spiel startet nicht). Die Liste der
      Module ergibt sich aus den import-Zeilen, ab main.js. Danach erst das Spiel laden. -->
 <script type="module">
-const V = '4.29';
+const V = '4.30';
 const seen = new Set();
 const deps = /(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]|new URL\(\s*['"](\.{1,2}\/[^'"]+)['"]/g;
 async function fresh(url) {

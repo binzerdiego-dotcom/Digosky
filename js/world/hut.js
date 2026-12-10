@@ -12,6 +12,7 @@ import { bake } from '../render/shapes.js';
 import { outpostSite } from './outpost.js';
 import { buildHomestead, HUT, HUT_STEPS } from '../models/hut.js';
 import { buildCrops, buildCollector, buildCrate, LAMP } from '../models/yard.js';
+import { WING } from '../models/house.js';
 
 export { HUT_STEPS };
 export const HUT_LAST = HUT_STEPS.length;         // Zustand „fertig repariert“
@@ -50,12 +51,28 @@ const SPOTS = {
   crate: { x: HUT.crate.x, z: HUT.crate.z, y: 1.9 },
 };
 
-/* yard = { bed: bepflanzt?, grow: 0..1, collector: gebaut? } */
+/* Flächen am Hof, auf denen nichts gebaut werden darf (Hütten-Koordinaten: Mitte, halbe Breite/Tiefe).
+   Die Flächen für den Ausbau des Hauptgebäudes (Prompt 16) sind von Anfang an frei gehalten. */
+const RESERVED = [
+  { x: -0.35, z: 1.2, hw: 3.7, hd: 4.3 },                                   // Hütte, Veranda, Stufen, Kamin
+  { x: HUT.generator.x, z: HUT.generator.z, hw: 1.1, hd: 0.8 },
+  { x: HUT.bench.x, z: HUT.bench.z, hw: 1.3, hd: 0.8 },
+  { x: HUT.collector.x, z: HUT.collector.z, hw: 1.2, hd: 1.1 },
+  { x: HUT.crate.x, z: HUT.crate.z, hw: 0.9, hd: 0.8 },
+  { x: (HUT.garden.x0 + HUT.garden.x1) / 2, z: (HUT.garden.z0 + HUT.garden.z1) / 2, hw: (HUT.garden.x1 - HUT.garden.x0) / 2 + 0.3, hd: (HUT.garden.z1 - HUT.garden.z0) / 2 + 0.3 },
+  { x: -3.9, z: -3.0, hw: 0.8, hd: 0.8 }, { x: 3.9, z: -3.3, hw: 1.2, hd: 1.0 }, { x: -4.25, z: 3.0, hw: 0.8, hd: 0.8 },
+  { x: -0.65, z: 8.6, hw: 1.9, hd: 2.8 },                                    // Plattenweg mit Laternen
+  { x: 0, z: (WING.house.z0 + WING.house.z1) / 2, hw: 3.0, hd: (WING.house.z1 - WING.house.z0) / 2 + 0.3 },
+  { x: 0, z: WING.module.z, hw: WING.module.r + 0.7, hd: WING.module.r + 0.7 }, { x: WING.module.r + 1.0, z: WING.module.z, hw: 1.0, hd: 0.9 },
+  { x: WING.mast.x, z: WING.mast.z, hw: 1.0, hd: 1.0 },
+];
+
+/* yard = { bed: bepflanzt?, grow: 0..1, collector: gebaut?, tier: Ausbau 0..2 } */
 export function createHut(scene, terrain, stage = 0, yard = {}) {
   const L = layout(terrain), { s, toW, hAt, floor } = L;
   const gy = (lx, lz) => hAt(lx, lz) - floor;
   const solids = [];
-  let model = null, bedClean = !!yard.bed, collectorBuilt = !!yard.collector;
+  let model = null, bedClean = !!yard.bed, collectorBuilt = !!yard.collector, tier = yard.tier || 0, wingMov = null, wingT = 0;
 
   /* fester Kasten in Hütten-Koordinaten: Mitte (lx, lz), halbe Breite/Tiefe, Unter-/Oberkante relativ zum Boden */
   function box(lx, lz, hw, hd, bottom, top, rot = 0) {
@@ -75,6 +92,16 @@ export function createHut(scene, terrain, stage = 0, yard = {}) {
     for (const j of J) box(j.x, j.z, j.r * 0.75, j.r * 0.75, gy(j.x, j.z) - 0.5, gy(j.x, j.z) + (j.r > 1 ? 0.3 : 0.8));
     box(T.x, T.z, 0.62, 0.44, gy(T.x, T.z) - 0.5, gy(T.x, T.z) + 0.85, T.rot);                // Handelskiste
     if (collectorBuilt) box(M.x, M.z, 0.78, 0.7, gy(M.x, M.z) - 0.5, gy(M.x, M.z) + 1.7, M.rot);   // Sammelmaschine
+    // Ausbau des Hauptgebäudes (Prompt 16)
+    const t = stage >= 3 ? tier : 0, Hw = WING.house, Mo = WING.module, Ms = WING.mast;
+    if (t >= 1) box(0, (Hw.z0 + Hw.z1) / 2, (Hw.x1 - Hw.x0) / 2 + 0.05, (Hw.z1 - Hw.z0) / 2 + 0.05, deep, Hw.ridge);
+    if (t >= 2) {
+      box(Mo.x, Mo.z, Mo.r * 0.82, Mo.r * 0.82, deep, Mo.lift + Mo.wall + Mo.dome);
+      box(Mo.x, Mo.z, Mo.r, Mo.r * 0.45, deep, Mo.lift + Mo.wall);
+      box(Mo.x, Mo.z, Mo.r * 0.45, Mo.r, deep, Mo.lift + Mo.wall);
+      box(0, (WING.corridor.z0 + WING.corridor.z1) / 2, WING.corridor.w / 2, 0.7, deep, 3.2);
+      box(Ms.x, Ms.z, 0.7, 0.7, deep, Ms.h);
+    }
     // Stufen vor der Tür
     const z1 = D / 2 + PORCH, ground = gy(S.x, z1 + 0.6), rise = -ground, n = Math.max(0, Math.ceil(rise / 0.2) - 1);
     for (let i = 1; i <= n; i++) box(S.x, z1 + 0.05 + i * 0.32 - 0.16, S.w / 2, 0.18, ground - 0.5, -rise * i / (n + 1));
@@ -92,8 +119,17 @@ export function createHut(scene, terrain, stage = 0, yard = {}) {
   }
   function build(st) {
     disposeObj(model);
-    model = place(buildHomestead(st, gy, L.plinth, { bedClean }));
+    if (wingMov) { disposeObj(wingMov); wingMov = null; }
+    const g = buildHomestead(st, gy, L.plinth, { bedClean, tier });
+    const mov = g.userData.moving || [];
+    model = place(g);
     stage = st;
+    // bewegte Teile des Ausbaus (Blinklicht am Mast): gleiche Lage wie die Hütte, nicht gebacken
+    if (mov.length) {
+      wingMov = new THREE.Group(); wingMov.rotation.y = s.rot; wingMov.userData.list = mov;
+      for (const m of mov) wingMov.add(m.obj);
+      scene.add(wingMov); anchor(wingMov, s.x, floor, s.z);
+    }
   }
 
   /* ---------- Hof ---------- */
@@ -151,8 +187,29 @@ export function createHut(scene, terrain, stage = 0, yard = {}) {
       setCrops(planted, grow);
     },
     setCollector(built) { if (built !== collectorBuilt) { collectorBuilt = built; buildCollectorModel(); buildSolids(); } },
+    /* Ausbau des Hauptgebäudes (0 Hütte, 1 Haus, 2 Basis-Zentrale) */
+    get tier() { return tier; },
+    setTier(t) { if (t !== tier) { tier = t; build(stage); buildSolids(); } },
+    /* Flächen, auf denen nicht gebaut werden darf (gedrehte Rechtecke in der Welt) */
+    reserved() {
+      return RESERVED.map((r) => { const w = toW(r.x, r.z); return { x: w.x, z: w.z, c: Math.cos(s.rot), s: Math.sin(s.rot), hw: r.hw, hd: r.hd }; });
+    },
+    /* Freiflächen fürs Gras unter dem Ausbau */
+    holes() {
+      const t = stage >= 3 ? tier : 0, out = [], Hw = WING.house, Mo = WING.module;
+      const add = (lx, lz, hw, hd) => { const w = toW(lx, lz); out.push({ x: w.x, y: floor, z: w.z, c: Math.cos(s.rot), s: Math.sin(s.rot), hw, hd }); };
+      if (t >= 1) add(0, (Hw.z0 + Hw.z1) / 2, (Hw.x1 - Hw.x0) / 2 + 0.3, (Hw.z1 - Hw.z0) / 2 + 0.3);
+      if (t >= 2) { add(Mo.x, Mo.z, Mo.r + 0.5, Mo.r + 0.5); add(0, (WING.corridor.z0 + WING.corridor.z1) / 2, 1.1, 0.8); add(Mo.r + 1.0, Mo.z, 0.9, 0.7); }
+      return out;
+    },
+    /* Welt-Punkte für Staub beim Ausbau */
+    wingSpots(t) {
+      const pts = t === 1 ? [[0, 2.5, -4.5], [-2.4, 1, -3.5], [2.4, 1, -5.5], [0, 4.5, -5]] : [[0, 2.5, -10.6], [3, 1, -9], [-3, 1, -11], [4.6, 3, -9.4], [0, 4, 1.2]];
+      return pts.map(([lx, y, lz]) => { const w = toW(lx, lz); return { x: w.x, y: floor + y, z: w.z }; });
+    },
     /* Sammelmaschine bewegen: läuft (Strom), Füllstand 0..1 */
     animate(dt, running, fill) {
+      if (wingMov) { wingT += dt; for (const m of wingMov.userData.list) if (m.blink) m.obj.visible = (wingT % m.blink) < 0.25; }
       if (!moving) return;
       if (running) moving.rotor.rotation.x -= dt * 5.5;
       if (lampOn !== running) { lampOn = running; moving.lamp.material = running ? LAMP.on() : LAMP.off(); }
@@ -178,6 +235,7 @@ export function createHut(scene, terrain, stage = 0, yard = {}) {
     },
     dispose() {
       disposeObj(model); model = null;
+      if (wingMov) { disposeObj(wingMov); wingMov = null; }
       disposeObj(crate); crate = null;
       disposeObj(crops); crops = null;
       disposeObj(coll); coll = null;

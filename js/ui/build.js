@@ -1,0 +1,140 @@
+/* Anzeige für den Basis-Ausbau (Prompt 16):
+   - Bau-Menü (Fenster): oben der Ausbau des Hauptgebäudes, darunter Karten nach Gruppe (Gebäude, Energie, Deko)
+     mit Zeichen, Name, kurzer Beschreibung, Stufen, Kosten als Chips (grün = reicht) und Level-Schloss.
+   - Bau-Leiste unten im Bild: was gerade gebaut oder angeschaut wird, Kosten, warum es nicht geht, Tasten.
+   - Basis-Übersicht (Fenster aus dem Pausenmenü): alle Basen mit Hauptgebäude, Gebäuden, Strom, Lager, Ernte. */
+import { RESOURCES } from '../world/resources.js';
+import { count } from '../player/inventory.js';
+import { resourceIcon } from './inventory.js';
+import { openScreen, closeScreen } from './screens.js';
+
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const keys = (t) => esc(t).replace(/\[([^\]]+)\]/g, '<kbd>$1</kbd>');
+const num = (n) => n.toLocaleString('de-CH');
+
+/* Zeichen der Gebäude (Linien, 24 × 24) */
+const ICONS = {
+  crate: '<path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z"/><path d="M4 8.5 12 13l8-4.5M12 13v7"/>',
+  wrench: '<path d="M14.5 4.5a4 4 0 0 0-4.8 5.3L4.5 15a2 2 0 0 0 2.8 2.8l5.2-5.2a4 4 0 0 0 5.3-4.8l-2.4 2.4-2.3-.6-.6-2.3z"/>',
+  leaf: '<path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14z"/><path d="M5 19 13 11"/>',
+  home: '<path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z"/>',
+  pad: '<circle cx="12" cy="12" r="7.5"/><path d="M9 8.5v7M15 8.5v7M9 12h6"/>',
+  garage: '<path d="M3.5 10 12 5l8.5 5v9.5h-17z"/><path d="M7 19.5v-6h10v6M7 15.5h10"/>',
+  bolt: '<path d="M13 3.5 6 13.5h5.5l-1 7 7-10H12z"/>',
+  lamp: '<path d="M12 21V9M9 9h6l-1-4h-4zM9.5 21h5"/><circle cx="12" cy="7" r="1"/>',
+  bench: '<path d="M4 11h16M5 15h14M6 15v4M18 15v4M5 7.5h14v3.5H5z"/>',
+  flower: '<circle cx="12" cy="8" r="2.2"/><path d="M12 4.2v1.6M15.4 8h-1.6M12 11.8v-1.6M8.6 8h1.6M12 10v5M7 15h10l-1.2 5H8.2z"/>',
+  flag: '<path d="M6 21V4M6 5h11l-2.5 3.5L17 12H6"/>',
+  path: '<path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z"/>',
+  beacon: '<path d="M12 21V9M8 21h8M12 9l-2.5-4h5z"/><path d="M7 6.5a6 6 0 0 1 0 6M17 6.5a6 6 0 0 0 0 6"/>',
+  house: '<path d="M3.5 11 12 4l8.5 7M6 9.5V20h12V9.5M10 20v-5h4v5"/>',
+};
+const icon = (k, cls = 'bi') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[k] || ICONS.crate}</svg>`;
+
+/* Kosten als Chips: Münzen und Rohstoffe, rot wenn es nicht reicht */
+function chips(coins, items, have) {
+  let h = coins ? `<span class="bchip${have < coins ? ' miss' : ''}"><i class="coin-s"></i>${num(coins)}</span>` : '';
+  for (const [id, n] of Object.entries(items || {})) h += `<span class="bchip${count(id) < n ? ' miss' : ''}">${resourceIcon(id, 18)}${count(id) >= n ? n : `${count(id)}/${n}`}</span>`;
+  return h;
+}
+
+/* ---------- Bau-Menü ---------- */
+const menu = $('build-menu');
+let pickFn = null, mainFn = null, closeFn = null, last = null;
+
+function render(data) {
+  last = data;
+  $('bm-coins').textContent = num(data.coins);
+  $('bm-level').textContent = data.level;
+  let h = '';
+  if (data.main) {
+    h += data.main.done
+      ? `<div class="bm-main done">${icon('house', 'bi big')}<span class="bm-txt"><small>Hauptgebäude</small><b>${esc(data.main.name)}</b><span>Höchste Stufe erreicht</span></span></div>`
+      : `<button class="btn bm-main${data.main.why ? ' off' : ''}" data-main="1">${icon('house', 'bi big')}
+        <span class="bm-txt"><small>Hauptgebäude ausbauen · ${esc(data.main.from)} → ${esc(data.main.name)}</small><b>${esc(data.main.name)}</b><span>${esc(data.main.desc)}</span>
+        <span class="bm-cost">${chips(data.main.coins, data.main.items, data.coins)}</span>${data.main.why ? `<em>${esc(data.main.why)}</em>` : ''}</span>
+        <span class="bm-go">${!data.main.why ? 'Ausbauen' : data.main.level > data.level ? `<i class="lock">Level ${data.main.level}</i>` : 'Noch nicht'}</span></button>`;
+  }
+  if (data.beaconOnly) h += '<p class="note">Auf diesem Planeten gibt es noch keine Basis. Setze eine Basis-Bake – um sie herum kannst du dann bauen.</p>';
+  for (const cat of data.cats) {
+    const list = data.cards.filter((c) => c.cat === cat.id);
+    if (!list.length) continue;
+    h += `<h3>${esc(cat.name)}</h3><div class="bm-grid">` + list.map((c) => `
+      <button class="btn bm-card${c.lock ? ' locked' : c.ok ? '' : ' poor'}" data-t="${c.t}">
+        <span class="bm-top">${icon(c.icon)}${c.built ? `<i class="bm-n">${c.built}×</i>` : ''}${c.lock ? `<i class="lock">${esc(c.lock)}</i>` : ''}</span>
+        <b>${esc(c.name)}</b>
+        <span class="bm-desc">${esc(c.desc)}</span>
+        ${c.tiers.length > 1 ? `<span class="bm-tiers">${c.tiers.map((n, i) => `<i${i === 0 ? ' class="on"' : ''}>${esc(n)}</i>`).join('')}</span>` : ''}
+        <span class="bm-meta">${c.power ? `<i class="${c.power > 0 ? 'pw' : 'pu'}">${c.power > 0 ? '+' : ''}${c.power} kW</i>` : ''}<i>${c.size[0]} × ${c.size[1]} m</i></span>
+        <span class="bm-cost">${chips(c.coins, c.items, data.coins)}</span>
+      </button>`).join('') + '</div>';
+  }
+  $('bm-list').innerHTML = h;
+}
+
+/* data = base.catalog(); pick(type), main() → true wenn ausgebaut, onClose() */
+export function openBuildMenu(data, pick, main, onClose) {
+  pickFn = pick; mainFn = main; closeFn = onClose;
+  render(data);
+  openScreen(menu, { focus: $('bm-list').querySelector('.bm-card:not(.locked)') || $('btn-bm-close'),
+    onClose: () => { const f = closeFn; closeFn = null; f?.(); } });
+}
+export const buildMenuOpen = () => !menu.hidden;
+
+export function initBuildUi(refresh) {
+  $('btn-bm-close').onclick = () => closeScreen(menu);
+  $('bm-list').addEventListener('click', (e) => {
+    const m = e.target.closest('[data-main]');
+    if (m) {
+      if (mainFn?.()) { closeFn = null; const f = pickFn; closeScreen(menu); f?.(null, true); }
+      else { m.classList.remove('shake'); void m.offsetWidth; m.classList.add('shake'); }
+      return;
+    }
+    const b = e.target.closest('[data-t]');
+    if (!b) return;
+    if (b.classList.contains('locked')) { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); return; }
+    const t = b.dataset.t, f = pickFn;
+    closeFn = null;                 // nicht als „abgebrochen“ melden
+    closeScreen(menu);
+    f?.(t);
+  });
+  $('btn-bases-close').onclick = () => closeScreen($('bases'));
+  void refresh;
+}
+
+/* ---------- Bau-Leiste ---------- */
+const bar = $('hud-build');
+let barKey = '';
+/* info = { title, cost, ok, why, keys, info, armed } oder null */
+export function setBuildBar(info) {
+  if (!info) { if (!bar.hidden) bar.hidden = true; barKey = ''; return; }
+  bar.hidden = false;
+  const k = [info.title, info.cost, info.ok, info.why, info.keys, info.info, info.armed].join('|');
+  if (k === barKey) return;
+  barKey = k;
+  bar.classList.toggle('bad', !info.ok);
+  bar.classList.toggle('armed', !!info.armed);
+  bar.innerHTML = `<div class="bb-head"><span class="bb-eye">Bauen</span><b>${esc(info.title)}</b></div>
+    ${info.cost ? `<div class="bb-cost">${esc(info.cost)}</div>` : ''}
+    ${info.why ? `<div class="bb-why">${esc(info.why)}</div>` : info.info ? `<div class="bb-info">${esc(info.info)}</div>` : ''}
+    <div class="bb-keys">${keys(info.keys)}</div>`;
+}
+
+/* ---------- Basis-Übersicht ---------- */
+export function openBases(list, nextUnlock, onClose) {
+  $('bases-list').innerHTML = list.map((b) => `
+    <div class="base-card${b.here ? ' here' : ''}">
+      <div class="bc-head">${icon(b.home ? 'house' : 'beacon', 'bi big')}<span><small>${b.home ? 'Heimatbasis' : 'Aussenbasis'}${b.here ? ' · du bist hier' : ''}</small><b>${esc(b.name)}</b></span><i class="tag">${esc(b.main)}</i></div>
+      <div class="bc-stats">
+        <span><b>${b.count}</b><small>Gebäude</small></span>
+        <span class="${b.power >= b.use ? 'okc' : 'badc'}"><b>${b.power} / ${b.use} kW</b><small>Strom: Erzeugung / Bedarf</small></span>
+        <span><b>${num(b.store)}</b><small>Lagerplätze</small></span>
+        <span><b>${b.harvest}</b><small>bereit zur Ernte</small></span>
+      </div>
+      ${b.types.length ? `<div class="bc-types">${b.types.map((t) => `<i>${t.c}× ${esc(t.n)}</i>`).join('')}</div>` : '<p class="note">Noch keine Gebäude. Öffne mit der Bau-Taste das Bau-Menü.</p>'}
+    </div>`).join('');
+  $('bases-next').textContent = nextUnlock || '';
+  openScreen($('bases'), { focus: $('btn-bases-close'), onClose });
+}
+export { icon as buildIcon };

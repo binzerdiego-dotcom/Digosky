@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { roundedBox as rbox, softCylinder, tube, ring, extrude, lathe, capsule, organicRock } from '../render/shapes.js';
 import { MAT } from '../render/materials.js';
 import { rng } from '../core/rng.js';
+import { buildMainWing } from './house.js';
 
 /* Masse der Hütte (m) und Lage der Teile auf dem Platz – js/world/hut.js baut daraus die festen Körper */
 export const HUT = {
@@ -46,7 +47,7 @@ function adder(g) {
 const glowless = (m) => { m.castShadow = false; return m; };
 
 /* Wellblech: Platte mit Sinus-Wellen quer zur Länge (w quer, l lang), Dicke über beide Seiten */
-function corrugated(w, l, amp = 0.022, wave = 0.13) {
+export function corrugated(w, l, amp = 0.022, wave = 0.13) {
   const nx = Math.round(w / wave * 6), g = new THREE.PlaneGeometry(w, l, nx, 1).rotateX(-Math.PI / 2);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) p.setY(i, Math.sin(p.getX(i) / wave * Math.PI * 2) * amp);
@@ -55,7 +56,7 @@ function corrugated(w, l, amp = 0.022, wave = 0.13) {
 }
 
 /* Grasbüschel/Unkraut: n gebogene, spitze Halme aus Dreiecken (für Beete und Ecken) */
-function tuft(r, n, h, seed) {
+export function tuft(r, n, h, seed) {
   const R = rng(seed), pos = [];
   for (let i = 0; i < n; i++) {
     const a = R() * Math.PI * 2, d = R() * r, x = Math.cos(a) * d, z = Math.sin(a) * d;
@@ -78,7 +79,7 @@ function tuft(r, n, h, seed) {
 }
 
 /* Blätter entlang einer Ranke (Efeu): kleine, flache Blätter */
-function ivy(add, pts, seed, n = 40, mat) {
+export function ivy(add, pts, seed, n = 40, mat) {
   const R = rng(seed), curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)));
   add(tube(pts, 0.018, 5), MAT.wood(0x5a4a38));
   const leaf = new THREE.SphereGeometry(1, 7, 4);
@@ -583,7 +584,8 @@ function materials() {
 }
 
 /* Den ganzen Platz bauen. gy(x, z) = Geländehöhe relativ zum Hüttenboden. plinthDepth = Sockel unter dem Boden.
-   Gibt eine (noch nicht gebackene) Gruppe zurück. */
+   opts: { bedClean, tier } – tier = Ausbau des Hauptgebäudes (Prompt 16: 0 Hütte, 1 Haus, 2 Basis-Zentrale).
+   Gibt eine (noch nicht gebackene) Gruppe zurück; bewegte Teile des Ausbaus stehen in group.userData.moving. */
 export function buildHomestead(stage, gy, plinthDepth, opts = {}) {
   const g = new THREE.Group(), M = materials(), R = rng(1414);
   const add = adder(g); add.parentGroup = g;
@@ -628,6 +630,7 @@ export function buildHomestead(stage, gy, plinthDepth, opts = {}) {
     const t = add(tuft(0.3, 16, 0.45 + R() * 0.3, 500 + i), M.weed[i % 3], x, gy(x, z) - 0.02, z); t.castShadow = false;
   }
   buildGarden(g, stage, M, R, gy, !!opts.bedClean);
+  g.userData.moving = stage >= 3 ? buildMainWing(g, opts.tier || 0, gy, M) : [];
   return g;
 }
 

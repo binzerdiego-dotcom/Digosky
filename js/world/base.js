@@ -1,0 +1,220 @@
+/* Gebäude einer Basis in der Welt (Prompt 16): setzt die Modelle aus js/models/base.js aufs Gelände, passt sie an
+   (Fundament bis unter den tiefsten Bodenpunkt, Boden knapp über dem höchsten), spielt die Bau-Animation, dreht
+   bewegte Teile, liefert feste Körper für die Figur und Freiflächen fürs Gras. Dazu die Bau-Vorschau
+   (durchsichtig grün oder rot, mit Umriss der Grundfläche).
+
+   Wie Hütte und Aussenposten arbeitet die Basis in der Nähe des Ankunftsorts eines Planeten, wo „oben“ +Y ist:
+   Lage (x, z) in Welt-Metern, Höhe aus terrain.heightAt(x, z), Drehung r wie Object3D.rotation.y.
+   Ein Gebäude-Eintrag (rec) ist { u: Nummer, t: Art, tier: Stufe, x, z, r }. */
+import * as THREE from 'three';
+import { anchor, release, toLocal } from '../core/origin.js';
+import { bake } from '../render/shapes.js';
+import { buildBuilding } from '../models/base.js';
+import { BUILDINGS } from '../player/buildings.js';
+
+/* Lage lokal → Welt für ein Gebäude */
+export function frameOf(x, z, r) {
+  const c = Math.cos(r), s = Math.sin(r);
+  return { c, s, toW: (lx, lz) => ({ x: x + lx * c + lz * s, z: z - lx * s + lz * c }) };
+}
+
+/* Gelände unter der Grundfläche: höchster und tiefster Punkt, daraus Boden und Fundament */
+export function siteOf(terrain, t, x, z, r) {
+  const B = BUILDINGS[t], [w, d] = B.size, F = frameOf(x, z, r), n = Math.max(w, d) > 6 ? 6 : 4;
+  let hi = -1e9, lo = 1e9;
+  for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) {
+    const p = F.toW((i / n - 0.5) * w, (j / n - 0.5) * d), h = terrain.heightAt(p.x, p.z);
+    hi = Math.max(hi, h); lo = Math.min(lo, h);
+  }
+  const floor = B.flat ? hi + 0.03 : hi + 0.12;
+  return { floor, P: floor - lo + 0.35, span: hi - lo, F };
+}
+
+/* gedrehtes Rechteck in der Welt (für Überlappung und Gras): Mitte, cos/sin, halbe Breite/Tiefe */
+export const obb = (x, z, r, hw, hd, y = 0) => ({ x, y, z, c: Math.cos(r), s: Math.sin(r), hw, hd });
+/* Überlappen sich zwei gedrehte Rechtecke? (Trennachsen-Test) */
+export function overlap(a, b) {
+  const axes = [[a.c, -a.s], [a.s, a.c], [b.c, -b.s], [b.s, b.c]];
+  const dx = b.x - a.x, dz = b.z - a.z;
+  for (const [ax, az] of axes) {
+    const ra = a.hw * Math.abs(a.c * ax - a.s * az) + a.hd * Math.abs(a.s * ax + a.c * az);
+    const rb = b.hw * Math.abs(b.c * ax - b.s * az) + b.hd * Math.abs(b.s * ax + b.c * az);
+    if (Math.abs(dx * ax + dz * az) > ra + rb) return false;
+  }
+  return true;
+}
+
+const ease = (k) => 1 - Math.pow(1 - k, 3);
+
+export function createBaseScene(scene, terrain) {
+  const items = new Map();          // u → { rec, mesh, mov, site, anim, solids }
+  const solids = [];
+  let holesCache = null, time = 0;
+
+  const disposeObj = (o) => { if (!o) return; scene.remove(o); release(o); o.traverse((m) => { if (m.geometry && !m.userData.shared) m.geometry.dispose(); }); };
+
+  function rebuildSolids() {
+    solids.length = 0;
+    for (const it of items.values()) solids.push(...it.solids);
+    holesCache = null;
+  }
+
+  /* Modell für rec bauen und aufstellen */
+  function make(rec) {
+    const site = siteOf(terrain, rec.t, rec.x, rec.z, rec.r), B = BUILDINGS[rec.t], [w, d] = B.size;
+    const m = buildBuilding(rec.t, rec.tier, site.P);
+    const wrap = new THREE.Group(); wrap.add(m.group);
+    const mesh = bake(wrap);
+    mesh.rotation.y = rec.r;
+    scene.add(mesh); anchor(mesh, rec.x, site.floor, rec.z);
+    let mov = null;
+    if (m.moving.length) {
+      mov = new THREE.Group(); mov.rotation.y = rec.r;
+      for (const mv of m.moving) mov.add(mv.obj);
+      mov.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+      scene.add(mov); anchor(mov, rec.x, site.floor, rec.z);
+    }
+    // feste Körper: Fundamentplatte (begehbar) und die Kästen des Modells
+    const out = [], a0 = rec.r;
+    const box = (lx, lz, hw, hd, bottom, top, rot = 0) => {
+      const p = site.F.toW(lx, lz), a = a0 + rot;
+      out.push({ x: p.x, z: p.z, c: Math.cos(a), s: Math.sin(a), hw, hd, bottom: site.floor + bottom, top: site.floor + top });
+    };
+    if (!B.deco || B.flat) box(0, 0, w / 2, d / 2, -site.P, 0);
+    for (const s of m.solids) box(s.x, s.z, s.hw, s.hd, s.bottom, s.top, s.rot || 0);
+    return { rec, mesh, mov, moving: m.moving, site, solids: out, anim: null };
+  }
+
+  return {
+    solids,
+    /* rec aufstellen; anim = mit Bau-Animation */
+    add(rec, anim = false) {
+      const it = make(rec);
+      if (anim) { it.anim = { k: 0, dur: BUILDINGS[rec.t].deco ? 0.7 : 1.6 }; it.mesh.scale.set(0.96, 0.02, 0.96); if (it.mov) it.mov.visible = false; }
+      items.set(rec.u, it);
+      rebuildSolids();
+      return it;
+    },
+    /* neue Stufe: neu bauen, kurz einfedern */
+    update(rec) {
+      const old = items.get(rec.u);
+      if (old) { disposeObj(old.mesh); disposeObj(old.mov); }
+      const it = make(rec);
+      it.anim = { k: 0, dur: 0.6, bounce: true };
+      items.set(rec.u, it);
+      rebuildSolids();
+      return it;
+    },
+    remove(u) {
+      const it = items.get(u);
+      if (!it) return;
+      disposeObj(it.mesh); disposeObj(it.mov);
+      items.delete(u);
+      rebuildSolids();
+    },
+    get: (u) => items.get(u) || null,
+    list: () => [...items.values()],
+    /* Mitte eines Gebäudes in der Welt (für Staub, Markierungen) */
+    centerOf(u, lift = 0) { const it = items.get(u); return it ? { x: it.rec.x, y: it.site.floor + lift, z: it.rec.z } : null; },
+    /* Animationen: Bau (wächst aus dem Boden), Ausbau (federt), bewegte Teile */
+    tick(dt) {
+      time += dt;
+      for (const it of items.values()) {
+        if (it.anim) {
+          const a = it.anim; a.k = Math.min(1, a.k + dt / a.dur);
+          if (a.bounce) { const s = 1 + Math.sin(a.k * Math.PI) * 0.04 * (1 - a.k); it.mesh.scale.set(s, 2 - s, s); }
+          else { const k = ease(a.k), o = Math.sin(a.k * Math.PI) * 0.03; it.mesh.scale.set(0.96 + 0.04 * k + o, Math.max(0.02, k), 0.96 + 0.04 * k + o); }
+          if (a.k >= 1) { it.mesh.scale.set(1, 1, 1); it.anim = null; if (it.mov) it.mov.visible = true; }
+        }
+        for (const mv of it.moving) {
+          if (mv.spin) mv.obj.rotation[mv.axis || 'y'] += dt * mv.spin;
+          if (mv.blink) mv.obj.visible = (time % mv.blink) < 0.25;
+        }
+      }
+    },
+    /* Freiflächen fürs Gras (gedrehte Rechtecke, etwas grösser als die Grundfläche) */
+    holes() {
+      if (holesCache) return holesCache;
+      holesCache = [];
+      for (const it of items.values()) {
+        const [w, d] = BUILDINGS[it.rec.t].size, B = BUILDINGS[it.rec.t];
+        if (B.deco && !B.flat && Math.max(w, d) < 1.5) continue;           // kleine Deko steht im Gras
+        holesCache.push(obb(it.rec.x, it.rec.z, it.rec.r, w / 2 + 0.2, d / 2 + 0.2, it.site.floor));
+      }
+      return holesCache;
+    },
+    /* Gebäude im Blick: Strahl von o in Richtung d (Welt), höchstens maxD Meter. Gibt den Eintrag zurück. */
+    pick(o, d, maxD = 30) {
+      let best = null, bestT = maxD;
+      for (const it of items.values()) {
+        const [w, h] = BUILDINGS[it.rec.t].size, c = Math.cos(it.rec.r), s = Math.sin(it.rec.r);
+        const dx = o.x - it.rec.x, dz = o.z - it.rec.z;
+        const ox = dx * c - dz * s, oz = dx * s + dz * c, oy = o.y - it.site.floor;
+        const vx = d.x * c - d.z * s, vz = d.x * s + d.z * c, vy = d.y;
+        const top = Math.max(1.2, ...it.solids.map((b) => b.top - it.site.floor));
+        let t0 = 0, t1 = bestT, ok = true;
+        for (const [os, vs, lo, hi] of [[ox, vx, -w / 2, w / 2], [oy, vy, -0.5, top], [oz, vz, -h / 2, h / 2]]) {
+          if (Math.abs(vs) < 1e-6) { if (os < lo || os > hi) { ok = false; break; } continue; }
+          let a = (lo - os) / vs, b = (hi - os) / vs;
+          if (a > b) [a, b] = [b, a];
+          t0 = Math.max(t0, a); t1 = Math.min(t1, b);
+          if (t0 > t1) { ok = false; break; }
+        }
+        if (ok && t0 < bestT) { bestT = t0; best = it; }
+      }
+      return best;
+    },
+    dispose() {
+      for (const it of items.values()) { disposeObj(it.mesh); disposeObj(it.mov); }
+      items.clear(); solids.length = 0; holesCache = null;
+    },
+  };
+}
+
+/* ---------- Bau-Vorschau ----------
+   Durchsichtiges Modell (grün = passt, rot = geht nicht) mit Umriss der Grundfläche und Fundament-Andeutung. */
+export function createGhost(scene) {
+  const mat = new THREE.MeshStandardMaterial({ color: 0x6be3a0, emissive: 0x2a8a5a, emissiveIntensity: 0.6, transparent: true, opacity: 0.42, depthWrite: false, roughness: 0.6 });
+  const lineMat = new THREE.MeshBasicMaterial({ color: 0x8affc0, transparent: true, opacity: 0.9, depthWrite: false, fog: false });
+  const root = new THREE.Group(); root.visible = false; scene.add(root);
+  const body = new THREE.Group(); root.add(body);
+  const edge = new THREE.Group(); root.add(edge);
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1).translate(0, -0.5, 0), mat); root.add(slab);
+  let key = '';
+  const pos = new THREE.Vector3();
+  const GOOD = { c: 0x6be3a0, e: 0x2a8a5a, l: 0x8affc0 }, BAD = { c: 0xff6a5a, e: 0x8a2a20, l: 0xff9a8a };
+
+  function setShape(t, tier) {
+    const k = t + ':' + tier;
+    if (k === key) return;
+    key = k;
+    body.children.slice().forEach((c) => { body.remove(c); c.traverse((m) => m.geometry?.dispose()); });
+    edge.children.slice().forEach((c) => { edge.remove(c); c.geometry.dispose(); });
+    const m = buildBuilding(t, tier, 0.15), wrap = new THREE.Group(); wrap.add(m.group);
+    for (const mv of m.moving) wrap.add(mv.obj);
+    const baked = bake(wrap);
+    baked.traverse((o) => { if (o.isMesh) { o.material = mat; o.castShadow = false; o.receiveShadow = false; o.renderOrder = 3; } });
+    body.add(baked);
+    const [w, d] = BUILDINGS[t].size, th = 0.06;
+    for (const [x, z, sx, sz] of [[0, d / 2, w + th, th], [0, -d / 2, w + th, th], [w / 2, 0, th, d], [-w / 2, 0, th, d]]) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(sx, 0.04, sz), lineMat); b.position.set(x, 0.03, z); b.renderOrder = 4; edge.add(b);
+    }
+    slab.scale.set(w, 1, d);
+  }
+
+  return {
+    /* zeigen: Art, Stufe, Welt-Lage, Boden, Fundament-Tiefe, passt? */
+    show(t, tier, x, z, r, floor, P, ok) {
+      setShape(t, tier);
+      root.visible = true;
+      toLocal({ x, y: floor, z }, pos);
+      root.position.copy(pos);
+      root.rotation.y = r;
+      slab.scale.y = Math.max(0.1, P);
+      const C = ok ? GOOD : BAD;
+      mat.color.setHex(C.c); mat.emissive.setHex(C.e); lineMat.color.setHex(C.l);
+    },
+    hide() { root.visible = false; },
+    dispose() { scene.remove(root); },
+  };
+}

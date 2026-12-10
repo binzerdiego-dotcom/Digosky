@@ -259,8 +259,9 @@ export function createGrass(scene, terrain) {
     const x = site.x + C.x * c + C.z * sn, z = site.z - C.x * sn + C.z * c;
     return { x, y: terrain.heightAt(x, z), z, r: 1.6 };
   }
+  let holes = [];
   const opt = () => ({
-    cell: CELL, density, flora, grassTint: terrain.profile.grassTint, bloom: terrain.profile.bloom,
+    cell: CELL, holes, density, flora, grassTint: terrain.profile.grassTint, bloom: terrain.profile.bloom,
     // Hütte (Prompt 14): nur unter Hütte und Veranda kein Gras – Garten und Gerümpel stehen im hohen Gras
     // Hütte (Prompt 15): dazu kein Gras auf der Bodenplatte der Sammelmaschine
     outpost: !site ? null : terrain.camp === 'hut' ? { x: site.x, y: site.y, z: site.z, r: 5.2, pad: collectorPad() }
@@ -343,8 +344,26 @@ export function createGrass(scene, terrain) {
     s.count += k;
   }
 
+  /* Freiflächen unter Gebäuden setzen (Prompt 16). Nur die Zellen in der Nähe geänderter Flächen werden sofort
+     neu gerechnet (hier, ohne Worker – sonst wäre das Gras dort kurz weg). */
+  function setHoles(list) {
+    const key = (h) => [h.x, h.z, h.hw, h.hd, h.c].map((v) => v.toFixed(2)).join(',');
+    const before = new Set(holes.map(key)), after = new Set(list.map(key));
+    const changed = [...holes.filter((h) => !after.has(key(h))), ...list.filter((h) => !before.has(key(h)))];
+    holes = list.map((h) => ({ x: h.x, y: h.y, z: h.z, c: h.c, s: h.s, hw: h.hw, hd: h.hd }));
+    if (!changed.length) return;
+    gen++; pending.clear();
+    const o = opt();
+    for (const [k, c] of cells) {
+      if (!changed.some((h) => Math.hypot(c.O.x - h.x, c.O.z - h.z) < h.hw + h.hd + CELL * 1.5)) continue;
+      const w = want.find((q) => q.key === k);
+      if (w) store({ key: k, ...buildFloraCell(terrain.shape, w.face, w.i, w.j, N, o) }); else cells.delete(k);
+    }
+    dirty = true;
+  }
+
   return {
-    update, setQuality, setVisible(v) { group.visible = v; },
+    update, setQuality, setHoles, setVisible(v) { group.visible = v; },
     count: () => sets[0].total(), flowers: () => sets[2].total() + sets[3].total(),
     counts: () => Object.fromEntries(FLORA_KINDS.map((k, i) => [k, sets[i].total()])),
     dispose() { alive = false; for (const s of sets) s.dispose(); scene.remove(group); geos.forEach((g) => g.dispose()); },

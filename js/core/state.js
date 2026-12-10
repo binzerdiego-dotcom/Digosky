@@ -5,7 +5,7 @@
    damit nach der Pause genau dort weitergemacht wird. */
 import { bus } from './bus.js';
 
-export const STATES = ['menu', 'foot', 'vehicle', 'ship', 'station', 'map', 'hyper', 'dialog'];
+export const STATES = ['menu', 'foot', 'build', 'vehicle', 'ship', 'station', 'map', 'hyper', 'dialog'];
 
 const defs = {};
 export const game = {

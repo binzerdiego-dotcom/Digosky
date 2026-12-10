@@ -133,6 +133,7 @@ export function showPause(v) {
   const tut = handlers?.tutorial?.();
   $('btn-tut-skip').hidden = !tut || !tut.active;
   $('btn-tut-restart').hidden = !tut || tut.active;
+  $('btn-bases').hidden = !handlers?.bases || !w;
   $('btn-resume').focus({ preventScroll: true });
 }
 export const menuOpen = () => !menu.hidden;
@@ -147,7 +148,7 @@ export function menuTick() {
   $('menu-keys').innerHTML = `<span><kbd>${ok}</kbd> Auswählen</span><span><kbd>${back}</kbd> Zurück</span>`;
 }
 
-/* handlers: { play(worldId), resume(), quit(), settings(btn), tutorial() → { active }, tutSkip(), tutRestart() } */
+/* handlers: { play(worldId), resume(), quit(), settings(btn), tutorial() → { active }, tutSkip(), tutRestart(), bases() } */
 export function initMenu(h) {
   handlers = h;
   $('btn-continue').onclick = () => { const w = lastWorld(); if (w) handlers.play(w.id); };
@@ -183,5 +184,6 @@ export function initMenu(h) {
   $('btn-tut-skip').onclick = (e) => confirmTwice(e.currentTarget, 'Wirklich überspringen?', () => { handlers.tutSkip(); handlers.resume(); });
   $('btn-tut-restart').onclick = () => { handlers.tutRestart(); handlers.resume(); };
   $('btn-settings').onclick = () => handlers.settings();
+  $('btn-bases').onclick = () => handlers.bases?.();
   $('btn-quit').onclick = () => handlers.quit();
 }

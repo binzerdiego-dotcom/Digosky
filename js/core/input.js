@@ -13,24 +13,36 @@ import { game } from './state.js';
 import { settings, saveSettings } from './save.js';
 
 /* ---------- Aktionen ---------- */
-const FOOT = ['foot'], SHIP = ['ship'], PLAY = ['foot', 'ship', 'vehicle', 'station'], ANY = ['*'];
+const FOOT = ['foot'], SHIP = ['ship'], PLAY = ['foot', 'ship', 'vehicle', 'station', 'build'], ANY = ['*'];
+/* Bauen (Prompt 16) ist ein eigener Zustand: laufen und umsehen geht weiter, die übrigen Tasten bauen */
+const WALK = ['foot', 'build'], BUILD = ['build'];
 
 /* pad: 'B7' = Knopf 7 (Standard-Belegung), 'A1-' = Achse 1 in Minus-Richtung. Sticks: A0/A1 links, A2/A3 rechts. */
 export const ACTIONS = [
   // Zu Fuss
-  { id: 'moveF', label: 'Vorwärts', group: 'Zu Fuss', states: FOOT, keys: ['KeyW'], pad: 'A1-' },
-  { id: 'moveB', label: 'Rückwärts', group: 'Zu Fuss', states: FOOT, keys: ['KeyS'], pad: 'A1+' },
-  { id: 'moveL', label: 'Links', group: 'Zu Fuss', states: FOOT, keys: ['KeyA'], pad: 'A0-' },
-  { id: 'moveR', label: 'Rechts', group: 'Zu Fuss', states: FOOT, keys: ['KeyD'], pad: 'A0+' },
-  { id: 'sprint', label: 'Sprinten', group: 'Zu Fuss', states: FOOT, keys: ['ShiftLeft', 'ShiftRight'], pad: 'B10' },
+  { id: 'moveF', label: 'Vorwärts', group: 'Zu Fuss', states: WALK, keys: ['KeyW'], pad: 'A1-' },
+  { id: 'moveB', label: 'Rückwärts', group: 'Zu Fuss', states: WALK, keys: ['KeyS'], pad: 'A1+' },
+  { id: 'moveL', label: 'Links', group: 'Zu Fuss', states: WALK, keys: ['KeyA'], pad: 'A0-' },
+  { id: 'moveR', label: 'Rechts', group: 'Zu Fuss', states: WALK, keys: ['KeyD'], pad: 'A0+' },
+  { id: 'sprint', label: 'Sprinten', group: 'Zu Fuss', states: WALK, keys: ['ShiftLeft', 'ShiftRight'], pad: 'B10' },
   { id: 'jump', label: 'Springen (2× = Jetpack, halten = steigen)', group: 'Zu Fuss', states: FOOT, keys: ['Space'], pad: 'B0' },
   { id: 'crouch', label: 'Ducken', group: 'Zu Fuss', states: FOOT, keys: ['KeyC'], pad: 'B1' },
   { id: 'punch', label: 'Schlagen', group: 'Zu Fuss', states: FOOT, keys: ['KeyF'], pad: 'B7' },
   { id: 'surrender', label: 'Ergeben', group: 'Zu Fuss', states: FOOT, keys: ['KeyG'], pad: 'B14' },
-  { id: 'dance', label: 'Tanzen', group: 'Zu Fuss', states: FOOT, keys: ['KeyX'], pad: 'B15' },
+  { id: 'dance', label: 'Tanzen', group: 'Zu Fuss', states: FOOT, keys: ['KeyX'], pad: null },
   { id: 'phone', label: 'Telefonieren', group: 'Zu Fuss', states: FOOT, keys: ['KeyT'], pad: 'B13' },
   { id: 'inventory', label: 'Inventar', group: 'Zu Fuss', states: FOOT, keys: ['Tab'], pad: 'B3' },
   { id: 'mine', label: 'Abbauen (halten)', group: 'Zu Fuss', states: FOOT, keys: ['Mouse0'], pad: 'B6' },
+  // Bauen (Prompt 16)
+  { id: 'build', label: 'Bauen (Bau-Menü)', group: 'Bauen', states: WALK, keys: ['KeyB'], pad: 'B15' },
+  { id: 'buildPlace', label: 'Bauen / Auswählen', group: 'Bauen', states: BUILD, keys: ['Mouse0'], pad: 'B0' },
+  { id: 'buildCancel', label: 'Abbrechen / Bauen beenden', group: 'Bauen', states: BUILD, keys: ['Mouse2'], pad: 'B1' },
+  { id: 'buildRotL', label: 'Drehen links', group: 'Bauen', states: BUILD, keys: ['KeyQ'], pad: 'B4' },
+  { id: 'buildRotR', label: 'Drehen rechts', group: 'Bauen', states: BUILD, keys: ['KeyR'], pad: 'B5' },
+  { id: 'buildGrid', label: 'Raster an / aus', group: 'Bauen', states: BUILD, keys: ['KeyG'], pad: 'B3' },
+  { id: 'buildUpgrade', label: 'Gebäude ausbauen', group: 'Bauen', states: BUILD, keys: ['KeyE'], pad: 'B2' },
+  { id: 'buildRemove', label: 'Gebäude abreissen (2×)', group: 'Bauen', states: BUILD, keys: ['KeyX'], pad: 'B13' },
+
   // Schiff
   { id: 'thrust', label: 'Schub', group: 'Schiff', states: SHIP, keys: ['KeyW'], pad: 'B7' },
   { id: 'brake', label: 'Bremsen / rückwärts', group: 'Schiff', states: SHIP, keys: ['KeyS'], pad: 'B6' },
@@ -47,11 +59,11 @@ export const ACTIONS = [
   { id: 'gear', label: 'Fahrwerk', group: 'Schiff', states: SHIP, keys: ['KeyL'], pad: 'B13' },
 
   // Beide
-  { id: 'camera', label: 'Kamera: Ich-Sicht bzw. Cockpit / Verfolger', group: 'Allgemein', states: ['foot', 'ship'], keys: ['KeyV'], pad: 'B11' },
+  { id: 'camera', label: 'Kamera: Ich-Sicht bzw. Cockpit / Verfolger', group: 'Allgemein', states: ['foot', 'ship', 'build'], keys: ['KeyV'], pad: 'B11' },
   { id: 'interact', label: 'Interagieren / Ein- und Aussteigen', group: 'Allgemein', states: ['foot', 'ship'], keys: ['KeyE'], pad: 'B2' },
   { id: 'map', label: 'Sternenkarte', group: 'Allgemein', states: ['foot', 'ship', 'map'], keys: ['KeyM'], pad: 'B8' },
-  { id: 'zoomIn', label: 'Kamera näher', group: 'Allgemein', states: ['foot', 'ship'], keys: ['WheelUp'], pad: 'B12' },
-  { id: 'zoomOut', label: 'Kamera weiter weg', group: 'Allgemein', states: ['foot', 'ship'], keys: ['WheelDown'], pad: null },
+  { id: 'zoomIn', label: 'Kamera näher', group: 'Allgemein', states: ['foot', 'ship', 'build'], keys: ['WheelUp'], pad: 'B12' },
+  { id: 'zoomOut', label: 'Kamera weiter weg', group: 'Allgemein', states: ['foot', 'ship', 'build'], keys: ['WheelDown'], pad: null },
   { id: 'pause', label: 'Pause', group: 'Allgemein', states: PLAY, keys: ['Escape', 'KeyP'], pad: 'B9', whilePaused: true, fixedKey: 'Escape' },
   { id: 'debug', label: 'Leistungsanzeige', group: 'Allgemein', states: ANY, keys: ['F3'], pad: null, whilePaused: true },
   { id: 'teleport', label: 'Test: 10 km springen (mit F3)', group: 'Allgemein', states: PLAY, keys: ['F4'], pad: null },
