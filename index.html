@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DigoSky Beta 4.30</title>
+<title>DigoSky Beta 4.31</title>
 <link rel="preload" href="fonts/Nunito-Variable.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=4.30">
+<link rel="stylesheet" href="css/style.css?v=4.31">
 <script type="importmap">
 { "imports": { "three": "./lib/three/three.module.js", "three/addons/": "./lib/three/addons/" } }
 </script>
@@ -72,6 +72,11 @@
   <div id="toast"></div>
   <div id="hud-hyper" class="glass"><span class="hy-eye">Hyperraum</span><b id="hy-name"></b><span id="hy-status"></span><i class="hy-bar"><i id="hy-fill"></i></i><span id="hy-key"></span></div>
   <div id="hud-build" class="glass" hidden></div>
+  <div id="hud-base" class="glass small" hidden>
+    <div class="hb-row"><svg viewBox="0 0 24 24" class="ico"><path d="M13 3.5 6 13.5h5.5l-1 7 7-10H12z"/></svg><span class="hb-txt"><small id="hb-pw-eye">Strom</small><i class="hb-bar"><i id="hb-pw-fill"></i></i></span><b id="hb-pw">0 / 0 kW</b></div>
+    <div class="hb-row"><svg viewBox="0 0 24 24" class="ico st"><path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z"/><path d="M4 8.5 12 13l8-4.5M12 13v7" fill="none"/></svg><span class="hb-txt"><small>Lager</small><i class="hb-bar"><i id="hb-st-fill"></i></i></span><b id="hb-st">0 / 0</b></div>
+    <small id="hb-mc"></small>
+  </div>
   <div id="hud-mine" class="glass" hidden><span id="mine-name"></span><i class="mine-bar"><i id="mine-fill"></i></i></div>
   <div id="pickups"></div>
 </div>
@@ -236,6 +241,17 @@
   </div>
 </div>
 
+<!-- Lager einer Basis (Prompt 17a) -->
+<div id="storage" class="screen dim" hidden>
+  <div class="panel glass wide inv trade">
+    <p class="eyebrow">Basis</p>
+    <h2>Lager</h2>
+    <p class="sub"><span id="st-sum">0 / 0 belegt</span><i class="st-bar"><i id="sto-fill"></i></i></p>
+    <div id="st-list"></div>
+    <div class="row end"><button id="btn-st-all" class="btn">Alles nehmen</button><button id="btn-st-close" class="btn primary" data-back><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Fertig</span></button></div>
+  </div>
+</div>
+
 <!-- Basis-Übersicht (Prompt 16) -->
 <div id="bases" class="screen dim" hidden>
   <div class="panel glass wide inv">
@@ -263,7 +279,7 @@
      im Browser-Speicher; sonst mischt der Browser alte und neue Module und das Spiel startet nicht). Die Liste der
      Module ergibt sich aus den import-Zeilen, ab main.js. Danach erst das Spiel laden. -->
 <script type="module">
-const V = '4.30';
+const V = '4.31';
 const seen = new Set();
 const deps = /(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]|new URL\(\s*['"](\.{1,2}\/[^'"]+)['"]/g;
 async function fresh(url) {

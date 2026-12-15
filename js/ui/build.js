@@ -2,8 +2,10 @@
    - Bau-Menü (Fenster): oben der Ausbau des Hauptgebäudes, darunter Karten nach Gruppe (Gebäude, Energie, Deko)
      mit Zeichen, Name, kurzer Beschreibung, Stufen, Kosten als Chips (grün = reicht) und Level-Schloss.
    - Bau-Leiste unten im Bild: was gerade gebaut oder angeschaut wird, Kosten, warum es nicht geht, Tasten.
-   - Basis-Übersicht (Fenster aus dem Pausenmenü): alle Basen mit Hauptgebäude, Gebäuden, Strom, Lager, Ernte. */
-import { RESOURCES } from '../world/resources.js';
+   - Basis-Übersicht (Fenster aus dem Pausenmenü): alle Basen mit Hauptgebäude, Gebäuden, Strom, Lager, Ernte.
+   - Lager-Fenster (Prompt 17a): Inhalt des Lagers einer Basis, Rohstoffe ins Inventar nehmen.
+   - Basis-Anzeige im HUD (Prompt 17a): Strom (Bedarf/Erzeugung) und Lager, rot bei Stromausfall. */
+import { RESOURCES, GROUPS } from '../world/resources.js';
 import { count } from '../player/inventory.js';
 import { resourceIcon } from './inventory.js';
 import { openScreen, closeScreen } from './screens.js';
@@ -29,6 +31,9 @@ const ICONS = {
   path: '<path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z"/>',
   beacon: '<path d="M12 21V9M8 21h8M12 9l-2.5-4h5z"/><path d="M7 6.5a6 6 0 0 1 0 6M17 6.5a6 6 0 0 0 0 6"/>',
   house: '<path d="M3.5 11 12 4l8.5 7M6 9.5V20h12V9.5M10 20v-5h4v5"/>',
+  drill: '<path d="M8 20.5 11 4h2l3 16.5M9.2 14h5.6M10 9h4M6 20.5h12"/><path d="M12 15.5v5"/>',
+  pump: '<path d="M7 20.5V9.5a2.5 2.5 0 0 1 5 0v11M5 20.5h14M12 12h5.5a1.5 1.5 0 0 1 1.5 1.5V16"/><circle cx="9.5" cy="6" r="1"/><path d="M16 19c0-1.2 1.5-2.6 1.5-2.6S19 17.8 19 19a1.5 1.5 0 0 1-3 0z"/>',
+  sprout: '<path d="M12 20.5V11M12 13c0-3.5-2.5-5.5-6.5-5.5 0 3.5 2.5 5.5 6.5 5.5zM12 11c0-3 2-5 6-5 0 3-2 5-6 5z"/><path d="M7.5 20.5h9"/>',
 };
 const icon = (k, cls = 'bi') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[k] || ICONS.crate}</svg>`;
 
@@ -67,6 +72,7 @@ function render(data) {
         <span class="bm-desc">${esc(c.desc)}</span>
         ${c.tiers.length > 1 ? `<span class="bm-tiers">${c.tiers.map((n, i) => `<i${i === 0 ? ' class="on"' : ''}>${esc(n)}</i>`).join('')}</span>` : ''}
         <span class="bm-meta">${c.power ? `<i class="${c.power > 0 ? 'pw' : 'pu'}">${c.power > 0 ? '+' : ''}${c.power} kW</i>` : ''}<i>${c.size[0]} × ${c.size[1]} m</i></span>
+        ${c.note ? `<span class="bm-note">${esc(c.note)}</span>` : ''}
         <span class="bm-cost">${chips(c.coins, c.items, data.coins)}</span>
       </button>`).join('') + '</div>';
   }
@@ -128,13 +134,69 @@ export function openBases(list, nextUnlock, onClose) {
       <div class="bc-head">${icon(b.home ? 'house' : 'beacon', 'bi big')}<span><small>${b.home ? 'Heimatbasis' : 'Aussenbasis'}${b.here ? ' · du bist hier' : ''}</small><b>${esc(b.name)}</b></span><i class="tag">${esc(b.main)}</i></div>
       <div class="bc-stats">
         <span><b>${b.count}</b><small>Gebäude</small></span>
-        <span class="${b.power >= b.use ? 'okc' : 'badc'}"><b>${b.power} / ${b.use} kW</b><small>Strom: Erzeugung / Bedarf</small></span>
-        <span><b>${num(b.store)}</b><small>Lagerplätze</small></span>
+        <span class="${b.ok ? 'okc' : 'badc'}"><b>${b.use} / ${b.power} kW</b><small>${b.ok ? 'Strom: Bedarf / Erzeugung' : 'Zu wenig Strom · alles steht'}</small></span>
+        <span><b>${num(b.stored)} / ${num(b.store)}</b><small>Lager belegt</small></span>
+        <span><b>${b.run} / ${b.machines}</b><small>Maschinen laufen</small></span>
         <span><b>${b.harvest}</b><small>bereit zur Ernte</small></span>
       </div>
+      ${b.goods.length ? `<div class="bc-goods">${b.goods.map((g) => `<i>${resourceIcon(g.id, 18)}${num(g.n)} ${esc(RESOURCES[g.id].name)}</i>`).join('')}</div>` : ''}
       ${b.types.length ? `<div class="bc-types">${b.types.map((t) => `<i>${t.c}× ${esc(t.n)}</i>`).join('')}</div>` : '<p class="note">Noch keine Gebäude. Öffne mit der Bau-Taste das Bau-Menü.</p>'}
     </div>`).join('');
   $('bases-next').textContent = nextUnlock || '';
   openScreen($('bases'), { focus: $('btn-bases-close'), onClose });
 }
 export { icon as buildIcon };
+
+/* ---------- Lager-Fenster (Prompt 17a) ----------
+   st = { view() → { cap, total, items }, take(id, n) } */
+let storeFn = null;
+function renderStore(keep = null) {
+  const v = storeFn.view(), ids = GROUPS.flatMap((g) => Object.keys(RESOURCES).filter((k) => RESOURCES[k].group === g && v.items[k]));
+  $('sto-fill').style.width = (v.cap ? Math.min(100, v.total / v.cap * 100) : 0) + '%';
+  $('st-sum').textContent = `${num(v.total)} / ${num(v.cap)} belegt`;
+  $('st-list').innerHTML = ids.length ? ids.map((k) => `<div class="trade-row">
+      ${resourceIcon(k, 34)}
+      <span class="tr-name"><b>${esc(RESOURCES[k].name)}</b><small>${num(v.items[k])} Stück im Lager</small></span>
+      <button class="btn sm" data-take="${k}" data-n="10">10 nehmen</button>
+      <button class="btn sm primary" data-take="${k}" data-n="all">Alle nehmen</button>
+    </div>`).join('')
+    : '<p class="inv-empty">Das Lager ist leer. Bohrer, Pumpen und Sammler liefern hierher, sobald sie laufen.</p>';
+  if (keep) ($('st-list').querySelector(`[data-take="${keep.id}"][data-n="${keep.n}"]`) || $('st-list').querySelector('[data-take]') || $('btn-st-close')).focus({ preventScroll: true });
+}
+export function openStorage(st, onClose) {
+  storeFn = st;
+  renderStore();
+  openScreen($('storage'), { focus: $('st-list').querySelector('[data-take]') || $('btn-st-close'), onClose });
+}
+export function initStorageUi() {
+  $('btn-st-close').onclick = () => closeScreen($('storage'));
+  $('btn-st-all').onclick = () => { const v = storeFn.view(); for (const [id, n] of Object.entries(v.items)) storeFn.take(id, n); renderStore(); };
+  $('st-list').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-take]');
+    if (!b || !storeFn) return;
+    const id = b.dataset.take, have = storeFn.view().items[id] || 0;
+    storeFn.take(id, b.dataset.n === 'all' ? have : Math.min(10, have));
+    renderStore({ id, n: b.dataset.n });
+  });
+}
+
+/* ---------- Basis-Anzeige im HUD (Prompt 17a) ----------
+   info = { supply, use, ok, cap, total, run, machines } oder null */
+const hb = $('hud-base');
+let hbKey = '';
+export function setBaseHud(info) {
+  if (!info) { if (!hb.hidden) { hb.hidden = true; hbKey = ''; } return; }
+  hb.hidden = false;
+  const k = [info.supply, info.use, info.ok, info.cap, info.total, info.run, info.machines].join('|');
+  if (k === hbKey) return;
+  hbKey = k;
+  hb.classList.toggle('bad', !info.ok);
+  const load = info.supply ? info.use / info.supply : info.use ? 2 : 0;
+  $('hb-pw-fill').style.width = Math.min(100, load * 100) + '%';
+  $('hb-pw-fill').className = load > 1 ? 'over' : load > 0.85 ? 'high' : '';
+  $('hb-pw').textContent = `${info.use} / ${info.supply} kW`;
+  $('hb-pw-eye').textContent = info.ok ? `Strom · ${Math.round(load * 100)} %` : 'Stromausfall';
+  $('hb-st-fill').style.width = (info.cap ? Math.min(100, info.total / info.cap * 100) : 0) + '%';
+  $('hb-st').textContent = info.cap ? `${num(info.total)} / ${num(info.cap)}` : 'kein Lager';
+  $('hb-mc').textContent = !info.ok ? 'Zu wenig Strom · alles steht' : info.machines ? `${info.run}/${info.machines} Maschinen laufen` : '';
+}

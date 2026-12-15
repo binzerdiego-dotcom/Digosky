@@ -25,11 +25,13 @@ const XP = { tools: 10, repair: 30, plant: 10, harvest: 15, build: 30, collectEa
 export const costText = (cost) => Object.entries(cost).map(([id, n]) => `${RESOURCES[id].name} ${Math.min(count(id), n)}/${n}`).join(' · ');
 export const missingText = (cost) => Object.entries(cost).filter(([id, n]) => count(id) < n).map(([id, n]) => `${n - count(id)} ${RESOURCES[id].name}`).join(', ');
 
-/* deps: { hut: () => hut|null, hud, K(aktion), effects: { puff(spots), hammer(), harvest() }, openTrade(), saved(grund) } */
+/* deps: { hut: () => hut|null, hud, K(aktion), effects: { puff(spots), hammer(), harvest() }, openTrade(), saved(grund),
+           gridOk() → Stromnetz der Basis reicht (Prompt 17a) } */
 export function createCamp(deps) {
   const st = { stage: 0, tools: false, bed: { planted: false, grow: 0 }, col: { built: false, buf: {}, t: 0, n: 0 } };
   const bufCount = () => Object.values(st.col.buf).reduce((a, b) => a + b, 0);
   const powered = () => st.stage >= HUT_LAST;
+  const gridOk = () => deps.gridOk?.() ?? true;          // Stromnetz der Basis nicht überlastet (Prompt 17a)
 
   function apply() {
     const h = deps.hut();
@@ -128,7 +130,7 @@ export function createCamp(deps) {
         }
         const n = bufCount();
         if (n > 0) { if (use) emptyCollector(); return `${E} Sammelmaschine leeren · ${n} Stück${n >= COLLECT_MAX ? ' (voll)' : ''}`; }
-        return powered() ? 'Sammelmaschine · sammelt gerade' : 'Sammelmaschine · kein Strom';
+        return !powered() ? 'Sammelmaschine · kein Strom' : gridOk() ? 'Sammelmaschine · sammelt gerade' : 'Sammelmaschine · kein Strom (Netz überlastet)';
       }
       if (name === 'crate') { if (use) deps.openTrade(); return `${E} Handelskiste · Rohstoffe verkaufen`; }
     }
@@ -151,7 +153,7 @@ export function createCamp(deps) {
       const k = Math.floor(st.bed.grow / GROW_TIME * 20);
       if (k !== lastGrowKey) { lastGrowKey = k; h?.setBed(true, st.bed.grow / GROW_TIME); }
     }
-    const run = st.col.built && powered() && bufCount() < COLLECT_MAX;
+    const run = st.col.built && powered() && gridOk() && bufCount() < COLLECT_MAX;
     if (run && (st.col.t += dt) >= COLLECT_EVERY) {
       st.col.t -= COLLECT_EVERY;
       const id = COLLECT_CYCLE[st.col.n++ % COLLECT_CYCLE.length];

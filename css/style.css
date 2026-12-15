@@ -550,3 +550,31 @@ kbd, .key { display: inline-block; min-width: 26px; padding: 2px 8px; margin: 0 
 .bc-stats .okc b { color: var(--ok); } .bc-stats .badc b { color: #ffb4a8; }
 .bc-types { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .bc-types i { font-style: normal; font-size: 12.5px; font-weight: 700; padding: 3px 10px; border-radius: 99px; background: rgba(255, 255, 255, .08); }
+
+/* ---------- Abbau, Energie, Lager (Prompt 17a) ---------- */
+.bm-note { font-size: 11.5px; line-height: 1.35; color: #ffd8a8; }
+.bc-goods { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.bc-goods i { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px 3px 5px; border-radius: 99px; background: rgba(255, 255, 255, .07); font-style: normal; font-size: 12px; font-weight: 700; }
+#storage .sub { display: flex; align-items: center; gap: 12px; }
+.st-bar { position: relative; flex: 0 0 180px; height: 8px; border-radius: 99px; background: rgba(255, 255, 255, .12); overflow: hidden; }
+.st-bar > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; background: linear-gradient(90deg, #6be3a0, #ffd27a); transition: width .3s var(--ease); }
+#st-list { max-height: 52vh; overflow: auto; padding-right: 4px; display: flex; flex-direction: column; gap: 6px; scrollbar-width: thin; }
+#btn-st-all { margin-right: auto; }
+#hud-base { position: absolute; top: 16px; right: 16px; width: 232px; display: flex; flex-direction: column; gap: 7px; padding: 10px 14px 9px 11px; border-radius: 16px; transition: border-color .4s, box-shadow .4s; }
+#hud-base .hb-row { display: flex; align-items: center; gap: 9px; }
+#hud-base .ico { width: 17px; height: 17px; flex: 0 0 auto; fill: #ffd27a; filter: drop-shadow(0 0 4px rgba(255, 200, 110, .45)); }
+#hud-base .ico.st { fill: none; stroke: #9fd8ff; stroke-width: 1.8; stroke-linejoin: round; filter: none; }
+#hud-base .hb-txt { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+#hud-base .hb-txt small { font-size: 11px; font-weight: 700; color: var(--muted); letter-spacing: .02em; white-space: nowrap; }
+#hud-base .hb-bar { position: relative; height: 6px; border-radius: 99px; background: rgba(255, 255, 255, .12); overflow: hidden; }
+#hud-base .hb-bar > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; background: var(--ok); transition: width .5s var(--ease), background .4s; }
+#hud-base #hb-pw-fill.high { background: #ffc24a; }
+#hud-base #hb-pw-fill.over { background: #ff5a4a; }
+#hud-base #hb-st-fill { background: #9fd8ff; }
+#hud-base b { min-width: 7ch; text-align: right; font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
+#hud-base #hb-mc { font-size: 11px; color: var(--muted); padding-left: 26px; }
+#hud-base #hb-mc:empty { display: none; }
+#hud-base.bad { border-color: rgba(255, 90, 74, .7); box-shadow: 0 0 0 1px rgba(255, 90, 74, .35), 0 8px 30px rgba(255, 60, 40, .25); animation: hbPulse 1.2s ease-in-out infinite; }
+#hud-base.bad #hb-pw-eye, #hud-base.bad #hb-mc { color: #ff8a7a; }
+#hud-base.bad .ico:not(.st) { fill: #ff6a5a; filter: drop-shadow(0 0 5px rgba(255, 90, 74, .7)); }
+@keyframes hbPulse { 50% { box-shadow: 0 0 0 1px rgba(255, 90, 74, .6), 0 8px 34px rgba(255, 60, 40, .45); } }

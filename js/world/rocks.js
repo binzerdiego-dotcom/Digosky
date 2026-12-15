@@ -19,6 +19,7 @@ import { createSectored } from '../render/sectors.js';
 import { ruinSite, RUIN_RADIUS, cellN } from './ruins.js';
 import { cellsAround, cellDir, tangentBasis } from './sphere.js';
 import { inOutpost } from './outpost.js';
+import { inDeposit } from './deposits.js';
 import { rockLook } from './terrain.js';
 import { hexToLinear } from './planettypes.js';
 import { ivyColors, ivyMaterial, vinesOnRock } from './exoflora.js';
@@ -349,9 +350,17 @@ for (const [key, o] of Object.entries(ORES)) {
       const cand = [];
       for (let i = 0; i < p.count; i++) if (vein(p.getX(i), p.getY(i), p.getZ(i)) > 0.55 && p.getY(i) > -0.2) cand.push(i);
       for (let k = 0; k < want && cand.length; k++) {
-        const i = cand[Math.floor(r() * cand.length)], s = (lod ? 0.12 : 0.05) + r() * (lod ? 0.06 : 0.07);
-        const b = new THREE.IcosahedronGeometry(s, lod ? 0 : 1);
-        b.deleteAttribute('uv');
+        const i = cand[Math.floor(r() * cand.length)], s = (lod ? 0.09 : 0.03) + r() * (lod ? 0.04 : 0.04);
+        // Gemeinsame Ecken (weich schattiert), dann jede Ecke etwas verschoben: unregelmässige Brocken statt Perlen
+        let b = new THREE.IcosahedronGeometry(s, lod ? 0 : 1);
+        b.deleteAttribute('uv'); b.deleteAttribute('normal');
+        b = mergeVertices(b);
+        const bp = b.attributes.position;
+        for (let j = 0; j < bp.count; j++) {
+          const k = 0.7 + r() * 0.55;
+          bp.setXYZ(j, bp.getX(j) * k, bp.getY(j) * k, bp.getZ(j) * k);
+        }
+        b.scale(r.range(0.8, 1.4), 1, 1);
         b.scale(1, r.range(0.5, 0.9), 1);
         const at = V(p.getX(i), p.getY(i), p.getZ(i)).addScaledVector(V(nn.getX(i), nn.getY(i), nn.getZ(i)), s * 0.25);
         nug.push(orient(b, at, V(nn.getX(i), nn.getY(i), nn.getZ(i))));
@@ -560,7 +569,7 @@ export function createRocks(scene, terrain) {
     if (it) { it.used = useNo; return it; }
     const out = [], base = c.key * 1000;
     const ruin = ruinSite(terrain, c.face, c.i, c.j);
-    const blocked = (p, rad = 0) => (ruin && Math.hypot(p.x - ruin.p.x, p.y - ruin.p.y, p.z - ruin.p.z) < RUIN_RADIUS + rad) || inOutpost(terrain, p, 3 + rad);
+    const blocked = (p, rad = 0) => (ruin && Math.hypot(p.x - ruin.p.x, p.y - ruin.p.y, p.z - ruin.p.z) < RUIN_RADIUS + rad) || inOutpost(terrain, p, 3 + rad) || inDeposit(terrain, p, 0.6 + rad);
     const push = (vi, s, rot, n) => out.push(Pt.x, Pt.y, Pt.z, D[0], D[1], D[2], s, rot, vi, base + n);
     const water = profile.liquid !== 'none';
     // kleine Felsen
@@ -744,8 +753,8 @@ export function createRocks(scene, terrain) {
       return out;
     },
     /* Test (F3-Galerie): Modell einer beliebigen Art mit den Farben dieses Planeten, auch wenn sie hier nicht vorkommt */
-    preview(key) {
-      const K = KINDS[key], b = K.build(rng(mixSeed(seed, 501)), 0, terrain.nz, P), g = new THREE.Group();
+    preview(key, salt = 0) {
+      const K = KINDS[key], b = K.build(rng(mixSeed(seed, 501, salt)), 0, terrain.nz, P), g = new THREE.Group();
       for (const [geo, mat] of [[b.stone, mats[K.mat]], [b.gloss, mats.crystal], [b.metal, mats.metal]]) {
         if (!geo) continue;
         const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; g.add(m);

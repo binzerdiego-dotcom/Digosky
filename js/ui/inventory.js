@@ -22,6 +22,7 @@ const SHAPES = {
   drop: '<path d="M16 4c4.8 6.2 8 10.6 8 14.6a8 8 0 0 1-16 0C8 14.6 11.2 10.2 16 4z" fill="url(#G)"/><path d="M12.4 18.4c0 2.4 1.4 4 3.4 4.6" fill="none" stroke="H" stroke-width="1.6" stroke-linecap="round"/>',
   leaf: '<path d="M6 26C6 13 13 6 26 6c0 13-7 20-20 20z" fill="url(#G)"/><path d="M6 26L20 12M11 21h5M14.5 17.5V13" fill="none" stroke="H" stroke-width="1.2" stroke-linecap="round" opacity=".8"/>',
   berry: '<circle cx="11" cy="19" r="5.2" fill="url(#G)"/><circle cx="20.5" cy="20" r="5" fill="url(#G)"/><circle cx="16" cy="12.5" r="4.8" fill="url(#G)"/><path d="M16 7.6c0-2 1.4-3.4 3.6-3.6" fill="none" stroke="#5d8a2c" stroke-width="1.6" stroke-linecap="round"/><circle cx="9.3" cy="17.4" r="1.2" fill="H"/><circle cx="14.4" cy="10.8" r="1.1" fill="H"/><circle cx="18.8" cy="18.3" r="1.1" fill="H"/>',
+  gas: '<rect x="9" y="8" width="14" height="19" rx="6" fill="url(#G)"/><rect x="13" y="4" width="6" height="5" rx="1.5" fill="H"/><path d="M12.5 14.5c1.6-1.4 3.6-1.4 5.2 0s3.6 1.4 1.8 0M12.5 19.5c1.6-1.4 3.6-1.4 5.2 0" fill="none" stroke="H" stroke-width="1.4" stroke-linecap="round" opacity=".85"/>',
   spore: '<circle cx="16" cy="16" r="6.5" fill="url(#G)"/><g fill="H"><circle cx="16" cy="5" r="1.8"/><circle cx="26.5" cy="14" r="1.6"/><circle cx="23" cy="25" r="1.8"/><circle cx="8" cy="24.5" r="1.5"/><circle cx="6" cy="12" r="1.7"/></g><circle cx="14" cy="14" r="1.6" fill="#fff" opacity=".7"/>',
 };
 let iconNo = 0;

@@ -4,9 +4,9 @@
    Spätere Prompts (17a Abbau, 17b Fabriken) bauen auf diesen Namen auf. */
 
 /* Gruppen in der Reihenfolge, in der das Inventar sie zeigt */
-export const GROUPS = ['Erze und Metalle', 'Kristalle', 'Gestein', 'Pflanzen'];
+export const GROUPS = ['Erze und Metalle', 'Kristalle', 'Gestein', 'Gase und Flüssigkeiten', 'Pflanzen'];
 
-/* icon: rock | ore | crystal | gem | grains | shard | log | drop | leaf | berry | spore | ice
+/* icon: rock | ore | crystal | gem | grains | shard | log | drop | leaf | berry | spore | ice | gas
    color: Grundfarbe, hi: Glanzlicht (für die Symbole) */
 export const RESOURCES = {
   eisen: { name: 'Eisenerz', group: 'Erze und Metalle', icon: 'ore', color: '#8c4a32', hi: '#c9cdd2' },
@@ -23,6 +23,8 @@ export const RESOURCES = {
   sand: { name: 'Sand', group: 'Gestein', icon: 'grains', color: '#d2a76a', hi: '#f2d6a6' },
   marmor: { name: 'Marmor', group: 'Gestein', icon: 'rock', color: '#e6e1d8', hi: '#ffffff' },
   eis: { name: 'Eis', group: 'Gestein', icon: 'ice', color: '#9fd2ee', hi: '#ffffff' },
+  gas: { name: 'Erdgas', group: 'Gase und Flüssigkeiten', icon: 'gas', color: '#6ab0c8', hi: '#e2f6ff' },
+  wasser: { name: 'Wasser', group: 'Gase und Flüssigkeiten', icon: 'drop', color: '#2f7fd0', hi: '#bfe4ff' },
   holz: { name: 'Holz', group: 'Pflanzen', icon: 'log', color: '#8a5a32', hi: '#d9a66a' },
   harz: { name: 'Harz', group: 'Pflanzen', icon: 'drop', color: '#d98d1c', hi: '#ffd27a' },
   fasern: { name: 'Pflanzenfasern', group: 'Pflanzen', icon: 'leaf', color: '#7fa83a', hi: '#d4ec8a' },
@@ -81,6 +83,6 @@ export function rollYield(list, size, r) {
 export const PRICE = {
   eisen: 4, kupfer: 5, gold: 14, titan: 12, schwefel: 3,
   quarz: 6, edelstein: 25, kristall: 18, lumen: 22, obsidian: 9,
-  stein: 1, sand: 1, marmor: 3, eis: 2,
+  stein: 1, sand: 1, marmor: 3, eis: 2, gas: 4, wasser: 1,
   holz: 2, harz: 3, fasern: 2, moos: 1, beeren: 4, sporen: 3, leuchtsaft: 6,
 };

@@ -18,6 +18,7 @@ import { matteFoliage } from '../render/foliage.js';
 import { ruinSite, RUIN_RADIUS, CELL, cellN } from './ruins.js';
 import { cellsAround, cellDir, tangentBasis } from './sphere.js';
 import { inOutpost } from './outpost.js';
+import { inDeposit } from './deposits.js';
 import { makeBarkTexture, makeLeafTexture, makeNeedleTexture } from '../render/textures.js';
 import { createSectored } from '../render/sectors.js';
 import { createExoKinds, exofloraTick } from './exoflora.js';
@@ -302,7 +303,7 @@ export function createVegetation(scene, terrain) {
     const idBase = ((c.face * N + c.i) * N + c.j) * 2048;
     const add = (P, s, rot, kind) => trees.push(P.x, P.y, P.z, D[0], D[1], D[2], s, rot, kind, idBase + trees.length / S);
     const ruin = ruinSite(terrain, c.face, c.i, c.j);           // in Ruinen wachsen keine Bäume
-    const blocked = (p) => (ruin && Math.hypot(p.x - ruin.p.x, p.y - ruin.p.y, p.z - ruin.p.z) < RUIN_RADIUS) || inOutpost(terrain, p, 3);
+    const blocked = (p) => (ruin && Math.hypot(p.x - ruin.p.x, p.y - ruin.p.y, p.z - ruin.p.z) < RUIN_RADIUS) || inOutpost(terrain, p, 3) || inDeposit(terrain, p, 1.5);
     for (let i = 0; i < (flora.trees ? 420 : 0); i++) {
       const fu = r(), fv = r(), roll = r(), sc = r(), rot = r() * 6.283, pick = r(), open = r();
       cellDir(c.face, c.i, c.j, N, fu, fv, D);

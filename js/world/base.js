@@ -5,11 +5,12 @@
 
    Wie Hütte und Aussenposten arbeitet die Basis in der Nähe des Ankunftsorts eines Planeten, wo „oben“ +Y ist:
    Lage (x, z) in Welt-Metern, Höhe aus terrain.heightAt(x, z), Drehung r wie Object3D.rotation.y.
-   Ein Gebäude-Eintrag (rec) ist { u: Nummer, t: Art, tier: Stufe, x, z, r }. */
+   Ein Gebäude-Eintrag (rec) ist { u: Nummer, t: Art, tier: Stufe, x, z, r }.
+   Maschinen und Lager (Prompt 17a) bekommen mit setStatus() ihren Zustand: läuft, Statuslampe, Füllstand. */
 import * as THREE from 'three';
 import { anchor, release, toLocal } from '../core/origin.js';
 import { bake } from '../render/shapes.js';
-import { buildBuilding } from '../models/base.js';
+import { buildBuilding, baseMats } from '../models/base.js';
 import { BUILDINGS } from '../player/buildings.js';
 
 /* Lage lokal → Welt für ein Gebäude */
@@ -62,7 +63,7 @@ export function createBaseScene(scene, terrain) {
   /* Modell für rec bauen und aufstellen */
   function make(rec) {
     const site = siteOf(terrain, rec.t, rec.x, rec.z, rec.r), B = BUILDINGS[rec.t], [w, d] = B.size;
-    const m = buildBuilding(rec.t, rec.tier, site.P);
+    const m = buildBuilding(rec.t, rec.tier, site.P, { res: rec.res });
     const wrap = new THREE.Group(); wrap.add(m.group);
     const mesh = bake(wrap);
     mesh.rotation.y = rec.r;
@@ -82,7 +83,25 @@ export function createBaseScene(scene, terrain) {
     };
     if (!B.deco || B.flat) box(0, 0, w / 2, d / 2, -site.P, 0);
     for (const s of m.solids) box(s.x, s.z, s.hw, s.hd, s.bottom, s.top, s.rot || 0);
-    return { rec, mesh, mov, moving: m.moving, site, solids: out, anim: null };
+    for (const mv of m.moving) mv.y0 = mv.obj.position.y;
+    return { rec, mesh, mov, moving: m.moving, spots: m.spots, site, solids: out, anim: null, run: 1, runK: 1, lamp: 'ok', fill: 0, applied: '' };
+  }
+  /* Zustand auf die bewegten Teile übertragen (nur wenn er sich ändert) */
+  const LAMPS = () => { const M = baseMats(); return { ok: M.okGlow, full: M.amber, err: M.redGlow, off: M.dark }; };
+  function applyStatus(it) {
+    const key = it.lamp + ':' + Math.round(it.fill * 40);
+    if (key === it.applied) return;
+    it.applied = key;
+    const L = LAMPS(), M = baseMats();
+    for (const mv of it.moving) {
+      if (mv.lamp) mv.obj.material = L[it.lamp] || L.ok;
+      if (mv.fill) { mv.obj.visible = it.fill > 0.01; mv.obj.scale.y = Math.max(0.04, Math.min(1, it.fill)); }
+      if (mv.stock) { const n = Math.ceil(it.fill * mv.stock.length - 0.001); mv.stock.forEach((m, i) => { m.visible = i < n; }); }
+      if (mv.gauge) {
+        const n = Math.round(it.fill * mv.gauge.length), col = it.fill > 0.95 ? M.redGlow : it.fill > 0.75 ? M.amber : M.okGlow;
+        mv.gauge.forEach((m, i) => { m.material = i < n ? col : M.dark; });
+      }
+    }
   }
 
   return {
@@ -90,6 +109,7 @@ export function createBaseScene(scene, terrain) {
     /* rec aufstellen; anim = mit Bau-Animation */
     add(rec, anim = false) {
       const it = make(rec);
+      applyStatus(it);
       if (anim) { it.anim = { k: 0, dur: BUILDINGS[rec.t].deco ? 0.7 : 1.6 }; it.mesh.scale.set(0.96, 0.02, 0.96); if (it.mov) it.mov.visible = false; }
       items.set(rec.u, it);
       rebuildSolids();
@@ -100,6 +120,8 @@ export function createBaseScene(scene, terrain) {
       const old = items.get(rec.u);
       if (old) { disposeObj(old.mesh); disposeObj(old.mov); }
       const it = make(rec);
+      if (old) { it.run = old.run; it.runK = old.runK; it.lamp = old.lamp; it.fill = old.fill; }
+      applyStatus(it);
       it.anim = { k: 0, dur: 0.6, bounce: true };
       items.set(rec.u, it);
       rebuildSolids();
@@ -113,6 +135,21 @@ export function createBaseScene(scene, terrain) {
       rebuildSolids();
     },
     get: (u) => items.get(u) || null,
+    /* Zustand einer Maschine bzw. eines Lagers: run = läuft (0/1), lamp = 'ok' | 'full' | 'err' | 'off', fill = 0..1 */
+    setStatus(u, run, lamp, fill) {
+      const it = items.get(u);
+      if (!it) return;
+      it.run = run ? 1 : 0; it.lamp = lamp; it.fill = fill;
+      applyStatus(it);
+    },
+    /* Welt-Punkt einer Stelle am Gebäude (spots aus dem Modell), z. B. 'dust' */
+    spotOf(u, name) {
+      const it = items.get(u), sp = it?.spots?.[name];
+      if (!sp) return null;
+      const p = it.site.F.toW(sp[0], sp[2]);
+      return { x: p.x, y: it.site.floor + sp[1], z: p.z };
+    },
+    runK: (u) => items.get(u)?.runK ?? 0,
     list: () => [...items.values()],
     /* Mitte eines Gebäudes in der Welt (für Staub, Markierungen) */
     centerOf(u, lift = 0) { const it = items.get(u); return it ? { x: it.rec.x, y: it.site.floor + lift, z: it.rec.z } : null; },
@@ -126,9 +163,26 @@ export function createBaseScene(scene, terrain) {
           else { const k = ease(a.k), o = Math.sin(a.k * Math.PI) * 0.03; it.mesh.scale.set(0.96 + 0.04 * k + o, Math.max(0.02, k), 0.96 + 0.04 * k + o); }
           if (a.k >= 1) { it.mesh.scale.set(1, 1, 1); it.anim = null; if (it.mov) it.mov.visible = true; }
         }
+        // Maschinen laufen sanft an und aus (etwa 1,5 s)
+        it.runK += Math.max(-dt / 1.5, Math.min(dt / 1.5, it.run - it.runK));
         for (const mv of it.moving) {
-          if (mv.spin) mv.obj.rotation[mv.axis || 'y'] += dt * mv.spin;
+          // Rundumleuchte: gelb im Betrieb, rot bei Stromausfall
+          if (mv.beacon) {
+            const err = it.lamp === 'err';
+            mv.obj.visible = it.runK > 0.5 || err;
+            if (mv.obj.visible) {
+              mv.obj.rotation.y += dt * mv.spin;
+              const mat = err ? baseMats().redGlow : baseMats().amber;
+              mv.obj.traverse((o) => { if (o.isMesh && o.material !== mat) o.material = mat; });
+            }
+            continue;
+          }
+          if (mv.spin) mv.obj.rotation[mv.axis || 'y'] += dt * mv.spin * (mv.run ? it.runK : 1);
           if (mv.blink) mv.obj.visible = (time % mv.blink) < 0.25;
+          if (mv.runLit) mv.obj.visible = it.runK > 0.5;
+          if (mv.bob) mv.obj.position.y = mv.y0 + Math.sin(time * 1.7 + (mv.phase || 0)) * mv.bob * (0.3 + 0.7 * it.runK) - (1 - it.runK) * 1.2;
+          if (mv.lamp && it.lamp === 'err') mv.obj.visible = (time % 0.8) < 0.5;
+          else if (mv.lamp) mv.obj.visible = true;
         }
       }
     },

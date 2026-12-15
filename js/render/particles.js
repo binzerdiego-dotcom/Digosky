@@ -134,6 +134,20 @@ export function createParticles(scene) {
         });
       }
     },
+    /* Aufsteigende Schwaden (Prompt 17a): Bohrstaub (wenig Auftrieb, bleibt tief) oder Dampf einer Gasquelle
+       (steigt, wird gross und blass). g = Welt-Punkt, rise = Auftrieb m/s, a = Deckkraft */
+    plume(g, up, n, tint, rise = 0.6, a = 0.4) {
+      for (let i = 0; i < n; i++) {
+        const rx = Math.random() - 0.5, rz = Math.random() - 0.5, sh = 0.88 + Math.random() * 0.2, sp = 0.5 + Math.random();
+        emit(soft, {
+          x: g.x + rx * 0.5, y: g.y + Math.random() * 0.2, z: g.z + rz * 0.5,
+          vx: rx * sp * 1.6 + up.x * rise, vy: up.y * rise + (Math.random() - 0.5) * 0.3, vz: rz * sp * 1.6 + up.z * rise,
+          ux: up.x * rise * 0.4, uy: up.y * rise * 0.4, uz: up.z * rise * 0.4, drag: 0.8,
+          life: 1.6 + Math.random() * 1.6 + rise, s0: 0.3, s1: 1.2 + rise * 1.4 + Math.random() * 0.8,
+          r: tint[0] * sh, g: tint[1] * sh, b: tint[2] * sh, a,
+        });
+      }
+    },
     /* Rauch aus dem Heck (p = Welt-Position, v = Tempo des Schiffs, k = Stärke 0..1) */
     smoke(dt, p, v, up, k) {
       const n = Math.min(6, Math.floor(k * 22 * dt + Math.random()));

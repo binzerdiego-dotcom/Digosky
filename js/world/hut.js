@@ -53,7 +53,7 @@ const SPOTS = {
 
 /* Flächen am Hof, auf denen nichts gebaut werden darf (Hütten-Koordinaten: Mitte, halbe Breite/Tiefe).
    Die Flächen für den Ausbau des Hauptgebäudes (Prompt 16) sind von Anfang an frei gehalten. */
-const RESERVED = [
+export const RESERVED = [
   { x: -0.35, z: 1.2, hw: 3.7, hd: 4.3 },                                   // Hütte, Veranda, Stufen, Kamin
   { x: HUT.generator.x, z: HUT.generator.z, hw: 1.1, hd: 0.8 },
   { x: HUT.bench.x, z: HUT.bench.z, hw: 1.3, hd: 0.8 },

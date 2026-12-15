@@ -1,6 +1,6 @@
 /* DigoSky – Einstieg. Verbindet Kern (Zustände, Schleife, Spielstand), Grafik, Welt, Spieler und Oberfläche. */
 import * as THREE from 'three';
-import { VERSION } from './core/version.js?v=4.30';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
+import { VERSION } from './core/version.js?v=4.31';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
 import { bus } from './core/bus.js';
 import { game, defineState, setState, setPaused, inGame, stateFixed, stateFrame } from './core/state.js';
 import { startLoop } from './core/loop.js';
@@ -14,7 +14,7 @@ import { createDayCycle } from './world/daycycle.js';
 import { createTerrain, RADIUS } from './world/terrain.js';
 import { terrainProfile } from './world/planettypes.js';
 import { createWeather } from './world/weather.js';
-import { initAudio, updateAudio, thunder, setFlight, touchdown, gearSound, warnBeep, setJetpack, hammer, pickupSound, levelUp, coinSound, stepDone, missionSound } from './audio/audio.js';
+import { initAudio, updateAudio, thunder, setFlight, touchdown, gearSound, warnBeep, setJetpack, hammer, pickupSound, levelUp, coinSound, stepDone, missionSound, setMachineHum } from './audio/audio.js';
 import { createVegetation, vegetationTime } from './world/vegetation.js';
 import { createRocks, rocksTick } from './world/rocks.js';
 import { createMining } from './player/mining.js';
@@ -25,14 +25,14 @@ import { createCamp, GROW_TIME } from './player/camp.js';
 import { createTutorial } from './player/tutorial.js';
 import { createBase } from './player/base.js';
 import { unlocksAt } from './player/buildings.js';
-import { initBuildUi, openBuildMenu, setBuildBar, openBases } from './ui/build.js';
+import { initBuildUi, openBuildMenu, setBuildBar, openBases, openStorage, initStorageUi, setBaseHud } from './ui/build.js';
 import * as tutView from './ui/tutorial.js';
 import { initTrade, openTrade } from './ui/trade.js';
 import { initInventory, openInventory, pickupTick } from './ui/inventory.js';
 import { createGrass, grassTime } from './world/grass.js';
 import { createRuins } from './world/ruins.js';
 import { createOutpost, outpostSite, outpostDist } from './world/outpost.js';
-import { createHut, hutSpawn } from './world/hut.js';
+import { createHut, hutSpawn, HUT_LAST } from './world/hut.js';
 import { createStation } from './world/station.js';
 import { createFoot, frameAt } from './player/foot.js';
 import { PLANET_AXIS } from './world/planetshape.js';
@@ -166,7 +166,15 @@ const baseCtl = createBase({
   effects: {
     puff(spots) { terrainRef.current.upAt(spots[0], buildUp); for (const p of spots) particles.puff(p, buildUp, 16, BUILD_DUST); },
     hammer: (n) => hammer(n), harvest: () => pickupSound(), deny: () => warnBeep(),
+    // Abbau (Prompt 17a): Bohrstaub, Dampf, Brummen, Stromausfall
+    dust(p, tint, k) { terrainRef.current.upAt(p, buildUp); particles.plume(p, buildUp, k > 0.6 ? 2 : 1, tint, 0.35, 0.42); },
+    steam(p, k) { terrainRef.current.upAt(p, buildUp); particles.plume(p, buildUp, 1, [0.93, 0.95, 0.96], 1.4 * k, 0.28); },
+    hum: (level, dt) => setMachineHum(level, dt),
+    powerFail(g) { hud.toast(`Stromausfall · Bedarf ${g.use} kW, Erzeugung ${g.supply} kW · alle Maschinen stehen`, 4); warnBeep(); },
   },
+  hutPower: () => camp.stage >= HUT_LAST,
+  campUse: () => !!camp.st.col.built,
+  openStorage: (view) => openStore(view),
   saved: () => { save.saveNow('basis'); thumbWanted = true; },
   startKey: () => planetKey(startRef),
   /* Darf hier eine Basis-Bake stehen? (nur nahe dem Ankunftsort, wo „oben“ +Y ist; nicht auf Stationen) */
@@ -551,6 +559,7 @@ const camp = createCamp({
   },
   openTrade: () => openShop(),
   saved: () => { save.saveNow('hof'); thumbWanted = true; },
+  gridOk: () => baseCtl.homePowerOk(),
 });
 /* Tutorial (Prompt 15) */
 const tutorial = createTutorial({ foot, camp, K, padUsed: () => device.last === 'pad', view: tutView,
@@ -588,6 +597,14 @@ function openShop() {
   setPaused(true);
   unlockPointer();
   openTrade(sell, () => { pauseT = performance.now(); setPaused(false); lockPointer(); save.saveNow('handel'); });
+}
+
+/* Lager einer Basis (Prompt 17a): Fenster, das Spiel steht solange still */
+function openStore(view) {
+  mining.stop(); hud.setMining(null); hud.setHint('');
+  setPaused(true);
+  unlockPointer();
+  openStorage(view, () => { pauseT = performance.now(); setPaused(false); lockPointer(); save.saveNow('lager'); });
 }
 
 /* Inventar (Prompt 07c): öffnet als Fenster, das Spiel steht solange still */
@@ -831,6 +848,9 @@ function beginFrame(focusW, dt) {
     ruins.update(focusW);
   }
   if (!grassOff) grass.update(focusW);
+  // Basen (Prompt 17a): Förderung läuft in jedem Zustand weiter; Strom und Lager oben rechts, wenn man zu Fuss dort ist
+  if (dt > 0) baseCtl.sim(dt, focusW);
+  setBaseHud((game.state === 'foot' || game.state === 'build') && baseCtl.near(focusW) ? baseCtl.hudInfo() : null);
   toLocal(focusW, focusLocal);
   followCamera(focusLocal);
 }
@@ -1044,6 +1064,7 @@ initControls();
 initSettings({ gfx: applyGfx });
 initInventory();
 initTrade();
+initStorageUi();
 initBuildUi();
 applyGfx(gfxName());
 menuSceneAtOutpost();

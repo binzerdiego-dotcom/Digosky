@@ -6,10 +6,13 @@
    Sand, damit alles auf jedem Startplaneten erreichbar ist (Erze und Barren kommen mit 17a/17b).
    size: Grundfläche [Breite x, Tiefe z] in Metern (Tür bzw. Vorderseite nach +Z). Alle Stufen eines Gebäudes
    haben dieselbe Grundfläche, damit ein Ausbau nie mit Nachbarn zusammenstösst.
-   power: Leistung in kW (+ erzeugt, − braucht), store: Lagerplätze, prod: kleine Produktion { id, every s, max }. */
+   power: Leistung in kW (+ erzeugt, − braucht), store: Lagerplätze, prod: kleine Produktion { id, every s, max }.
+   Maschinen (Prompt 17a): machine = 'drill' (Bohrer, steht auf einem Erzvorkommen), 'pump' (Gasquelle oder Wasser)
+   oder 'plants' (Pflanzensammler). rate: Faktor auf die Förderung, hopper: Behälter an der Maschine (Stück). */
 
 export const CATEGORIES = [
   { id: 'bau', name: 'Gebäude' },
+  { id: 'abbau', name: 'Abbau' },
   { id: 'energie', name: 'Energie' },
   { id: 'deko', name: 'Deko' },
 ];
@@ -63,6 +66,33 @@ export const BUILDINGS = {
     tiers: [
       { name: 'Garage', level: 5, coins: 200, items: { stein: 26, holz: 12, sand: 10 }, power: -2,
         desc: 'Für Fahrzeuge (kommen später). Mit Rolltor und Werkzeug.' },
+    ],
+  },
+  bohrer: {
+    cat: 'abbau', size: [3.6, 3.6], icon: 'drill', machine: 'drill',
+    tiers: [
+      { name: 'Bohrer', level: 3, coins: 120, items: { stein: 16, holz: 8, sand: 6 }, power: -6, rate: 1, hopper: 20,
+        desc: 'Bohrturm auf einem Erzvorkommen. Fördert Eisen, Kupfer, Gold, Titan oder Kristalle ins Lager.' },
+      { name: 'Tiefbohrer', level: 6, coins: 420, items: { stein: 20, eisen: 20, kupfer: 10 }, power: -10, rate: 2.2, hopper: 40,
+        desc: 'Doppelte Bohrschnecke, Motorhaus und Flutlicht. Mehr als doppelt so schnell.' },
+    ],
+  },
+  pumpe: {
+    cat: 'abbau', size: [3.4, 3.4], icon: 'pump', machine: 'pump',
+    tiers: [
+      { name: 'Pumpe', level: 4, coins: 150, items: { stein: 14, holz: 6, eisen: 8 }, power: -4, rate: 1, hopper: 30,
+        desc: 'Fördert Erdgas aus einer Gasquelle – oder Wasser, wenn sie am Ufer steht.' },
+      { name: 'Kompressor-Pumpe', level: 7, coins: 480, items: { stein: 16, eisen: 20, kupfer: 14 }, power: -7, rate: 2.2, hopper: 60,
+        desc: 'Mit Verdichter und zweitem Tank. Mehr als doppelt so schnell.' },
+    ],
+  },
+  sammler: {
+    cat: 'abbau', size: [3.0, 3.0], icon: 'sprout', machine: 'plants',
+    tiers: [
+      { name: 'Pflanzensammler', level: 2, coins: 70, items: { holz: 10, stein: 8, fasern: 6 }, power: -3, rate: 1, hopper: 30,
+        desc: 'Eine Drohne sammelt Holz, Fasern und Früchte von den Pflanzen ringsum (20 m).' },
+      { name: 'Erntedrohnen-Station', level: 5, coins: 260, items: { stein: 12, eisen: 10, sand: 8 }, power: -5, rate: 2, hopper: 50,
+        desc: 'Zwei Drohnen und ein grösserer Behälter.' },
     ],
   },
   energie: {

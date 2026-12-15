@@ -443,3 +443,28 @@ export function coinSound(n = 1) {
 export function stepDone() { notes([[784, 0, 0.06], [1175, 0.09, 0.06]], 0.18); }
 /* Neue Mission: tiefer, feierlicher Dreiklang */
 export function missionSound() { notes([[392, 0, 0.07], [494, 0.18, 0.07], [587, 0.36, 0.08], [784, 0.56, 0.07]], 0.5); }
+
+/* ---------- Maschinen (Prompt 17a) ----------
+   Brummen der nächsten laufenden Maschine: tiefer Motor (zwei Sägezähne durch einen Tiefpass) und Mahlen
+   (braunes Rauschen, im Takt der Bohrschnecke lauter und leiser). level 0..1 (Nähe × Laufen). */
+let machine = null;
+function makeMachine() {
+  const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), lp = filter('lowpass', 260, 1.5), g = gain(0);
+  o1.type = 'sawtooth'; o2.type = 'square'; o1.frequency.value = 48; o2.frequency.value = 72.4;
+  const g2 = gain(0.35); o2.connect(g2); g2.connect(lp);
+  o1.connect(lp); lp.connect(g); g.connect(master); o1.start(); o2.start();
+  const grind = ctx.createBufferSource(); grind.buffer = beds.brown; grind.loop = true;
+  const bp = filter('bandpass', 380, 0.9), gg = gain(0);
+  grind.connect(bp); bp.connect(gg); gg.connect(master); grind.start();
+  machine = { g, gg, lp, t: 0 };
+}
+export function setMachineHum(level, dt = 0) {
+  if (!ctx || !beds) return;
+  if (!machine) { if (level <= 0.001) return; makeMachine(); }
+  const now = ctx.currentTime, Mc = machine;
+  Mc.t += dt;
+  const beat = 0.6 + 0.4 * Math.sin(Mc.t * 2 * Math.PI * 2.6);
+  Mc.g.gain.setTargetAtTime(level * 0.09, now, 0.15);
+  Mc.gg.gain.setTargetAtTime(level * 0.11 * beat, now, 0.05);
+  Mc.lp.frequency.setTargetAtTime(220 + 60 * beat, now, 0.08);
+}

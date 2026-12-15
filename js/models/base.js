@@ -13,6 +13,7 @@ import { roundedBox as rbox, softCylinder, tube, ring, lathe, capsule, dome, ext
 import { MAT } from '../render/materials.js';
 import { rng } from '../core/rng.js';
 import { corrugated, tuft } from './hut.js';
+import { buildBohrer, buildPumpe, buildSammler, storageFill } from './machines.js';
 
 /* kleine Teile mit einer Rundungs-Stufe (spart Dreiecke), grosse mit zwei */
 export const box = (w, h, d, r = 0.04, seg = 1) => rbox(w, h, d, Math.min(r, w / 2 - 0.002, h / 2 - 0.002, d / 2 - 0.002), seg);
@@ -204,8 +205,11 @@ function buildLager(g, tier, P) {
     add(box(1.2, 0.14, 1.0, 0.02), M.wood, 1.6, 0.07, D / 2 + 0.75);
     barrel(add, 1.35, 0.14, D / 2 + 0.55, M.blue, g); barrel(add, 1.9, 0.14, D / 2 + 0.95, M.blue, g); crate(add, 1.85, 0.14, D / 2 + 0.45, 0.1, 0.5, g);
   }
+  // Lagerbestand und Füllstands-Anzeige (Prompt 17a, bewegt)
+  const moving = [];
+  storageFill(add, g, tier, W, D, H, moving);
   solids.push({ x: 0, z: 0, hw: W / 2 + 0.05, hd: D / 2 + 0.05, bottom: -P, top: RID });
-  return { solids };
+  return { solids, moving };
 }
 
 /* ======================================================================== Werkstatt */
@@ -615,12 +619,14 @@ function buildBake(g, tier, P) {
 }
 
 const BUILDERS = { lager: buildLager, werkstatt: buildWerkstatt, gewaechshaus: buildGewaechshaus, wohnen: buildWohnen, landeplatz: buildLandeplatz,
-  garage: buildGarage, energie: buildEnergie, laterne: buildLaterne, bank: buildBank, kuebel: buildKuebel, fahne: buildFahne, weg: buildWeg, bake: buildBake };
+  garage: buildGarage, energie: buildEnergie, laterne: buildLaterne, bank: buildBank, kuebel: buildKuebel, fahne: buildFahne, weg: buildWeg, bake: buildBake,
+  bohrer: buildBohrer, pumpe: buildPumpe, sammler: buildSammler };
 
-/* Gebäude bauen: type aus js/player/buildings.js, tier = Stufe, P = Tiefe des Fundaments (m) */
-export function buildBuilding(type, tier, P = 0.6) {
+/* Gebäude bauen: type aus js/player/buildings.js, tier = Stufe, P = Tiefe des Fundaments (m),
+   opts: { res } – geförderter Rohstoff (Farbe des Haufens im Behälter einer Maschine) */
+export function buildBuilding(type, tier, P = 0.6, opts = {}) {
   M = M || materials();
   const g = new THREE.Group();
-  const r = BUILDERS[type](g, tier, Math.max(0.15, P));
-  return { group: g, moving: r.moving || [], solids: r.solids || [], walk: !!r.walk };
+  const r = BUILDERS[type](g, tier, Math.max(0.15, P), opts);
+  return { group: g, moving: r.moving || [], solids: r.solids || [], walk: !!r.walk, spots: r.spots || {} };
 }
