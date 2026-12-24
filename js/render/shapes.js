@@ -172,3 +172,23 @@ export function bake(group) {
   group.traverse((o) => o.geometry?.dispose());     // Einzelteile werden nicht mehr gebraucht
   return out;
 }
+
+/* Kleines bewegtes Modell (Roboterarm-Glied, Drohne) zu EINER Form verschmelzen: die Farbe jedes Materials kommt
+   als Ecken-Farbe hinein, gezeichnet wird mit MAT.vertex() – ein Zeichenaufruf je bewegtem Teil. */
+export function fuse(group) {
+  group.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(group.matrixWorld).invert(), m = new THREE.Matrix4(), list = [];
+  group.traverse((o) => {
+    if (!o.isMesh) return;
+    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    if (!g.attributes.normal) g.computeVertexNormals();
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal'].includes(k)) g.deleteAttribute(k);
+    g.applyMatrix4(m.multiplyMatrices(inv, o.matrixWorld));
+    const n = g.attributes.position.count, col = new Float32Array(n * 3), c = o.material.color;
+    for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    list.push(g);
+  });
+  group.traverse((o) => o.geometry?.dispose());
+  return mergeGeometries(list);
+}

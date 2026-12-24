@@ -1,12 +1,13 @@
 /* Rohstoffe (Prompt 07c): Liste aller Rohstoffe mit Name, Gruppe, Farbe und Symbol, dazu was Gestein und
    Pflanzen beim Abbauen geben. Gezeichnet werden die Symbole in js/ui/inventory.js, abgebaut wird in
    js/player/mining.js. Die Ausbeute kommt aus dem Seed der Welt (Zufall je Fels oder Pflanze), nie aus Math.random.
-   Spätere Prompts (17a Abbau, 17b Fabriken) bauen auf diesen Namen auf. */
+   Abbau (17a) und Fabriken (17b, js/player/recipes.js) bauen auf diesen Namen auf. */
 
 /* Gruppen in der Reihenfolge, in der das Inventar sie zeigt */
-export const GROUPS = ['Erze und Metalle', 'Kristalle', 'Gestein', 'Gase und Flüssigkeiten', 'Pflanzen'];
+export const GROUPS = ['Bauteile und Waren', 'Barren und Stoffe', 'Erze und Metalle', 'Kristalle', 'Gestein', 'Gase und Flüssigkeiten', 'Pflanzen'];
 
-/* icon: rock | ore | crystal | gem | grains | shard | log | drop | leaf | berry | spore | ice | gas
+/* icon: rock | ore | crystal | gem | grains | shard | log | drop | leaf | berry | spore | ice | gas, für Waren aus den
+   Fabriken bar | pane | can | gear | chip | box | jewel | hull | lens | cell
    color: Grundfarbe, hi: Glanzlicht (für die Symbole) */
 export const RESOURCES = {
   eisen: { name: 'Eisenerz', group: 'Erze und Metalle', icon: 'ore', color: '#8c4a32', hi: '#c9cdd2' },
@@ -32,6 +33,24 @@ export const RESOURCES = {
   beeren: { name: 'Beeren', group: 'Pflanzen', icon: 'berry', color: '#c3243e', hi: '#ff9aa8' },
   sporen: { name: 'Sporen', group: 'Pflanzen', icon: 'spore', color: '#a463d6', hi: '#efc8ff' },
   leuchtsaft: { name: 'Leuchtsaft', group: 'Pflanzen', icon: 'drop', color: '#2fe08e', hi: '#d4ffe8' },
+  // aus den Fabriken (Prompt 17b, Rezepte in js/player/recipes.js)
+  eisenbarren: { name: 'Eisenbarren', group: 'Barren und Stoffe', icon: 'bar', color: '#8b9096', hi: '#e6eaee' },
+  kupferbarren: { name: 'Kupferbarren', group: 'Barren und Stoffe', icon: 'bar', color: '#b8602f', hi: '#ffc49a' },
+  goldbarren: { name: 'Goldbarren', group: 'Barren und Stoffe', icon: 'bar', color: '#d9a21e', hi: '#fff0a8' },
+  titanbarren: { name: 'Titanbarren', group: 'Barren und Stoffe', icon: 'bar', color: '#6d7f96', hi: '#e4f0ff' },
+  glas: { name: 'Glas', group: 'Barren und Stoffe', icon: 'pane', color: '#7fc4d8', hi: '#f2fdff' },
+  treibstoff: { name: 'Treibstoff', group: 'Barren und Stoffe', icon: 'can', color: '#c23a2a', hi: '#ffd0b0' },
+  kunststoff: { name: 'Kunststoff', group: 'Barren und Stoffe', icon: 'grains', color: '#e8743a', hi: '#ffe2c8' },
+  naehrloesung: { name: 'Nährlösung', group: 'Barren und Stoffe', icon: 'can', color: '#4f9a3a', hi: '#dcffb8' },
+  bauteile: { name: 'Bauteile', group: 'Bauteile und Waren', icon: 'gear', color: '#7c8894', hi: '#f0f4f8' },
+  elektronik: { name: 'Elektronik', group: 'Bauteile und Waren', icon: 'chip', color: '#2f8f5f', hi: '#ffd98a' },
+  schiffsteile: { name: 'Schiffsteile', group: 'Bauteile und Waren', icon: 'hull', color: '#d8dce0', hi: '#ff9a54' },
+  waren: { name: 'Handelswaren', group: 'Bauteile und Waren', icon: 'box', color: '#b98a56', hi: '#f4dcb4' },
+  schmuck: { name: 'Schmuck', group: 'Bauteile und Waren', icon: 'jewel', color: '#e0ac2c', hi: '#c8f2ff' },
+  linse: { name: 'Linse', group: 'Bauteile und Waren', icon: 'lens', color: '#9ab8e0', hi: '#ffffff' },
+  energiezelle: { name: 'Energiezelle', group: 'Bauteile und Waren', icon: 'cell', color: '#3a6fe0', hi: '#b8e6ff' },
+  brillant: { name: 'Brillant', group: 'Bauteile und Waren', icon: 'gem', color: '#f06aa8', hi: '#ffffff' },
+  leuchtkern: { name: 'Leuchtkern', group: 'Bauteile und Waren', icon: 'cell', color: '#1fb8a8', hi: '#d0fff4' },
 };
 
 /* Ausbeute: Liste [Rohstoff, Menge, Wahrscheinlichkeit]. Die Menge wächst mit der Grösse des Felsens. */
@@ -79,10 +98,13 @@ export function rollYield(list, size, r) {
   return out;
 }
 
-/* Verkaufspreise an der Handelskiste in Münzen je Stück (Prompt 15; Handel und Preise wachsen mit Prompt 17b/28) */
+/* Verkaufspreise in Münzen je Stück (Handelskiste und Handelsterminal). Jede Stufe einer Fabrik-Kette bringt mehr als
+   ihre Zutaten: Erz → Barren etwa × 1,5, Barren → Ware etwa × 1,5. */
 export const PRICE = {
   eisen: 4, kupfer: 5, gold: 14, titan: 12, schwefel: 3,
   quarz: 6, edelstein: 25, kristall: 18, lumen: 22, obsidian: 9,
   stein: 1, sand: 1, marmor: 3, eis: 2, gas: 4, wasser: 1,
   holz: 2, harz: 3, fasern: 2, moos: 1, beeren: 4, sporen: 3, leuchtsaft: 6,
+  eisenbarren: 12, kupferbarren: 15, goldbarren: 42, titanbarren: 38, glas: 5, treibstoff: 14, kunststoff: 17, naehrloesung: 8,
+  bauteile: 36, elektronik: 32, schiffsteile: 190, waren: 34, schmuck: 70, linse: 30, energiezelle: 85, brillant: 88, leuchtkern: 74,
 };

@@ -479,7 +479,7 @@ kbd, .key { display: inline-block; min-width: 26px; padding: 2px 8px; margin: 0 
 .bm-purse { display: inline-flex; gap: 8px; align-items: center; }
 .lvl-chip { padding: 5px 12px; border-radius: 99px; background: rgba(127, 212, 255, .14); border: 1px solid rgba(127, 212, 255, .3); font-size: 14px; color: var(--focus); }
 .lvl-chip b { color: #dff4ff; font-size: 16px; }
-#bm-list { max-height: 62vh; overflow: auto; padding: 2px 6px 4px 2px; scrollbar-width: thin; }
+#bm-list { overflow: auto; padding: 2px 6px 4px 2px; scrollbar-width: thin; }
 #bm-list h3 { margin: 16px 0 8px; }
 .bm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); gap: 10px; }
 .bm-card { flex-direction: column; align-items: stretch; gap: 6px; padding: 12px 13px 11px; min-height: 182px; text-align: left;
@@ -578,3 +578,52 @@ kbd, .key { display: inline-block; min-width: 26px; padding: 2px 8px; margin: 0 
 #hud-base.bad #hb-pw-eye, #hud-base.bad #hb-mc { color: #ff8a7a; }
 #hud-base.bad .ico:not(.st) { fill: #ff6a5a; filter: drop-shadow(0 0 5px rgba(255, 90, 74, .7)); }
 @keyframes hbPulse { 50% { box-shadow: 0 0 0 1px rgba(255, 90, 74, .6), 0 8px 34px rgba(255, 60, 40, .45); } }
+
+/* ---------- Fabriken und Handelsterminal (Prompt 17b) ---------- */
+/* Fenster mit langer Liste: nur die Liste scrollt, Titel und „Fertig“ bleiben immer sichtbar */
+.panel.col { display: flex; flex-direction: column; overflow: hidden; }
+.panel.col > * { flex: 0 0 auto; }
+.panel.col > .scroll { flex: 0 1 auto; min-height: 0; max-height: none; }
+.fa-head { display: flex; align-items: center; gap: 14px; }
+.fa-head h2 { margin-bottom: 0; }
+#fa-top, #te-top { display: flex; flex-direction: column; gap: 10px; margin: 14px 0 12px; }
+.fa-state { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: var(--r-md); background: rgba(0, 0, 0, .2); border: 1px solid rgba(255, 255, 255, .07); }
+.fa-state b { flex: 1; font-size: 15px; }
+.fa-lamp { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); flex: 0 0 auto; }
+.fa-state.wait .fa-lamp { background: #ffc24a; box-shadow: 0 0 10px #ffc24a; }
+.fa-state.bad .fa-lamp { background: #ff5a4a; box-shadow: 0 0 10px #ff5a4a; } .fa-state.bad b { color: #ffb4a8; }
+.fa-state.off .fa-lamp { background: #7a8894; box-shadow: none; } .fa-state.off b { color: var(--muted); }
+.fa-job { display: flex; align-items: center; gap: 12px; padding: 0 6px; }
+.fa-job span { flex: 1; display: flex; flex-direction: column; gap: 5px; }
+.fa-job b { font-size: 15px; } .fa-job small { min-width: 5ch; text-align: right; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fa-bar { position: relative; height: 7px; border-radius: 99px; background: rgba(255, 255, 255, .12); overflow: hidden; }
+.fa-bar > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--accent-hi)); }
+#fa-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(228px, 1fr)); gap: 10px; overflow: auto; padding: 2px 6px 4px 2px; scrollbar-width: thin; }
+.fa-card { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 13px; text-align: left; background: linear-gradient(180deg, rgba(255, 255, 255, .1), rgba(255, 255, 255, .03)); }
+.fa-card:hover, .fa-card:focus { transform: translateY(-2px); }
+.fa-card.on { border-color: var(--accent-hi); background: linear-gradient(160deg, rgba(255, 160, 90, .26), rgba(255, 255, 255, .05) 70%); box-shadow: inset 0 0 0 1px rgba(255, 178, 106, .55); }
+.fa-card.auto { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 12px; }
+.fa-auto { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 13px; background: rgba(127, 212, 255, .14); border: 1px solid rgba(127, 212, 255, .3); flex: 0 0 auto; }
+.fa-auto svg, .fa-arrow { fill: none; stroke: var(--focus); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; width: 24px; height: 24px; }
+.fa-arrow { stroke: var(--muted); width: 20px; height: 20px; margin: 0 2px; }
+.fa-flow { display: flex; align-items: center; gap: 6px; min-height: 48px; }
+.fa-in { position: relative; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 11px; background: rgba(0, 0, 0, .2); }
+.fa-in i { position: absolute; right: 2px; bottom: 0; font-style: normal; font-size: 11px; font-weight: 900; text-shadow: 0 1px 3px #000; }
+.fa-in.miss { box-shadow: inset 0 0 0 1.5px rgba(255, 122, 106, .6); }
+.fa-out { margin-left: auto; display: grid; place-items: center; width: 52px; height: 48px; border-radius: 13px; background: rgba(255, 178, 106, .12); border: 1px solid rgba(255, 178, 106, .28); }
+.fa-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fa-txt b { font-size: 16px; }
+.fa-txt small { font-size: 12px; font-weight: 600; color: var(--muted); white-space: normal; line-height: 1.35; }
+.fa-meta { display: flex; flex-wrap: wrap; gap: 5px; margin-top: auto; }
+.fa-meta > i { display: inline-flex; align-items: center; gap: 4px; font-style: normal; font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: rgba(255, 255, 255, .08); }
+.fa-meta > .coinc { background: rgba(255, 212, 90, .14); color: #ffe3a0; } .fa-meta > .man { background: rgba(127, 212, 255, .16); color: #cdeeff; }
+.te-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.te-stats span { display: flex; flex-direction: column; padding: 8px 12px; border-radius: var(--r-sm); background: rgba(0, 0, 0, .18); }
+.te-stats b { font-size: 18px; font-variant-numeric: tabular-nums; } .te-stats small { font-size: 11.5px; color: var(--muted); }
+.te-stats span:first-child b { color: #ffe3a0; }
+#te-list { overflow: auto; padding-right: 4px; display: flex; flex-direction: column; gap: 6px; scrollbar-width: thin; }
+.trade-row.sells { border-color: rgba(255, 178, 106, .35); background: linear-gradient(110deg, rgba(255, 160, 90, .13), rgba(255, 255, 255, .04) 60%); }
+.te-sell { min-width: 128px; }
+.te-sw { position: relative; width: 30px; height: 17px; border-radius: 99px; background: rgba(255, 255, 255, .2); flex: 0 0 auto; transition: background .2s; }
+.te-sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: #fff; transition: transform .2s var(--ease); }
+.te-sell.on .te-sw { background: var(--accent); } .te-sell.on .te-sw::after { transform: translateX(13px); }

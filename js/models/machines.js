@@ -32,7 +32,8 @@ function pileMat(res) {
 const strut = (add, a, b, r, mat, parent) => add(tube([a, b], r, 8), mat, 0, 0, 0, parent);
 
 /* Schaltschrank mit Bildschirm und Statuslampe (bewegt) */
-function cabinet(add, g, x, z, ry, moving) {
+export function cabinet(add, g, x, z, ry, moving) {
+  M = M || baseMats();
   const c = grp(g, x, 0, z, ry);
   add(rbox(0.62, 1.15, 0.38, 0.05, 2), M.white, 0, 0.575 + 0.08, 0, c);
   add(box(0.7, 0.08, 0.46, 0.02), M.dark, 0, 0.04, 0, c);
@@ -48,7 +49,8 @@ function cabinet(add, g, x, z, ry, moving) {
 }
 
 /* Rundumleuchte (bewegt): Glas-Kappe mit drehendem Spiegel */
-function beacon(add, g, x, y, z, moving) {
+export function beacon(add, g, x, y, z, moving) {
+  M = M || baseMats();
   add(softCylinder(0.09, 0.08, 0.01, 12), M.dark, x, y + 0.04, z);
   flat(add(dome(0.085, 0.13, 14), MAT.glass(0xffb060, 0.45), x, y + 0.08, z));
   const s = new THREE.Group(); s.position.set(x, y + 0.14, z);
@@ -57,7 +59,8 @@ function beacon(add, g, x, y, z, moving) {
 }
 
 /* Flutlicht: Gehäuse fest, leuchtende Scheibe nur im Betrieb */
-function flood(add, g, x, y, z, ry, tilt, moving) {
+export function flood(add, g, x, y, z, ry, tilt, moving) {
+  M = M || baseMats();
   const f = grp(g, x, y, z, ry); f.rotation.x = tilt;
   add(rbox(0.4, 0.28, 0.16, 0.04, 2), M.dark, 0, 0, 0, f);
   add(box(0.06, 0.2, 0.06, 0.01), M.dark, 0, -0.2, -0.04, f);

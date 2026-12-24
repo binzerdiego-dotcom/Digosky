@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DigoSky Beta 4.31</title>
+<title>DigoSky Beta 4.32</title>
 <link rel="preload" href="fonts/Nunito-Variable.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=4.31">
+<link rel="stylesheet" href="css/style.css?v=4.32">
 <script type="importmap">
 { "imports": { "three": "./lib/three/three.module.js", "three/addons/": "./lib/three/addons/" } }
 </script>
@@ -232,11 +232,11 @@
 
 <!-- Bau-Menü (Prompt 16) -->
 <div id="build-menu" class="screen dim" hidden>
-  <div class="panel glass wide inv bm">
+  <div class="panel glass wide inv bm col">
     <p class="eyebrow">Basis</p>
     <h2>Bauen</h2>
     <p class="sub">Wähle ein Gebäude und setze es vor dir aufs Gelände. <span class="bm-purse"><span class="lvl-chip">Level <b id="bm-level">1</b></span><span class="trade-purse"><i class="coin"></i><b id="bm-coins">0</b></span></span></p>
-    <div id="bm-list"></div>
+    <div id="bm-list" class="scroll"></div>
     <div class="row end"><button id="btn-bm-close" class="btn primary" data-back><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Schliessen</span></button></div>
   </div>
 </div>
@@ -249,6 +249,27 @@
     <p class="sub"><span id="st-sum">0 / 0 belegt</span><i class="st-bar"><i id="sto-fill"></i></i></p>
     <div id="st-list"></div>
     <div class="row end"><button id="btn-st-all" class="btn">Alles nehmen</button><button id="btn-st-close" class="btn primary" data-back><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Fertig</span></button></div>
+  </div>
+</div>
+
+<!-- Fabrik: Rezepte (Prompt 17b) -->
+<div id="factory" class="screen dim" hidden>
+  <div class="panel glass wide inv col">
+    <div class="fa-head"><span id="fa-icon"></span><span><p class="eyebrow">Fabrik</p><h2 id="fa-name"></h2></span></div>
+    <div id="fa-top"></div>
+    <div id="fa-list" class="scroll"></div>
+    <div class="row end"><button id="btn-fa-close" class="btn primary" data-back><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Fertig</span></button></div>
+  </div>
+</div>
+
+<!-- Handelsterminal: automatischer Verkauf (Prompt 17b) -->
+<div id="terminal" class="screen dim" hidden>
+  <div class="panel glass wide inv col">
+    <p class="eyebrow">Automatischer Verkauf</p>
+    <h2 id="te-name"></h2>
+    <div id="te-top"></div>
+    <div id="te-list" class="scroll"></div>
+    <div class="row end"><button id="btn-te-close" class="btn primary" data-back><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Fertig</span></button></div>
   </div>
 </div>
 
@@ -279,7 +300,7 @@
      im Browser-Speicher; sonst mischt der Browser alte und neue Module und das Spiel startet nicht). Die Liste der
      Module ergibt sich aus den import-Zeilen, ab main.js. Danach erst das Spiel laden. -->
 <script type="module">
-const V = '4.31';
+const V = '4.32';
 const seen = new Set();
 const deps = /(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]|new URL\(\s*['"](\.{1,2}\/[^'"]+)['"]/g;
 async function fresh(url) {

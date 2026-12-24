@@ -14,6 +14,7 @@ import { MAT } from '../render/materials.js';
 import { rng } from '../core/rng.js';
 import { corrugated, tuft } from './hut.js';
 import { buildBohrer, buildPumpe, buildSammler, storageFill } from './machines.js';
+import { buildSchmelze, buildRaffinerie, buildMontage, buildVeredler, buildTerminal } from './factories.js';
 
 /* kleine Teile mit einer Rundungs-Stufe (spart Dreiecke), grosse mit zwei */
 export const box = (w, h, d, r = 0.04, seg = 1) => rbox(w, h, d, Math.min(r, w / 2 - 0.002, h / 2 - 0.002, d / 2 - 0.002), seg);
@@ -620,7 +621,8 @@ function buildBake(g, tier, P) {
 
 const BUILDERS = { lager: buildLager, werkstatt: buildWerkstatt, gewaechshaus: buildGewaechshaus, wohnen: buildWohnen, landeplatz: buildLandeplatz,
   garage: buildGarage, energie: buildEnergie, laterne: buildLaterne, bank: buildBank, kuebel: buildKuebel, fahne: buildFahne, weg: buildWeg, bake: buildBake,
-  bohrer: buildBohrer, pumpe: buildPumpe, sammler: buildSammler };
+  bohrer: buildBohrer, pumpe: buildPumpe, sammler: buildSammler,
+  schmelze: buildSchmelze, raffinerie: buildRaffinerie, montage: buildMontage, veredler: buildVeredler, terminal: buildTerminal };
 
 /* Gebäude bauen: type aus js/player/buildings.js, tier = Stufe, P = Tiefe des Fundaments (m),
    opts: { res } – geförderter Rohstoff (Farbe des Haufens im Behälter einer Maschine) */

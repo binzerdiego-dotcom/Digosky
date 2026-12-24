@@ -1,6 +1,6 @@
 /* DigoSky – Einstieg. Verbindet Kern (Zustände, Schleife, Spielstand), Grafik, Welt, Spieler und Oberfläche. */
 import * as THREE from 'three';
-import { VERSION } from './core/version.js?v=4.31';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
+import { VERSION } from './core/version.js?v=4.32';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
 import { bus } from './core/bus.js';
 import { game, defineState, setState, setPaused, inGame, stateFixed, stateFrame } from './core/state.js';
 import { startLoop } from './core/loop.js';
@@ -26,6 +26,7 @@ import { createTutorial } from './player/tutorial.js';
 import { createBase } from './player/base.js';
 import { unlocksAt } from './player/buildings.js';
 import { initBuildUi, openBuildMenu, setBuildBar, openBases, openStorage, initStorageUi, setBaseHud } from './ui/build.js';
+import { openFactory, openTerminal, initFactoryUi } from './ui/factory.js';
 import * as tutView from './ui/tutorial.js';
 import { initTrade, openTrade } from './ui/trade.js';
 import { initInventory, openInventory, pickupTick } from './ui/inventory.js';
@@ -169,12 +170,14 @@ const baseCtl = createBase({
     // Abbau (Prompt 17a): Bohrstaub, Dampf, Brummen, Stromausfall
     dust(p, tint, k) { terrainRef.current.upAt(p, buildUp); particles.plume(p, buildUp, k > 0.6 ? 2 : 1, tint, 0.35, 0.42); },
     steam(p, k) { terrainRef.current.upAt(p, buildUp); particles.plume(p, buildUp, 1, [0.93, 0.95, 0.96], 1.4 * k, 0.28); },
+    // Fabriken (Prompt 17b): Rauch aus dem Kamin (k = 1 dunkel, weniger = heller Dampf)
+    smoke(p, k) { terrainRef.current.upAt(p, buildUp); const c = 0.72 - k * 0.42; particles.plume(p, buildUp, 1, [c, c * 0.98, c * 0.96], 1.9, 0.16 + k * 0.14); },
     hum: (level, dt) => setMachineHum(level, dt),
     powerFail(g) { hud.toast(`Stromausfall · Bedarf ${g.use} kW, Erzeugung ${g.supply} kW · alle Maschinen stehen`, 4); warnBeep(); },
   },
   hutPower: () => camp.stage >= HUT_LAST,
   campUse: () => !!camp.st.col.built,
-  openStorage: (view) => openStore(view),
+  openStorage: (view) => openWindow(openStorage, view), openFactory: (view) => openWindow(openFactory, view), openTerminal: (view) => openWindow(openTerminal, view),
   saved: () => { save.saveNow('basis'); thumbWanted = true; },
   startKey: () => planetKey(startRef),
   /* Darf hier eine Basis-Bake stehen? (nur nahe dem Ankunftsort, wo „oben“ +Y ist; nicht auf Stationen) */
@@ -545,6 +548,8 @@ bus.on('base', (e) => {
     tutView.banner('Hauptgebäude ausgebaut', names[e.tier], e.tier === 1 ? 'Mehr Platz zum Bauen · das Baugebiet ist gewachsen' : 'Kommandomodul, Funkmast und Solarstrom', 'mission');
     missionSound();
   }
+  // Fracht-Drohne hat verkauft: Münzen klingeln, wenn man in der Nähe ist
+  if (e.kind === 'sale' && e.here && baseCtl.near(foot.p.wp)) { coinSound(e.coins); hud.toast(`Handelsterminal · +${e.coins} Münzen`, 2); }
 });
 
 /* ---------- Hof an der Hütte (Prompt 14/15) ----------
@@ -599,12 +604,12 @@ function openShop() {
   openTrade(sell, () => { pauseT = performance.now(); setPaused(false); lockPointer(); save.saveNow('handel'); });
 }
 
-/* Lager einer Basis (Prompt 17a): Fenster, das Spiel steht solange still */
-function openStore(view) {
+/* Fenster der Basis (Lager, Fabrik, Handelsterminal): das Spiel steht solange still */
+function openWindow(open, view) {
   mining.stop(); hud.setMining(null); hud.setHint('');
   setPaused(true);
   unlockPointer();
-  openStorage(view, () => { pauseT = performance.now(); setPaused(false); lockPointer(); save.saveNow('lager'); });
+  open(view, () => { pauseT = performance.now(); setPaused(false); lockPointer(); save.saveNow('basis'); });
 }
 
 /* Inventar (Prompt 07c): öffnet als Fenster, das Spiel steht solange still */
@@ -1065,6 +1070,7 @@ initSettings({ gfx: applyGfx });
 initInventory();
 initTrade();
 initStorageUi();
+initFactoryUi();
 initBuildUi();
 applyGfx(gfxName());
 menuSceneAtOutpost();

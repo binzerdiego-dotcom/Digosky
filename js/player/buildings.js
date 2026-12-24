@@ -3,16 +3,21 @@
    in js/models/base.js.
 
    Kosten: coins (Münzen) und items { rohstoff: anzahl }. Auf der Heimatbasis nur Holz, Stein, Fasern, Moos und
-   Sand, damit alles auf jedem Startplaneten erreichbar ist (Erze und Barren kommen mit 17a/17b).
+   Sand für die ersten Stufen, damit alles auf jedem Startplaneten erreichbar ist; Fabriken und höhere Stufen
+   brauchen Barren, Bauteile und Elektronik aus der eigenen Produktion. Bezahlt wird aus Inventar und Lager.
    size: Grundfläche [Breite x, Tiefe z] in Metern (Tür bzw. Vorderseite nach +Z). Alle Stufen eines Gebäudes
    haben dieselbe Grundfläche, damit ein Ausbau nie mit Nachbarn zusammenstösst.
    power: Leistung in kW (+ erzeugt, − braucht), store: Lagerplätze, prod: kleine Produktion { id, every s, max }.
    Maschinen (Prompt 17a): machine = 'drill' (Bohrer, steht auf einem Erzvorkommen), 'pump' (Gasquelle oder Wasser)
-   oder 'plants' (Pflanzensammler). rate: Faktor auf die Förderung, hopper: Behälter an der Maschine (Stück). */
+   oder 'plants' (Pflanzensammler). rate: Faktor auf die Förderung, hopper: Behälter an der Maschine (Stück).
+   Fabriken (Prompt 17b): machine = 'factory' (Rezepte in js/player/recipes.js, speed: Faktor aufs Tempo) oder
+   'trade' (Handelsterminal; every: Sekunden je Flug der Fracht-Drohne, load: Stück je Flug). Beide brauchen ein
+   Lager in der Basis, needsStore. Förderbänder, Rohre und Drohnen zum Lager entstehen von selbst (js/world/transport.js). */
 
 export const CATEGORIES = [
   { id: 'bau', name: 'Gebäude' },
   { id: 'abbau', name: 'Abbau' },
+  { id: 'fabrik', name: 'Fabriken und Handel' },
   { id: 'energie', name: 'Energie' },
   { id: 'deko', name: 'Deko' },
 ];
@@ -93,6 +98,51 @@ export const BUILDINGS = {
         desc: 'Eine Drohne sammelt Holz, Fasern und Früchte von den Pflanzen ringsum (20 m).' },
       { name: 'Erntedrohnen-Station', level: 5, coins: 260, items: { stein: 12, eisen: 10, sand: 8 }, power: -5, rate: 2, hopper: 50,
         desc: 'Zwei Drohnen und ein grösserer Behälter.' },
+    ],
+  },
+  schmelze: {
+    cat: 'fabrik', size: [5.2, 4.2], icon: 'furnace', machine: 'factory', needsStore: true,
+    tiers: [
+      { name: 'Schmelze', level: 4, coins: 180, items: { stein: 24, holz: 8, sand: 8 }, power: -8, speed: 1,
+        desc: 'Schmilzt Erz zu Barren und Sand zu Glas. Holt und bringt alles selbst.' },
+      { name: 'Lichtbogenofen', level: 7, coins: 620, items: { stein: 16, bauteile: 12, kupferbarren: 10 }, power: -16, speed: 2.2,
+        desc: 'Drei Elektroden, weissglühend. Mehr als doppelt so schnell.' },
+    ],
+  },
+  raffinerie: {
+    cat: 'fabrik', size: [5.6, 4.4], icon: 'refinery', machine: 'factory', needsStore: true,
+    tiers: [
+      { name: 'Raffinerie', level: 5, coins: 280, items: { stein: 18, eisenbarren: 10, kupferbarren: 4 }, power: -8, speed: 1,
+        desc: 'Macht aus Erdgas Treibstoff und Kunststoff, aus Wasser und Moos Nährlösung.' },
+      { name: 'Grossraffinerie', level: 8, coins: 820, items: { bauteile: 14, kupferbarren: 16, glas: 8 }, power: -14, speed: 2.2,
+        desc: 'Dritter Turm und zweiter Kugeltank. Mehr als doppelt so schnell.' },
+    ],
+  },
+  montage: {
+    cat: 'fabrik', size: [6.4, 4.8], icon: 'robot', machine: 'factory', needsStore: true,
+    tiers: [
+      { name: 'Montagehalle', level: 5, coins: 260, items: { stein: 16, holz: 10, eisenbarren: 8 }, power: -10, speed: 1,
+        desc: 'Roboterarme bauen Bauteile, Elektronik, Waren, Schmuck und Schiffsteile.' },
+      { name: 'Robotik-Werk', level: 8, coins: 900, items: { bauteile: 20, elektronik: 12, glas: 10 }, power: -18, speed: 2.2,
+        desc: 'Vier Arme und eine zweite Linie. Mehr als doppelt so schnell.' },
+    ],
+  },
+  veredler: {
+    cat: 'fabrik', size: [4.6, 4.2], icon: 'gem', machine: 'factory', needsStore: true,
+    tiers: [
+      { name: 'Kristall-Veredler', level: 6, coins: 360, items: { stein: 14, kupferbarren: 8, glas: 8 }, power: -10, speed: 1,
+        desc: 'Schleift und lädt Kristalle: Linsen, Energiezellen, Brillanten, Leuchtkerne.' },
+      { name: 'Resonanz-Veredler', level: 9, coins: 1100, items: { bauteile: 12, elektronik: 10, goldbarren: 6 }, power: -18, speed: 2.2,
+        desc: 'Sechs Strahler im Gleichklang. Mehr als doppelt so schnell.' },
+    ],
+  },
+  terminal: {
+    cat: 'fabrik', size: [5.6, 5.0], icon: 'trade', machine: 'trade', needsStore: true,
+    tiers: [
+      { name: 'Handelsterminal', level: 4, coins: 160, items: { stein: 20, holz: 8, sand: 6 }, power: -3, every: 42, load: 24,
+        desc: 'Eine Fracht-Drohne holt fertige Waren aus dem Lager und bringt Münzen. Du bestimmst, was verkauft wird.' },
+      { name: 'Frachthafen', level: 7, coins: 700, items: { bauteile: 10, elektronik: 6, glas: 6 }, power: -6, every: 28, load: 60,
+        desc: 'Grosse Drohne mit Doppel-Container. Fliegt öfter und nimmt mehr mit.' },
     ],
   },
   energie: {

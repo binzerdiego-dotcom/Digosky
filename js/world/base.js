@@ -6,7 +6,8 @@
    Wie Hütte und Aussenposten arbeitet die Basis in der Nähe des Ankunftsorts eines Planeten, wo „oben“ +Y ist:
    Lage (x, z) in Welt-Metern, Höhe aus terrain.heightAt(x, z), Drehung r wie Object3D.rotation.y.
    Ein Gebäude-Eintrag (rec) ist { u: Nummer, t: Art, tier: Stufe, x, z, r }.
-   Maschinen und Lager (Prompt 17a) bekommen mit setStatus() ihren Zustand: läuft, Statuslampe, Füllstand. */
+   Maschinen und Lager (Prompt 17a) bekommen mit setStatus() ihren Zustand: läuft, Statuslampe, Füllstand.
+   Fabriken und Terminal (17b) dazu mit setWork(): Ware in Arbeit, Fortschritt, Flug-Takt der Fracht-Drohne. */
 import * as THREE from 'three';
 import { anchor, release, toLocal } from '../core/origin.js';
 import { bake } from '../render/shapes.js';
@@ -46,6 +47,7 @@ export function overlap(a, b) {
 }
 
 const ease = (k) => 1 - Math.pow(1 - k, 3);
+const MOVE_FAR = 150;                 // weiter weg stehen kleine bewegte Teile still und werden nicht gezeichnet
 
 export function createBaseScene(scene, terrain) {
   const items = new Map();          // u → { rec, mesh, mov, site, anim, solids }
@@ -84,7 +86,8 @@ export function createBaseScene(scene, terrain) {
     if (!B.deco || B.flat) box(0, 0, w / 2, d / 2, -site.P, 0);
     for (const s of m.solids) box(s.x, s.z, s.hw, s.hd, s.bottom, s.top, s.rot || 0);
     for (const mv of m.moving) mv.y0 = mv.obj.position.y;
-    return { rec, mesh, mov, moving: m.moving, spots: m.spots, site, solids: out, anim: null, run: 1, runK: 1, lamp: 'ok', fill: 0, applied: '' };
+    return { rec, mesh, mov, moving: m.moving, spots: m.spots, site, solids: out, anim: null, run: 1, runK: 1, lamp: 'ok', fill: 0, applied: '',
+      res: null, prog: 0, phase: 0.5, loaded: true, work: { prog: 0, dProg: 0, phase: 0.5, dPhase: 0, t: 0 } };
   }
   /* Zustand auf die bewegten Teile übertragen (nur wenn er sich ändert) */
   const LAMPS = () => { const M = baseMats(); return { ok: M.okGlow, full: M.amber, err: M.redGlow, off: M.dark }; };
@@ -120,7 +123,7 @@ export function createBaseScene(scene, terrain) {
       const old = items.get(rec.u);
       if (old) { disposeObj(old.mesh); disposeObj(old.mov); }
       const it = make(rec);
-      if (old) { it.run = old.run; it.runK = old.runK; it.lamp = old.lamp; it.fill = old.fill; }
+      if (old) { it.run = old.run; it.runK = old.runK; it.lamp = old.lamp; it.fill = old.fill; it.res = old.res; it.loaded = old.loaded; it.work = old.work; }
       applyStatus(it);
       it.anim = { k: 0, dur: 0.6, bounce: true };
       items.set(rec.u, it);
@@ -142,6 +145,15 @@ export function createBaseScene(scene, terrain) {
       it.run = run ? 1 : 0; it.lamp = lamp; it.fill = fill;
       applyStatus(it);
     },
+    /* Arbeit einer Fabrik (res, prog 0..1, dProg je s) oder Flug-Takt des Terminals (phase 0..1, dPhase je s, loaded);
+       zwischen zwei Meldungen läuft beides sanft weiter */
+    setWork(u, w) {
+      const it = items.get(u);
+      if (!it) return;
+      if ('res' in w) it.res = w.res || it.res;
+      if ('loaded' in w) it.loaded = w.loaded;
+      Object.assign(it.work, w, { t: 0 });
+    },
     /* Welt-Punkt einer Stelle am Gebäude (spots aus dem Modell), z. B. 'dust' */
     spotOf(u, name) {
       const it = items.get(u), sp = it?.spots?.[name];
@@ -153,19 +165,26 @@ export function createBaseScene(scene, terrain) {
     list: () => [...items.values()],
     /* Mitte eines Gebäudes in der Welt (für Staub, Markierungen) */
     centerOf(u, lift = 0) { const it = items.get(u); return it ? { x: it.rec.x, y: it.site.floor + lift, z: it.rec.z } : null; },
-    /* Animationen: Bau (wächst aus dem Boden), Ausbau (federt), bewegte Teile */
-    tick(dt) {
+    /* Animationen: Bau (wächst aus dem Boden), Ausbau (federt), bewegte Teile (nur in der Nähe von focus) */
+    tick(dt, focus) {
       time += dt;
       for (const it of items.values()) {
+        const far = Math.hypot(it.rec.x - focus.x, it.rec.z - focus.z) > MOVE_FAR;
+        if (it.mov) it.mov.visible = !far && !(it.anim && !it.anim.bounce);
         if (it.anim) {
           const a = it.anim; a.k = Math.min(1, a.k + dt / a.dur);
           if (a.bounce) { const s = 1 + Math.sin(a.k * Math.PI) * 0.04 * (1 - a.k); it.mesh.scale.set(s, 2 - s, s); }
           else { const k = ease(a.k), o = Math.sin(a.k * Math.PI) * 0.03; it.mesh.scale.set(0.96 + 0.04 * k + o, Math.max(0.02, k), 0.96 + 0.04 * k + o); }
-          if (a.k >= 1) { it.mesh.scale.set(1, 1, 1); it.anim = null; if (it.mov) it.mov.visible = true; }
+          if (a.k >= 1) { it.mesh.scale.set(1, 1, 1); it.anim = null; }
         }
+        if (far) { it.runK = it.run; continue; }
+        const wk = it.work; wk.t += dt;
+        it.prog = Math.min(1, wk.prog + wk.dProg * wk.t);
+        it.phase = (wk.phase + wk.dPhase * wk.t) % 1;
         // Maschinen laufen sanft an und aus (etwa 1,5 s)
         it.runK += Math.max(-dt / 1.5, Math.min(dt / 1.5, it.run - it.runK));
         for (const mv of it.moving) {
+          if (mv.tick) { mv.tick(time, it.runK, dt, it); continue; }
           // Rundumleuchte: gelb im Betrieb, rot bei Stromausfall
           if (mv.beacon) {
             const err = it.lamp === 'err';

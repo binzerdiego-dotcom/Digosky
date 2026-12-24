@@ -13,15 +13,22 @@
    an der Maschine. Simuliert wird jede Basis (auch auf anderen Planeten), solange gespielt wird, im Sekundentakt.
    Zusätzlich je Basis: store { rohstoff: anzahl }, je Maschine: res, d (Vorkommen), y { rohstoff: je Minute },
    on (eingeschaltet), buf (Behälter), acc (angefangene Stücke).
-   Meldet Taten über den Bus: 'base' mit { kind: 'build' | 'upgrade' | 'main' | 'remove' | 'harvest' | 'take', t }. */
+   Fabriken, Handel, Transport (Prompt 17b): gerechnet in factory.js, sichtbar in js/world/transport.js. Alle Maschinen
+   hängen über ihr Lager zusammen: Bohrer → Lager → Schmelze → Lager → Montage → Lager → Terminal → Münzen.
+   Kosten werden aus Inventar und Lager der Basis hier bezahlt (zuerst Inventar).
+   Meldet Taten über den Bus: 'base' mit { kind: 'build' | 'upgrade' | 'main' | 'remove' | 'harvest' | 'take' | 'sale', t }. */
 import * as THREE from 'three';
 import { bus } from '../core/bus.js';
 import { origin } from '../core/origin.js';
 import { count, takeItems, addItem } from './inventory.js';
-import { level, coinCount, spendCoins, addXp } from './progress.js';
+import { level, coinCount, spendCoins, addCoins, addXp } from './progress.js';
 import { BUILDINGS, MAIN_TIERS, BEACON_RADIUS, CATEGORIES, tierOf, maxTier } from './buildings.js';
-import { RESOURCES, PLANT_YIELD } from '../world/resources.js';
+import { isFactory, isTrade, isMiner, factorySetup, factoryRestore, factoryState, tradeState, runFactory, runTrade, cancelJob, shareOf, saleList } from './factory.js';
+import { RECIPES, recipesOf, SELL_KEEP, KEEP_STEPS, FLIGHT } from './recipes.js';
+import { RESOURCES, GROUPS, PRICE, PLANT_YIELD } from '../world/resources.js';
 import { createBaseScene, createGhost, siteOf, obb, overlap, frameOf } from '../world/base.js';
+import { planLinks } from '../world/route.js';
+import { createTransport } from '../world/transport.js';
 import { DEPOSIT_TYPES, DEPOSIT_R, depositsNear, depositById, createDepositScene, richName } from '../world/deposits.js';
 
 const GRID = 0.5, STEP_ROT = Math.PI / 12, REACH = 24;
@@ -29,35 +36,45 @@ const XP = { build: 20, perLevel: 8, upgrade: 40, deco: 4, main: [0, 150, 400], 
 const HUT_GEN = 6, CAMP_USE = 1;                 // Generator an der Hütte (kW) und Verbrauch der Sammelmaschine am Hof
 const WATER_RATE = 8, PLANT_R = 20;              // Wasser je Minute an der Pumpe, Reichweite des Pflanzensammlers (m)
 const EMPTY_EVERY = 12;                          // so oft (s) wird der Behälter einer Maschine ins Lager geleert
+const SAND_RATE = 1.6;                           // Bohrklein: so viel Sand je Minute fällt am Bohrer nebenbei an
+const EARN_WINDOW = 300;                         // Einnahmen je Minute: Schnitt der letzten 5 Minuten
 const sumOf = (o) => { let n = 0; for (const k in o) n += o[k]; return n; };
 const fmtRate = (r) => (r >= 10 ? Math.round(r) : r.toFixed(1).replace('.', ','));
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
+/* Vorrat zum Bezahlen: Inventar und Lager der Basis hier (setzt createBase) */
+let stockHere = () => null;
+const have = (id) => count(id) + (stockHere()?.[id] || 0);
 /* Kosten-Zeile für Hinweise: „120 Münzen · Holz 8/14 · Stein 6/6“ */
-export function costLine(t) {
+function costLine(t) {
   const parts = [];
   if (t.coins) parts.push(`${Math.min(coinCount(), t.coins)}/${t.coins} Münzen`);
-  for (const [id, n] of Object.entries(t.items || {})) parts.push(`${RESOURCES[id].name} ${Math.min(count(id), n)}/${n}`);
+  for (const [id, n] of Object.entries(t.items || {})) parts.push(`${RESOURCES[id].name} ${Math.min(have(id), n)}/${n}`);
   return parts.join(' · ');
 }
-const affordable = (t) => coinCount() >= (t.coins || 0) && Object.entries(t.items || {}).every(([id, n]) => count(id) >= n);
+const affordable = (t) => coinCount() >= (t.coins || 0) && Object.entries(t.items || {}).every(([id, n]) => have(id) >= n);
 function missing(t) {
   const out = [];
   if (coinCount() < (t.coins || 0)) out.push(`${t.coins - coinCount()} Münzen`);
-  for (const [id, n] of Object.entries(t.items || {})) if (count(id) < n) out.push(`${n - count(id)} ${RESOURCES[id].name}`);
+  for (const [id, n] of Object.entries(t.items || {})) if (have(id) < n) out.push(`${n - have(id)} ${RESOURCES[id].name}`);
   return out.join(', ');
 }
 function pay(t) {
-  if (!affordable(t)) return false;
-  if (!takeItems(t.items || {})) return false;
-  if (t.coins && !spendCoins(t.coins)) { for (const [id, n] of Object.entries(t.items || {})) addItem(id, n); return false; }
+  if (!affordable(t) || (t.coins && !spendCoins(t.coins))) return false;
+  const own = {}, store = stockHere();
+  for (const [id, n] of Object.entries(t.items || {})) {
+    const k = Math.min(n, count(id));
+    if (k) own[id] = k;
+    if (n > k) { store[id] -= n - k; if (!store[id]) delete store[id]; }
+  }
+  takeItems(own);
   return true;
 }
 
 /* deps: { scene, terrain(), hut(), veg(), rocks(), grass(), camera, foot, hud, K(aktion), label(aktion),
            effects: { puff(spots), hammer(n), harvest(), place(), dust(p, farbe), steam(p), hum(stärke), powerFail(netz) },
            saved(grund), here() → { key, start, ok, why }, hutPower() → Generator an der Hütte läuft?,
-           campUse() → Sammelmaschine am Hof gebaut?, openStorage(ansicht) } */
+           campUse() → Sammelmaschine am Hof gebaut?, openStorage(ansicht), openFactory(ansicht), openTerminal(ansicht) } */
 export function createBase(deps) {
   const st = { main: 0, next: 1, bases: {} };
   let key = null, world = null, start = false;
@@ -66,6 +83,7 @@ export function createBase(deps) {
   const camW = new THREE.Vector3(), dirW = new THREE.Vector3(), up = new THREE.Vector3();
 
   const baseHere = () => (key ? st.bases[key] || null : null);
+  stockHere = () => baseHere()?.store || null;
   const recs = () => baseHere()?.list || [];
   const beacon = () => recs().find((r) => r.t === 'bake') || null;
   /* Mitte, Drehung und Radius der Basis hier (null = noch keine Basis auf diesem Planeten) */
@@ -131,52 +149,110 @@ export function createBase(deps) {
     for (const [id, v] of Object.entries(w)) if (v / sum > 0.04) y[id] = +(total * v / sum).toFixed(3);
     return y;
   }
-  /* Förderung einer neuen Maschine festlegen (Vorkommen, Rohstoff, Menge je Minute) */
+  /* Bohrer bringen nebenbei Sand herauf (für Glas), damit die Fabriken ohne Handarbeit laufen */
+  const withSand = (t, res, rate) => (BUILDINGS[t].machine === 'drill' && res !== 'sand' ? { [res]: rate, sand: SAND_RATE } : { [res]: rate });
+  /* Förderung einer neuen Maschine festlegen (Vorkommen, Rohstoff, Menge je Minute) bzw. Felder einer Fabrik */
   function machineSetup(t, x, z) {
     const m = BUILDINGS[t].machine;
-    if (m === 'plants') { const y = plantYield(x, z); return { res: Object.entries(y).sort((a, b) => b[1] - a[1])[0][0], y }; }
+    if (m === 'plants') { const y = plantYield(x, z); return { res: Object.entries(y).sort((a, b) => b[1] - a[1])[0][0], y, buf: {}, acc: {} }; }
+    if (m === 'factory' || m === 'trade') return factorySetup(t);
     const dep = freeDeposits(t, x, z, 1)[0];
-    if (dep) { const D = DEPOSIT_TYPES[dep.type]; return { d: dep.id, res: D.res, y: { [D.res]: +(D.rate * dep.rich).toFixed(3) } }; }
-    return { res: 'wasser', y: { wasser: WATER_RATE } };
+    if (dep) { const D = DEPOSIT_TYPES[dep.type]; return { d: dep.id, res: D.res, y: withSand(t, D.res, +(D.rate * dep.rich).toFixed(3)), buf: {}, acc: {} }; }
+    return { res: 'wasser', y: { wasser: WATER_RATE }, buf: {}, acc: {} };
   }
+  /* Was eine Förder-Maschine gerade fördert: Sand als Beiwerk nur, wenn ein Lager ihn aufnimmt */
+  const yieldIds = (r, cap) => Object.keys(r.y || {}).filter((id) => cap || id === r.res || BUILDINGS[r.t].machine !== 'drill');
+  /* Anteil am Behälter je Rohstoff, damit ein voller Rohstoff die anderen nicht aufhält */
+  const bufShare = (T, ids) => Math.max(1, Math.floor(T.hopper / ids.length));
   /* Zustand einer Maschine: läuft sie, Farbe der Lampe, Füllstand des Behälters, Grund */
   function machineState(r, b, g) {
-    const T = T_(r), buf = sumOf(r.buf || {}), fill = buf / (T.hopper || 1), cap = capOf(b), full = buf >= T.hopper && sumOf(b.store || {}) >= cap;
-    if (r.on === false) return { run: false, lamp: 'off', fill, why: 'Ausgeschaltet' };
-    if (!g.ok) return { run: false, lamp: 'err', fill, why: 'Kein Strom' };
-    if (full) return { run: false, lamp: 'full', fill, why: cap ? 'Lager und Behälter voll' : 'Behälter voll · baue ein Lager' };
+    const T = T_(r), store = b.store || {}, cap = capOf(b), buf = sumOf(r.buf || {}), fill = T.hopper ? buf / T.hopper : 0;
+    const on = r.on === false ? { ok: false, lamp: 'off', why: 'Ausgeschaltet' } : !g.ok ? { ok: false, lamp: 'err', why: 'Kein Strom' } : { ok: true };
+    if (!cap && on.ok && !isMiner(r)) return { run: false, lamp: 'full', fill: 0, why: 'Braucht ein Lager in dieser Basis' };
+    if (isFactory(r)) return factoryState(r, on);
+    if (isTrade(r)) return tradeState(r, b, cap, on);
+    if (!on.ok) return { run: false, lamp: on.lamp, fill, why: on.why };
+    const ids = yieldIds(r, cap), part = bufShare(T, ids), noRoom = sumOf(store) >= cap;
+    if (ids.every((id) => (r.buf?.[id] || 0) >= part && (noRoom || (store[id] || 0) >= shareOf(b, cap, id)))) {
+      return { run: false, lamp: 'full', fill, why: !cap ? 'Behälter voll · baue ein Lager' : noRoom ? 'Lager und Behälter voll' : `Genug ${RESOURCES[r.res].name} im Lager` };
+    }
     return { run: true, lamp: 'ok', fill, why: 'Läuft' };
   }
-  /* Eine Basis eine Zeit lang arbeiten lassen (step Sekunden) */
+  /* Eine Basis step Sekunden arbeiten lassen: Förderung, Fabriken, Handel */
   function simBase(k, b, step) {
     const g = grid(k, b), cap = capOf(b), store = b.store || (b.store = {});
     let total = sumOf(store);
     for (const r of b.list) {
-      const T = T_(r);
-      if (!BUILDINGS[r.t].machine) continue;
+      if (!isMiner(r)) continue;
       // Gefördert wird in den Behälter an der Maschine; alle 12 s (oder wenn er voll ist) geht er ins Lager
-      const buf = r.buf || (r.buf = {});
+      const T = T_(r), buf = r.buf || (r.buf = {}), ids = yieldIds(r, cap), part = bufShare(T, ids);
       r.tx = (r.tx || 0) + step;
       if ((r.tx >= EMPTY_EVERY || sumOf(buf) >= T.hopper) && total < cap) {
         r.tx = 0;
         for (const id of Object.keys(buf)) {
-          const n = Math.min(buf[id], cap - total);
+          const n = Math.min(buf[id], cap - total, Math.max(0, shareOf(b, cap, id) - (store[id] || 0)));
           if (n > 0) { store[id] = (store[id] || 0) + n; buf[id] -= n; total += n; }
           if (!buf[id]) delete buf[id];
         }
       }
-      if (!r.y || r.on === false || !g.ok) continue;
+      if (r.on === false || !g.ok) continue;
       const acc = r.acc || (r.acc = {});
-      for (const [id, perMin] of Object.entries(r.y)) {
-        acc[id] = (acc[id] || 0) + perMin * (T.rate || 1) * step / 60;
+      for (const id of ids) {
+        acc[id] = (acc[id] || 0) + r.y[id] * (T.rate || 1) * step / 60;
         while (acc[id] >= 1) {
-          if (sumOf(buf) < T.hopper) buf[id] = (buf[id] || 0) + 1;
-          else if (total < cap) { store[id] = (store[id] || 0) + 1; total++; }
-          else { acc[id] = 1; break; }                     // alles voll: die Maschine wartet
-          acc[id] -= 1;
+          if ((buf[id] || 0) >= part) { acc[id] = 1; break; }              // voll: wartet, bis das Lager wieder Platz hat
+          buf[id] = (buf[id] || 0) + 1; acc[id] -= 1;
         }
       }
     }
+    let coins = 0;
+    for (const r of b.list) {
+      if (isFactory(r) && cap && g.ok && r.on !== false) runFactory(r, b, cap, step);
+      else if (isTrade(r)) coins += runTrade(r, b, cap, step, !g.ok || r.on === false);
+    }
+    const e = earned.get(k) || { t: 0, list: [] };
+    e.t += step;
+    if (coins) {
+      e.list.push([e.t, coins]);
+      addCoins(coins); addXp(Math.max(1, Math.round(coins / 10)));
+      bus.emit('base', { kind: 'sale', coins, here: k === key });
+    }
+    while (e.list.length && e.list[0][0] < e.t - EARN_WINDOW) e.list.shift();
+    earned.set(k, e);
+  }
+  /* Einnahmen einer Basis in Münzen je Minute (Schnitt der letzten Minuten, nicht gespeichert) */
+  const earned = new Map();
+  function earnRate(k) {
+    const e = earned.get(k);
+    return e && e.list.length && grid(k, st.bases[k]).ok ? Math.round(e.list.reduce((a, [, c]) => a + c, 0) / Math.max(60, Math.min(EARN_WINDOW, e.t)) * 60) : 0;
+  }
+
+  /* ---------- Transport (Prompt 17b): Bänder, Rohre und Drohnen zwischen Maschinen und Lager ---------- */
+  let transport = null, allSolids = [];
+  /* Hindernisse für die Wege: Gebäude, Hof, freie Vorkommen, grössere Pflanzen und Felsen */
+  function routeEnv(list) {
+    const terrain = deps.terrain(), fr = frame(), c = { x: fr.x, y: terrain.heightAt(fr.x, fr.z), z: fr.z }, rad = fr.radius + 8, plants = [];
+    for (const it of deps.veg()?.findNear(c, rad) || []) if (it.h > 0.45) plants.push({ x: it.t[0], z: it.t[2], rad: it.rad });
+    for (const it of deps.rocks()?.findNear(c, rad) || []) if (it.rad > 0.15) plants.push({ x: it.t[0], z: it.t[2], rad: it.rad * 0.85 + 0.05 });
+    const busy = new Set(list.map((r) => r.d));
+    for (const d of depo?.list() || []) if (!busy.has(d.id)) plants.push({ x: d.x, z: d.z, rad: DEPOSIT_R * 0.8 });
+    return { terrain, recs: list, reserved: start && deps.hut() ? deps.hut().reserved() : [], plants };
+  }
+  /* Nach jeder Änderung an der Basis neu verlegen */
+  function syncTransport() {
+    const list = recs(), need = frame() && list.some((r) => BUILDINGS[r.t].machine) && list.some((r) => T_(r).store);
+    if (need) { transport = transport || createTransport(deps.scene, deps.terrain()); transport.set(planLinks(routeEnv(list)), list); }
+    else if (transport) { transport.dispose(); transport = null; }
+    syncSolids();
+  }
+  function syncSolids() { allSolids = [...(world?.solids || []), ...(transport?.solids || [])]; }
+  /* Was gerade auf Band oder Rohr einer Maschine unterwegs ist (nur für die Anzeige) */
+  const repeat = (o, k = 1) => Object.entries(o).flatMap(([id, n]) => Array(Math.max(1, Math.round(n * k))).fill(id));
+  function flowOf(r, b, m) {
+    if (isFactory(r)) return { run: m.run, in: r.job ? repeat(RECIPES[r.job].in) : [], out: r.job ? [r.job] : [], gap: 3 / (T_(r).speed > 1 ? 1.5 : 1) };
+    if (isTrade(r)) return { run: m.run && !!m.goods, in: saleList(r, b, capOf(b)).map(([id]) => id), out: [], gap: 1.7 };
+    const rate = sumOf(r.y || {}) * (T_(r).rate || 1), top = Math.max(...Object.values(r.y || { x: 1 }));
+    return { run: m.run, in: [], out: repeat(r.y || {}, 4 / top), gap: Math.max(1.1, Math.min(4, 24 / Math.max(1, rate))) };
   }
   /* Lampen, Bewegung und Füllstände der Gebäude hier nachführen; Stromausfall einmal melden */
   function refreshStatus() {
@@ -185,7 +261,13 @@ export function createBase(deps) {
     if (world && b) {
       const cap = capOf(b), total = sumOf(b.store || {});
       for (const r of b.list) {
-        if (BUILDINGS[r.t].machine) { const m = machineState(r, b, g); world.setStatus(r.u, m.run, m.lamp, m.fill); }
+        if (BUILDINGS[r.t].machine) {
+          const m = machineState(r, b, g);
+          world.setStatus(r.u, m.run, m.lamp, m.fill);
+          if (isFactory(r)) { const R = RECIPES[r.job], sp = T_(r).speed || 1; world.setWork(r.u, { res: r.job || (r.rcp !== 'auto' ? r.rcp : null), prog: R ? r.k / R.time : 0, dProg: m.run ? sp / R.time : 0 }); }
+          if (isTrade(r)) { const every = T_(r).every, ph = r.tx / every; world.setWork(r.u, { phase: ph, dPhase: m.hold || (!m.run && (ph >= 0.95 || (ph >= FLIGHT.land && ph < FLIGHT.load))) ? 0 : 1 / every, loaded: !!m.goods || ph >= FLIGHT.load }); }
+          transport?.setFlow(r.u, flowOf(r, b, m));
+        }
         else if (T_(r).store) world.setStatus(r.u, true, 'ok', cap ? Math.min(1, total / cap) : 0);
       }
     }
@@ -204,8 +286,13 @@ export function createBase(deps) {
       if (!m) continue;
       const k = world.runK(r.u), d = Math.hypot(focus.x - r.x, focus.z - r.z);
       if (k <= 0.05 || d > 90) continue;
-      hum = Math.max(hum, k * Math.max(0, 1 - d / 60) * (m === 'drill' ? 1 : 0.6));
+      hum = Math.max(hum, k * Math.max(0, 1 - d / 60) * (m === 'drill' ? 1 : m === 'trade' ? 0.15 : 0.6));
       if (!puff) continue;
+      if (m === 'factory') {
+        const s = world.spotOf(r.u, 'smoke'), w = world.spotOf(r.u, 'steam');
+        if (s && Math.random() < 0.5 * k) deps.effects.smoke?.(s, r.t === 'schmelze' ? 1 : 0.6);
+        if (w && Math.random() < 0.25 * k) deps.effects.steam?.(w, 0.35);
+      }
       if (m === 'drill' && d < 70) { const p = world.spotOf(r.u, 'dust'); if (p) deps.effects.dust?.(p, TINT[r.res] || [0.6, 0.55, 0.5], k); }
       if (m === 'pump' && r.res === 'gas' && d < 70 && Math.random() < 0.35) { const p = world.spotOf(r.u, 'top'); if (p) deps.effects.steam?.(p, 0.5); }
     }
@@ -226,6 +313,7 @@ export function createBase(deps) {
   /* Planet betreten (oder Spielstand geladen): Gebäude dieses Planeten aufstellen */
   function attach(k, isStart) {
     world?.dispose(); world = null;
+    transport?.dispose(); transport = null; allSolids = [];
     depo?.dispose(); depo = null; lastOk = null;
     key = k; start = isStart;
     const t = deps.terrain();
@@ -238,6 +326,7 @@ export function createBase(deps) {
       for (const r of list) world.add(r, false);
     }
     syncDeposits();
+    syncTransport();
     refreshStatus();
     syncGrass();
   }
@@ -263,6 +352,7 @@ export function createBase(deps) {
         if (Math.hypot(p.x - fr.x, p.z - fr.z) > fr.radius) return res(fr.home ? `Ausserhalb des Baugebiets · ${MAIN_TIERS[st.main].name}: ${fr.radius} m` : `Ausserhalb des Baugebiets der Bake (${fr.radius} m)`);
       }
     }
+    if (B.needsStore && fr && !recs().some((o) => T_(o).store)) return res('Braucht zuerst ein Lager in dieser Basis');
     // Bohrer und Pumpen brauchen ein Vorkommen (die Pumpe auch Wasser in der Nähe)
     if (B.machine === 'drill' || B.machine === 'pump') {
       if (!freeDeposits(t, x, z, 1).length && !(B.machine === 'pump' && shoreAt(x, z))) {
@@ -320,10 +410,10 @@ export function createBase(deps) {
     clearFlora(t, x, z, r);
     const base = st.bases[key] || (st.bases[key] = { list: [] });
     const rec = { u: st.next++, t, tier: 0, x, z, r };
-    if (BUILDINGS[t].machine) Object.assign(rec, machineSetup(t, x, z), { on: true, buf: {}, acc: {} });
+    if (BUILDINGS[t].machine) Object.assign(rec, { on: true }, machineSetup(t, x, z));
     base.list.push(rec);
     ensureWorld().add(rec, true);
-    syncDeposits(); refreshStatus();
+    syncDeposits(); syncTransport(); refreshStatus();
     const c = { x, y: site.floor + 0.3, z }, [w, d] = BUILDINGS[t].size;
     const F = frameOf(x, z, r), spots = [c, ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => { const p = F.toW(a * w * 0.4, b * d * 0.4); return { x: p.x, y: site.floor + 0.2, z: p.z }; })];
     deps.effects.puff(BUILDINGS[t].deco ? [c] : spots);
@@ -351,7 +441,7 @@ export function createBase(deps) {
     if (!pay(T)) return;
     rec.tier++;
     world.update(rec);
-    refreshStatus();
+    syncSolids(); refreshStatus();
     const c = world.centerOf(rec.u, 0.6);
     deps.effects.puff([c, { ...c, y: c.y + 1.5 }]);
     deps.effects.hammer(5);
@@ -362,6 +452,7 @@ export function createBase(deps) {
   }
   function removeRec(rec) {
     if (rec.t === 'bake' && recs().length > 1) { deps.hud.toast('Erst alle anderen Gebäude dieser Basis abreissen', 2.6); return; }
+    if (isFactory(rec)) cancelJob(rec, baseHere());
     // die Hälfte der Rohstoffe aller Stufen kommt zurück (keine Münzen)
     for (let i = 0; i <= rec.tier; i++) for (const [id, n] of Object.entries(tierOf(rec.t, i).items || {})) addItem(id, Math.floor(n / 2));
     // Inhalt des Behälters zurück ins Inventar; was nach dem Abriss eines Lagers nicht mehr hineinpasst, auch
@@ -375,7 +466,7 @@ export function createBase(deps) {
       for (const id of Object.keys(b.store)) { if (over <= 0) break; const n = Math.min(over, b.store[id]); addItem(id, n); b.store[id] -= n; over -= n; if (!b.store[id]) delete b.store[id]; }
     }
     if (!b.list.length) delete st.bases[key];
-    syncDeposits(); refreshStatus();
+    syncDeposits(); syncTransport(); refreshStatus();
     deps.effects.puff([c]);
     syncGrass();
     bus.emit('base', { kind: 'remove', t: rec.t });
@@ -439,6 +530,18 @@ export function createBase(deps) {
     return { x: fr.x + lx * c + lz * s, z: fr.z - lx * s + lz * c };
   }
 
+  /* Anschluss, den ein neues Gebäude hier bekäme („Förderband 9 m“), nur neu gerechnet, wenn sich die Lage ändert */
+  let linkKey = '', linkTxt = '', linkAt = 0;
+  function linkText(t, x, z, r) {
+    const k = [t, x.toFixed(2), z.toFixed(2), r.toFixed(2), recs().length].join(), now = performance.now();
+    if (k !== linkKey) { linkKey = k; linkAt = now + 220; linkTxt = ''; }
+    if (now < linkAt || !linkAt) return linkTxt;         // erst suchen, wenn der Umriss kurz stillsteht
+    linkAt = 0;
+    if (!recs().some((o) => T_(o).store)) return (linkTxt = 'ohne Lager');
+    const l = planLinks({ ...routeEnv([...recs(), { u: 1e9, t, tier: 0, x, z, r, d: freeDeposits(t, x, z, 1)[0]?.id }]), tries: 1 }).find((q) => q.u === 1e9);
+    return (linkTxt = !l ? '' : l.kind === 'drone' ? 'Fracht-Drohne zum Lager' : `${l.kind === 'pipe' ? 'Rohr' : 'Förderband'} ${Math.round(l.len)} m`);
+  }
+
   /* Ein Bild im Bau-Modus. input: { hit(id), held(id) }. Gibt die Anzeige für die Bau-Leiste zurück. */
   function buildFrame(dt, input) {
     const { hit, held } = input, K = deps.K;
@@ -467,7 +570,9 @@ export function createBase(deps) {
       const T = tierOf(sel.t || 'laterne', 0);
       if (!sel.t) { ghost.hide(); return buildFrame(0, { hit: () => false, held: () => false }); }
       let title = T.name;
-      if (c.ok && BUILDINGS[sel.t].machine) {
+      const way = c.ok && BUILDINGS[sel.t].machine ? linkText(sel.t, p.x, p.z, sel.rot) : '';
+      if (way) title += ' · ' + way;
+      if (c.ok && isMiner({ t: sel.t })) {
         const y = machineSetup(sel.t, p.x, p.z), dep = y.d ? depositById(deps.terrain(), y.d) : null;
         title += ' · ' + Object.entries(y.y).map(([id, v]) => `${RESOURCES[id].name} ${fmtRate(v * (T.rate || 1))}/min`).join(', ') + (dep ? ` (${richName(dep.rich)})` : '');
       }
@@ -515,18 +620,18 @@ export function createBase(deps) {
         note = free.length ? `${free.length} freie${free.length > 1 ? '' : 's'} Vorkommen im Baugebiet: ${[...new Set(free.map((d) => RESOURCES[DEPOSIT_TYPES[d.type].res].name))].join(', ')}`
           : B.machine === 'pump' ? 'Keine Gasquelle im Baugebiet · am Ufer fördert sie Wasser' : 'Kein freies Erzvorkommen im Baugebiet';
         void f;
-      }
-      cards.push({ t, cat: B.cat, icon: B.icon, name: T.name, desc: T.desc, level: T.level, lock, coins: T.coins || 0, items: T.items, ok: !lock && affordable(T),
+      } else if (B.needsStore && fr && !recs().some((r) => T_(r).store)) note = 'Braucht zuerst ein Lager in dieser Basis';
+      else if (B.machine === 'factory') note = recipesOf(t).map((id) => RESOURCES[id].name).join(', ');
+      cards.push({ t, cat: B.cat, icon: B.icon, name: T.name, desc: T.desc, level: T.level, lock, coins: T.coins || 0, items: T.items, ok: !lock && affordable(T), have,
         built: n, tiers: B.tiers.map((x) => x.name), power: T.power, size: B.size, note });
     }
     const m = mainInfo();
-    return { cards, cats: CATEGORIES, main: m && !m.done ? { name: m.T.name, from: m.from, desc: m.T.desc, coins: m.T.coins, items: m.T.items, why: m.why, level: m.T.level }
+    return { cards, cats: CATEGORIES, main: m && !m.done ? { name: m.T.name, from: m.from, desc: m.T.desc, coins: m.T.coins, items: m.T.items, why: m.why, level: m.T.level, have }
       : m?.done ? { done: true, name: m.name } : null, beaconOnly: !fr && !start, home: start, coins: coinCount(), level: lv };
   }
 
   /* ---------- Gewächshaus: wächst beim Spielen, mit [E] ernten ---------- */
   function tick(dt) {
-    world?.tick(dt);
     if (key && !grid(key, baseHere()).ok) return;            // ohne Strom wächst nichts
     for (const r of recs()) {
       const prod = tierOf(r.t, r.tier).prod;
@@ -559,10 +664,15 @@ export function createBase(deps) {
       const [w, d] = B.size, dd = Math.hypot(pos.x - r.x, pos.z - r.z);
       if (dd < Math.max(w, d) / 2 + 1.5 && dd < bestD) { best = r; bestD = dd; }
     }
+    if (best && (isFactory(best) || isTrade(best))) {
+      const m = machineState(best, b, grid(key, b));
+      if (use) { (isFactory(best) ? openFactory : openTerminal)(best); return ''; }
+      return `${K} ${T_(best).name} · ${m.why}`;
+    }
     if (best && BUILDINGS[best.t].machine) {
       const r = best, T = T_(r), m = machineState(r, b, grid(key, b)), buf = sumOf(r.buf || {});
       // Behälter von Hand leeren nur, wenn das Lager fehlt oder voll ist; sonst schaltet [E] die Maschine
-      const takeIt = buf > 0 && sumOf(b.store || {}) >= capOf(b);
+      const takeIt = buf > 0 && (sumOf(b.store || {}) >= capOf(b) || m.lamp === 'full');
       const what = Object.entries(r.y || {}).map(([id, v]) => `${RESOURCES[id].name} ${fmtRate(v * (T.rate || 1))}/min`).join(', ');
       if (use) {
         if (takeIt) {
@@ -596,21 +706,59 @@ export function createBase(deps) {
     }
     return '';
   }
-  /* Lager-Fenster: Inhalt anzeigen, Rohstoffe ins Inventar nehmen */
+  /* Lager-Fenster: Inhalt anzeigen, Rohstoffe ins Inventar nehmen oder einlagern */
   function openStorage() {
     const b = baseHere();
     if (!b) return;
-    const view = () => ({ cap: capOf(b), total: sumOf(b.store || {}), items: { ...(b.store || {}) } });
+    if (!b.store) b.store = {};
+    const done = () => { refreshStatus(); deps.saved('lager'); };
     deps.openStorage?.({
-      view,
+      view: () => ({ cap: capOf(b), total: sumOf(b.store), items: { ...b.store } }),
       take(id, n) {
-        const have = b.store?.[id] || 0, k = Math.min(have, n);
+        const k = Math.min(b.store[id] || 0, n);
         if (k <= 0) return;
         addItem(id, k); b.store[id] -= k; if (!b.store[id]) delete b.store[id];
         addXp(Math.ceil(k / XP.takePer));
         bus.emit('base', { kind: 'take', t: 'lager', n: k });
-        refreshStatus(); deps.saved('lager');
+        done();
       },
+      put(id, n) {
+        const k = Math.min(count(id), n, capOf(b) - sumOf(b.store));
+        if (k <= 0 || !takeItems({ [id]: k })) return;
+        b.store[id] = (b.store[id] || 0) + k;
+        done();
+      },
+    });
+  }
+  const toggleOn = (r) => { r.on = r.on === false; refreshStatus(); deps.saved('maschine'); };
+  /* Fenster einer Fabrik: Rezept wählen, ein- und ausschalten */
+  function openFactory(r) {
+    const b = baseHere();
+    deps.openFactory?.({
+      view() {
+        const T = T_(r), g = grid(key, b), m = machineState(r, b, g), store = b.store || {};
+        return { name: T.name, icon: BUILDINGS[r.t].icon, on: r.on !== false, why: m.why, lamp: m.lamp, power: T.power, use: g.use, supply: g.supply, rcp: r.rcp, job: r.job, prog: r.job ? r.k / RECIPES[r.job].time : 0,
+          cards: recipesOf(r.t).map((id) => ({ id, n: RECIPES[id].n, in: Object.entries(RECIPES[id].in).map(([k, n]) => ({ id: k, n, have: store[k] || 0 })), time: RECIPES[id].time / (T.speed || 1), have: store[id] || 0, manual: !!RECIPES[id].manual, price: PRICE[id] })) };
+      },
+      setRecipe(id) { if (r.rcp === id) return; r.rcp = id; if (r.job && id !== 'auto' && r.job !== id) cancelJob(r, b); refreshStatus(); deps.saved('maschine'); },
+      toggle: () => toggleOn(r),
+    });
+  }
+  /* Fenster des Terminals: was verkauft wird und wie viel im Lager bleibt */
+  function openTerminal(r) {
+    const b = baseHere();
+    deps.openTerminal?.({
+      view() {
+        const T = T_(r), g = grid(key, b), m = machineState(r, b, g), store = b.store || {}, seen = new Set([...Object.keys(store), ...Object.keys(r.sell)]);
+        for (const q of b.list) { if (isMiner(q)) Object.keys(q.y || {}).forEach((id) => seen.add(id)); if (isFactory(q)) recipesOf(q.t).forEach((id) => seen.add(id)); }
+        const made = new Set(b.list.filter(isFactory).flatMap((q) => recipesOf(q.t)));
+        return { name: T.name, on: r.on !== false, why: m.why, lamp: m.lamp, every: T.every, load: T.load, rate: earnRate(key), got: r.got || 0,
+          rows: GROUPS.flatMap((grp) => Object.keys(RESOURCES).filter((id) => RESOURCES[id].group === grp && PRICE[id] && seen.has(id) && (store[id] || made.has(id) || !(id in r.sell))))
+            .map((id) => ({ id, n: store[id] || 0, price: PRICE[id], sell: id in r.sell, keep: r.sell[id] ?? SELL_KEEP })) };
+      },
+      toggleSell(id) { if (id in r.sell) delete r.sell[id]; else r.sell[id] = SELL_KEEP; refreshStatus(); deps.saved('handel'); },
+      stepKeep(id) { if (!(id in r.sell)) return; r.sell[id] = KEEP_STEPS[(KEEP_STEPS.indexOf(r.sell[id]) + 1) % KEEP_STEPS.length]; refreshStatus(); deps.saved('handel'); },
+      toggle: () => toggleOn(r),
     });
   }
 
@@ -635,7 +783,7 @@ export function createBase(deps) {
     const goods = Object.entries(b?.store || {}).sort((a, c) => c[1] - a[1]).slice(0, 6).map(([id, n]) => ({ id, n }));
     return { key: k, name, home, here: k === key, main: home ? MAIN_TIERS[st.main].name : 'Basis-Bake', count: list.length, power: g.supply, use: g.use, ok: g.ok,
       store: capOf(b), stored: sumOf(b?.store || {}), goods, machines, run,
-      types: Object.entries(types).map(([n, c]) => ({ n, c })), harvest: list.reduce((a, r) => a + (r.p?.n || 0), 0) };
+      types: Object.entries(types).map(([n, c]) => ({ n, c })), earn: earnRate(k), harvest: list.reduce((a, r) => a + (r.p?.n || 0), 0) };
   }
 
   return {
@@ -650,6 +798,8 @@ export function createBase(deps) {
         for (const [k, b] of Object.entries(st.bases)) simBase(k, b, step);
         refreshStatus();
       }
+      const fr = world && frame();
+      if (fr && Math.hypot(focus.x - fr.x, focus.z - fr.z) < 600) { world.tick(dt, focus); transport?.tick(dt, focus); }
       machineFx(dt, focus);
     },
     /* Anzeige im HUD: Strom und Lager der Basis hier (null = keine Basis) */
@@ -658,7 +808,7 @@ export function createBase(deps) {
       const b = baseHere(), g = grid(key, b);
       let run = 0, machines = 0;
       for (const r of b?.list || []) if (BUILDINGS[r.t].machine) { machines++; if (machineState(r, b, g).run) run++; }
-      return { supply: g.supply, use: g.use, ok: g.ok, cap: capOf(b), total: sumOf(b?.store || {}), run, machines };
+      return { supply: g.supply, use: g.use, ok: g.ok, cap: capOf(b), total: sumOf(b?.store || {}), run, machines, earn: earnRate(key) };
     },
     /* Strom am Hof reicht? (Sammelmaschine an der Hütte) */
     homePowerOk: () => grid(deps.startKey(), st.bases[deps.startKey()]).ok,
@@ -678,12 +828,12 @@ export function createBase(deps) {
       }
       return -Infinity;
     },
-    /* feste Körper der Gebäude in der Nähe (Kästen wie bei der Hütte) */
+    /* feste Körper der Gebäude und Förderbänder in der Nähe (Kästen wie bei der Hütte) */
     solidsNear(p) {
-      if (!world || !world.solids.length) return null;
+      if (!allSolids.length) return null;
       const fr = frame();
       if (fr && Math.hypot(p.x - fr.x, p.z - fr.z) > fr.radius + 20) return null;
-      return world.solids;
+      return allSolids;
     },
     near(p) { const fr = frame(); return !!fr && Math.hypot(p.x - fr.x, p.z - fr.z) < fr.radius + 10; },
     hasBase: () => !!frame(),
@@ -693,7 +843,7 @@ export function createBase(deps) {
       const b = d?.base;
       st.main = Math.max(0, Math.min(MAIN_TIERS.length - 1, Math.floor(b?.main || 0)));
       st.next = Math.max(1, Math.floor(b?.next || 1));
-      st.bases = {};
+      st.bases = {}; earned.clear();
       if (b?.bases && typeof b.bases === 'object') {
         for (const [k, v] of Object.entries(b.bases)) {
           const nums = (o) => { const out = {}; if (o && typeof o === 'object') for (const [id, n] of Object.entries(o)) if (RESOURCES[id] && Number.isFinite(+n) && +n > 0) out[id] = +n; return out; };
@@ -701,7 +851,9 @@ export function createBase(deps) {
           const list = (v?.list || []).filter((r) => BUILDINGS[r?.t] && [r.x, r.z, r.r].every(Number.isFinite))
             .map((r) => {
               const rec = { u: Math.floor(r.u) || st.next++, t: r.t, tier: Math.max(0, Math.min(maxTier(r.t), Math.floor(r.tier || 0))), x: r.x, z: r.z, r: r.r, ...(r.p ? { p: { n: Math.max(0, Math.floor(r.p.n || 0)), t: +r.p.t || 0 } } : {}) };
-              if (BUILDINGS[r.t].machine) Object.assign(rec, { res: RESOURCES[r.res] ? r.res : 'eisen', y: nums(r.y), on: r.on !== false, buf: ints(r.buf), acc: nums(r.acc), tx: +r.tx || 0, ...(typeof r.d === 'string' ? { d: r.d } : {}) });
+              if (!isMiner(r) && BUILDINGS[r.t].machine) Object.assign(rec, { on: r.on !== false }, factoryRestore(r));
+              else if (BUILDINGS[r.t].machine) Object.assign(rec, { res: RESOURCES[r.res] ? r.res : 'eisen', y: nums(r.y), on: r.on !== false, buf: ints(r.buf), acc: nums(r.acc), tx: +r.tx || 0, ...(typeof r.d === 'string' ? { d: r.d } : {}) });
+              if (rec.y && BUILDINGS[r.t].machine === 'drill') rec.y = withSand(r.t, rec.res, rec.y[rec.res] || 1);       // Bohrer aus Spielständen vor 4.32
               return rec;
             });
           if (list.length) st.bases[k] = { list, store: ints(v.store) };
@@ -711,13 +863,14 @@ export function createBase(deps) {
       sel.t = null; ghost.hide();
     },
     /* nur zum Testen (?dev): Gebäude ohne Kosten und Prüfung aufstellen, Prüfung einer Lage abfragen */
-    debug: () => ({ st, key, start, world, depo }),
-    devSim: (sec) => { for (const [k, b] of Object.entries(st.bases)) simBase(k, b, sec); refreshStatus(); },
+    debug: () => ({ st, key, start, world, depo, transport }),
+    devSim: (sec) => { for (let s = 0; s < sec; s++) for (const [k, b] of Object.entries(st.bases)) simBase(k, b, 1); refreshStatus(); },
+    devOpen(rec) { if (isFactory(rec)) openFactory(rec); else if (isTrade(rec)) openTerminal(rec); else openStorage(); },
     devPlace(t, x, z, r = 0, tier = 0) {
       const base = st.bases[key] || (st.bases[key] = { list: [] });
       const rec = { u: st.next++, t, tier, x, z, r };
-      if (BUILDINGS[t].machine) Object.assign(rec, machineSetup(t, x, z), { on: true, buf: {}, acc: {} });
-      base.list.push(rec); clearFlora(t, x, z, r); ensureWorld().add(rec, false); syncDeposits(); refreshStatus(); syncGrass();
+      if (BUILDINGS[t].machine) Object.assign(rec, { on: true }, machineSetup(t, x, z));
+      base.list.push(rec); clearFlora(t, x, z, r); ensureWorld().add(rec, false); syncDeposits(); syncTransport(); refreshStatus(); syncGrass();
       return rec;
     },
     devCheck: (t, x, z, r) => check(t, x, z, r),

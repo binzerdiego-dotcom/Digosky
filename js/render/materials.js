@@ -142,6 +142,10 @@ export const MAT = {
   moss: () => get('moss', () => new THREE.MeshPhysicalMaterial({ color: 0x3f5a1e, roughness: 1, sheen: 1, sheenColor: new THREE.Color(0x9fbf5a), sheenRoughness: 0.8 })),
   plant: (color = 0x4b7a2a) => get(`plant${hex(color)}`, () =>
     surface(new THREE.MeshStandardMaterial({ color, roughness: 0.75, side: THREE.DoubleSide }), { wear: 0, variation: 0.15, grime: 0 })),
+  /* Lack mit Ecken-Farben für bewegte Teile aus einem Stück (shapes.js, fuse) */
+  vertex: () => get('vertex', () =>
+    surface(new THREE.MeshPhysicalMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.42, metalness: 0.3, clearcoat: 0.3, clearcoatRoughness: 0.35 }),
+      { wear: 0.5, edgeColor: 0xb9bcc0, edgeMetal: 0.9, variation: 0.05, grime: 0 })),
   /* Leuchtfläche (Lampen, Düsen, Anzeigen) – strahlt selbst */
   glow: (color, strength = 2.5) => get(`glow${hex(color)}${strength}`, () => new THREE.MeshStandardMaterial({ color: 0x000000, emissive: color, emissiveIntensity: strength, roughness: 0.4 })),
 };
