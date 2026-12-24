@@ -19,6 +19,7 @@ import { ruinSite, RUIN_RADIUS, CELL, cellN } from './ruins.js';
 import { cellsAround, cellDir, tangentBasis } from './sphere.js';
 import { inOutpost } from './outpost.js';
 import { inDeposit } from './deposits.js';
+import { inCrash } from './crashsite.js';
 import { makeBarkTexture, makeLeafTexture, makeNeedleTexture } from '../render/textures.js';
 import { createSectored } from '../render/sectors.js';
 import { createExoKinds, exofloraTick } from './exoflora.js';
@@ -301,7 +302,12 @@ export function createVegetation(scene, terrain) {
     const r = rng(mixSeed(seed, c.face, c.i, c.j, 3)), trees = [];
     // feste Nummer je Pflanze: Zelle × 2048 + laufende Nummer (bleibt gleich, solange die Verteilung gleich bleibt)
     const idBase = ((c.face * N + c.i) * N + c.j) * 2048;
-    const add = (P, s, rot, kind) => trees.push(P.x, P.y, P.z, D[0], D[1], D[2], s, rot, kind, idBase + trees.length / S);
+    // An der Absturzstelle (Prompt 18) fehlen die Pflanzen, ihre Nummer bleibt aber vergeben (gefällte Bäume alter Welten)
+    let no = 0;
+    const add = (P, s, rot, kind) => {
+      if (!inCrash(terrain, P, 2)) trees.push(P.x, P.y, P.z, D[0], D[1], D[2], s, rot, kind, idBase + no);
+      no++;
+    };
     const ruin = ruinSite(terrain, c.face, c.i, c.j);           // in Ruinen wachsen keine Bäume
     const blocked = (p) => (ruin && Math.hypot(p.x - ruin.p.x, p.y - ruin.p.y, p.z - ruin.p.z) < RUIN_RADIUS) || inOutpost(terrain, p, 3) || inDeposit(terrain, p, 1.5);
     for (let i = 0; i < (flora.trees ? 420 : 0); i++) {

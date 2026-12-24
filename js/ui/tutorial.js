@@ -9,11 +9,11 @@ import { count } from '../player/inventory.js';
 import { RESOURCES } from '../world/resources.js';
 
 const $ = (id) => document.getElementById(id);
-const keys = (t) => t.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])).replace(/\[([^\]]+)\]/g, '<kbd>$1</kbd>');
+const keys = (t) => t.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])).replace(/\[([^\]]+)\]([.,:;!?]?)/g, '<span class="kb"><kbd>$1</kbd>$2</span>');
 const card = $('hud-tut');
 let shown = false, cardKey = '', chipKey = '', doneT = 0, nextCard = null;
 
-/* c = { key, eye, n, total, title, text, cost, k, foot } oder null (ausblenden). Wechselt der Schritt, während
+/* c = { key, eye, n, total, count, title, text, cost, have, k, foot, main } oder null (ausblenden). have(id) = Vorrat (sonst Inventar). Wechselt der Schritt, während
    die Haken-Animation läuft, kommt der neue erst danach. */
 export function setCard(c) {
   if (doneT > 0) { nextCard = c; return; }
@@ -23,21 +23,23 @@ export function setCard(c) {
   if (c.key !== cardKey) {
     cardKey = c.key; chipKey = null;
     $('tut-eye').textContent = c.eye;
-    $('tut-count').textContent = c.total ? `${c.n} / ${c.total}` : '';
     $('tut-dots').innerHTML = c.total ? Array.from({ length: c.total }, (_, i) => `<i class="${i < c.n - 1 ? 'ok' : i === c.n - 1 ? 'now' : ''}"></i>`).join('') : '';
     $('tut-title').textContent = c.title;
-    $('tut-foot').textContent = c.foot || '';
-    card.classList.toggle('mission', !c.total);
+    card.classList.toggle('mission', !c.total); card.classList.toggle('story', !!c.main);
     card.classList.remove('done', 'enter'); void card.offsetWidth; card.classList.add('enter');
   }
+  const cnt = c.total ? `${c.n} / ${c.total}` : c.count || '', stock = c.have || count;
+  if ($('tut-count').textContent !== cnt) $('tut-count').textContent = cnt;
   const txt = keys(c.text);
+  const ft = keys(c.foot || '');
+  if ($('tut-foot').dataset.t !== ft) { $('tut-foot').dataset.t = ft; $('tut-foot').innerHTML = ft; }
   if ($('tut-text').dataset.t !== txt) { $('tut-text').dataset.t = txt; $('tut-text').innerHTML = txt; }
   // Kosten: Chips mit Symbol und „Vorrat / gebraucht“, grün sobald genug da ist
-  const ck = c.cost ? Object.entries(c.cost).map(([id, n]) => id + Math.min(count(id), n) + '/' + n).join(',') : '';
+  const ck = c.cost ? Object.entries(c.cost).map(([id, n]) => id + Math.min(stock(id), n) + '/' + n).join(',') : '';
   if (ck !== chipKey) {
     chipKey = ck;
     $('tut-chips').innerHTML = c.cost ? Object.entries(c.cost).map(([id, n]) => {
-      const have = Math.min(count(id), n);
+      const have = Math.min(stock(id), n);
       return `<span class="chip-res${have >= n ? ' ok' : ''}" title="${RESOURCES[id].name}">${resourceIcon(id, 20)}<b>${have}/${n}</b></span>`;
     }).join('') : '';
   }
@@ -69,6 +71,11 @@ export function setGoal(g) {
   if (!goalOn) { el.hidden = false; goalOn = true; }
   if (g.name !== goalName) { goalName = g.name; $('goal-name').textContent = g.name; }
   $('goal-dist').textContent = fmt(g.dist);
+  // Läge die Markierung hinter der Karte, rückt sie als Pfeil an deren rechten Rand
+  if (card.classList.contains('on')) {
+    const c = card.getBoundingClientRect();
+    if (g.x < c.right + 14 && g.y > c.top - 12 && g.y < c.bottom + 16) g = { ...g, x: c.right + 34, off: true, angle: 180 };
+  }
   el.classList.toggle('off', !!g.off);
   // ganz nah: Markierung wird durchsichtig, damit sie das Ding nicht verdeckt
   el.style.opacity = g.dist < 3.5 && !g.off ? Math.max(0.25, (g.dist - 1.5) / 2).toFixed(2) : '';

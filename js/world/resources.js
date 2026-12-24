@@ -18,6 +18,7 @@ export const RESOURCES = {
   quarz: { name: 'Quarz', group: 'Kristalle', icon: 'crystal', color: '#cfd9e6', hi: '#ffffff' },
   edelstein: { name: 'Edelstein', group: 'Kristalle', icon: 'gem', color: '#d23f78', hi: '#ffc2dc' },
   kristall: { name: 'Energiekristall', group: 'Kristalle', icon: 'crystal', color: '#5b8cff', hi: '#d6e4ff' },
+  cyber: { name: 'Cyberkristall', group: 'Kristalle', icon: 'crystal', color: '#0fa8a0', hi: '#c8fff8' },      // nur an der Absturzstelle (Prompt 18)
   lumen: { name: 'Lumenit', group: 'Kristalle', icon: 'gem', color: '#2fd8c8', hi: '#c8fff6' },
   obsidian: { name: 'Obsidian', group: 'Kristalle', icon: 'shard', color: '#2a2433', hi: '#9a8cc0' },
   stein: { name: 'Stein', group: 'Gestein', icon: 'rock', color: '#8d8880', hi: '#c9c4ba' },
@@ -108,7 +109,7 @@ export function rollYield(list, size, r) {
    ihre Zutaten: Erz → Barren etwa × 1,5, Barren → Ware etwa × 1,5. */
 export const PRICE = {
   eisen: 4, kupfer: 5, gold: 14, titan: 12, schwefel: 3,
-  quarz: 6, edelstein: 25, kristall: 18, lumen: 22, obsidian: 9,
+  quarz: 6, edelstein: 25, kristall: 18, cyber: 16, lumen: 22, obsidian: 9,
   stein: 1, sand: 1, marmor: 3, eis: 2, gas: 4, wasser: 1,
   holz: 2, harz: 3, fasern: 2, moos: 1, beeren: 4, sporen: 3, leuchtsaft: 6, korn: 3, melone: 11, safran: 26,
   eisenbarren: 12, kupferbarren: 15, goldbarren: 42, titanbarren: 38, glas: 5, treibstoff: 14, kunststoff: 17, naehrloesung: 8,

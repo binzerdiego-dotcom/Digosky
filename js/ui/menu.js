@@ -134,6 +134,7 @@ export function showPause(v) {
   $('btn-tut-skip').hidden = !tut || !tut.active;
   $('btn-tut-restart').hidden = !tut || tut.active;
   $('btn-bases').hidden = !handlers?.bases || !w;
+  $('btn-log').hidden = !handlers?.logbook || !w;
   $('btn-resume').focus({ preventScroll: true });
 }
 export const menuOpen = () => !menu.hidden;
@@ -148,7 +149,7 @@ export function menuTick() {
   $('menu-keys').innerHTML = `<span><kbd>${ok}</kbd> Auswählen</span><span><kbd>${back}</kbd> Zurück</span>`;
 }
 
-/* handlers: { play(worldId), resume(), quit(), settings(btn), tutorial() → { active }, tutSkip(), tutRestart(), bases() } */
+/* handlers: { play(worldId), resume(), quit(), settings(btn), tutorial() → { active }, tutSkip(), tutRestart(), bases(), logbook() } */
 export function initMenu(h) {
   handlers = h;
   $('btn-continue').onclick = () => { const w = lastWorld(); if (w) handlers.play(w.id); };
@@ -185,5 +186,6 @@ export function initMenu(h) {
   $('btn-tut-restart').onclick = () => { handlers.tutRestart(); handlers.resume(); };
   $('btn-settings').onclick = () => handlers.settings();
   $('btn-bases').onclick = () => handlers.bases?.();
+  $('btn-log').onclick = () => handlers.logbook?.();
   $('btn-quit').onclick = () => handlers.quit();
 }

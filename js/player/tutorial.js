@@ -1,23 +1,21 @@
 /* Tutorial (Prompt 15): freundliche Hinweise am Rand und Markierungen in der Welt, Schritt für Schritt vom ersten
-   Umsehen bis zur ersten verdienten Münze. Endet mit der Mission „Schiff finden“.
+   Umsehen bis zur ersten verdienten Münze. Danach übernehmen die Missionen (js/player/missions.js).
    Jeder Schritt prüft selbst, ob er geschafft ist (Bewegung messen, Zustand des Hofs, Level, Münzen). Beim Neustart
    werden Schritte, die schon erfüllt sind (Hütte repariert …), ohne Anzeige übersprungen.
    Belohnungen kommen aus den Taten selbst (EP fürs Sammeln, Bauen …); am Ende gibt es Startgeld.
-   Überspringen schaltet alles frei, was das Tutorial gegeben hätte: Werkzeug, Level 2, Startgeld, Mission.
-   Gespeichert in der Welt als tut: { step, done, rewarded, mission }. */
+   Überspringen schaltet alles frei, was das Tutorial gegeben hätte: Werkzeug, Level 2, Startgeld.
+   Gespeichert in der Welt als tut: { step, done, rewarded }. */
 import { bus } from '../core/bus.js';
 import { HUT_STEPS } from '../world/hut.js';
 import { TOOLS_COST, BED_COST, COLLECTOR_COST, GROW_TIME } from './camp.js';
 import { level, xpTotal, xpFor, ensureXp, addCoins } from './progress.js';
 
 export const START_COINS = 50;               // Startgeld am Ende des Tutorials
-const MISSION = { id: 'schiff', title: 'Schiff finden',
-  text: 'Ohne Raumschiff kommst du nicht von diesem Planeten weg. Sieh dich in der Gegend um – irgendwo muss eins zu finden sein.' };
 
 /* deps: { foot, camp, K(aktion), padUsed(), view (js/ui/tutorial.js), sounds: { step(), mission() } } */
 export function createTutorial(deps) {
   const { foot, camp, K } = deps;
-  const t = { step: 0, done: true, rewarded: true, mission: null };
+  const t = { step: 0, done: true, rewarded: true };
   const acc = { v: 0, yaw: null, pos: null, items: 0, earned: 0 };
   const resetAcc = () => { acc.v = 0; acc.yaw = null; acc.pos = null; acc.items = 0; acc.earned = 0; };
 
@@ -70,10 +68,9 @@ export function createTutorial(deps) {
   function finish() {
     t.done = true; t.step = TOTAL;
     deps.view.cardDone();
-    if (!t.rewarded) { t.rewarded = true; addCoins(START_COINS); }
-    if (!t.mission) {
-      t.mission = MISSION.id;
-      deps.view.banner('Neue Mission', MISSION.title, 'Tutorial geschafft · +' + START_COINS + ' Münzen Startgeld', 'mission');
+    if (!t.rewarded) {
+      t.rewarded = true; addCoins(START_COINS);
+      deps.view.banner('Tutorial geschafft', 'Du bist angekommen', '+' + START_COINS + ' Münzen Startgeld', 'mission');
       deps.sounds.mission();
     }
     bus.emit('tutorial', { kind: 'done' });
@@ -92,11 +89,7 @@ export function createTutorial(deps) {
     active: () => !t.done,
     /* Jedes Bild zu Fuss (playing = nicht pausiert) */
     tick(dt, playing) {
-      if (t.done) {
-        // nach dem Tutorial: Mission als ruhige Karte (ohne Schritte)
-        deps.view.setCard(t.mission === MISSION.id ? { key: 'm-' + MISSION.id, eye: 'Mission', title: MISSION.title, text: MISSION.text } : null);
-        return;
-      }
+      if (t.done) return;                  // danach zeigt die Karte die Missionen
       const s = STEPS[t.step];
       const k = playing ? Math.max(0, Math.min(1, s.check(dt))) : lastK;
       lastK = k;
@@ -124,9 +117,9 @@ export function createTutorial(deps) {
       const s = d?.tut;
       if (s) {
         t.step = Math.max(0, Math.min(TOTAL, Math.floor(+s.step || 0)));
-        t.done = !!s.done || t.step >= TOTAL; t.rewarded = !!s.rewarded; t.mission = typeof s.mission === 'string' ? s.mission : null;
-      } else if (d) { t.step = TOTAL; t.done = true; t.rewarded = true; t.mission = null; }
-      else { t.step = 0; t.done = false; t.rewarded = false; t.mission = null; }
+        t.done = !!s.done || t.step >= TOTAL; t.rewarded = !!s.rewarded;
+      } else if (d) { t.step = TOTAL; t.done = true; t.rewarded = true; }
+      else { t.step = 0; t.done = false; t.rewarded = false; }
       resetAcc(); lastK = 0;
     },
   };

@@ -106,3 +106,10 @@ Stil in `css/style.css`, alle Farben und Masse als Variablen in `:root`.
   Fenster dahinter, es ist immer nur eines sichtbar. Tastenhilfen zeigen das zuletzt benutzte Gerät.
 - **Hauptmenü:** Marke und Knöpfe links über einem weichen dunklen Verlauf, rechts die bewegte Szene
   (Aussenposten mit Schiff, langsame Kamerafahrt). Fusszeile mit Version und Tastenhilfe.
+- **Texte in Missionen:** kurz und gesprochen. Ein Funkspruch hat höchstens zwei, drei Sätze, die Missionskarte einen
+  klaren Auftrag („Was tun, womit, wo“). Keine Textwände, keine Erklärfenster.
+- **Funk** (`js/ui/radio.js`): kleine Glas-Karte rechts unten mit Porträt, der Text wird getippt; das Spiel läuft weiter.
+- **Gespräche** (`js/ui/talk.js`): breites Fenster am unteren Rand mit grossem Porträt, höchstens drei Antworten. Die Szene
+  dahinter bleibt sichtbar, das Spiel steht still.
+- **Porträts** (`js/ui/portraits.js`): eigenes SVG mit weichen Verläufen und Streiflicht, 96 × 96, bewegter Mund bzw. Welle
+  beim Sprechen. Keine Fotos, keine fremden Vorlagen.

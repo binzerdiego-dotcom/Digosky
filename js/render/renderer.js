@@ -170,6 +170,10 @@ function setKeyDir(dir) {
 }
 
 /* Himmel und Licht für das aktuelle Bild: Tageszeit (Sonne, Mond, Sterne) aus dem Tageszyklus, Kamera in Welt-Koordinaten */
+/* Wie tief steht die Kamera im Dunkeln (0 = draussen, 1 = in der Höhle)? */
+let indoor = 0, indoorWant = 0;
+export function setIndoor(k) { indoorWant = k; }
+
 export function updateSky(day, dt) {
   const A = ATMO;
   A.center.set(planetW.x - origin.x, planetW.y - origin.y, planetW.z - origin.z);
@@ -211,6 +215,9 @@ export function updateSky(day, dt) {
   scene.environmentIntensity = 0.75 * gloom * airFill;
   // Belichtung: nachts heller stellen (wie ein Auge, das sich an die Dunkelheit gewöhnt), unter dunklen Wolken etwas
   renderer.toneMappingExposure = THREE.MathUtils.lerp(1.5, 0.33, dayness) * (1 + 0.35 * overcast + 0.25 * A.cloudP.w);
+  // In einer Höhle gewöhnt sich das Auge langsam an die Dunkelheit (draussen vor dem Eingang wird es dann gleissend hell)
+  indoor += (indoorWant - indoor) * Math.min(1, dt * 1.6);
+  if (indoor > 0.003) renderer.toneMappingExposure += Math.max(0, 0.95 - renderer.toneMappingExposure) * indoor;
   // Himmelskörper sind immer voll von der Sonne beschienen: bei Tag (kleine Belichtung) heller zeichnen
   SKYB.gain.value = THREE.MathUtils.clamp(0.62 / renderer.toneMappingExposure, 1, 2.2);
 

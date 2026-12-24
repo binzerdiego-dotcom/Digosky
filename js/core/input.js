@@ -61,6 +61,7 @@ export const ACTIONS = [
   // Beide
   { id: 'camera', label: 'Kamera: Ich-Sicht bzw. Cockpit / Verfolger', group: 'Allgemein', states: ['foot', 'ship', 'build'], keys: ['KeyV'], pad: 'B11' },
   { id: 'interact', label: 'Interagieren / Ein- und Aussteigen', group: 'Allgemein', states: ['foot', 'ship'], keys: ['KeyE'], pad: 'B2' },
+  { id: 'log', label: 'Logbuch', group: 'Allgemein', states: ['foot', 'ship', 'build'], keys: ['KeyJ'], pad: null },
   { id: 'map', label: 'Sternenkarte', group: 'Allgemein', states: ['foot', 'ship', 'map'], keys: ['KeyM'], pad: 'B8' },
   { id: 'zoomIn', label: 'Kamera näher', group: 'Allgemein', states: ['foot', 'ship', 'build'], keys: ['WheelUp'], pad: 'B12' },
   { id: 'zoomOut', label: 'Kamera weiter weg', group: 'Allgemein', states: ['foot', 'ship', 'build'], keys: ['WheelDown'], pad: null },

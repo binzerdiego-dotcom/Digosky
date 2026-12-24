@@ -38,6 +38,7 @@ export const tradeOpen = () => !screen.hidden;
 
 export function initTrade() {
   $('btn-trade-close').onclick = () => closeScreen(screen);
+  screen.addEventListener('reshow', () => render());
   $('trade-list').addEventListener('click', (e) => {
     const b = e.target.closest('[data-sell]');
     if (!b || !sellFn) return;

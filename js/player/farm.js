@@ -5,6 +5,7 @@
    fed (diese Saat ist gedüngt). Nach der Ernte wird von selbst neu gesät. Reifes wartet, bis geerntet wird.
    Erntemaschine: job (Nummer des Felds, zu dem der Gleiter unterwegs ist, oder null), k (Sekunden seit dem Start),
    load (was der Gleiter trägt), buf (Behälter an der Station, geht wie bei den Bohrern ins Lager). */
+import { bus } from '../core/bus.js';
 import { RESOURCES } from '../world/resources.js';
 import { BUILDINGS, tierOf } from './buildings.js';
 import { CROPS, FEED, cropsFor } from './crops.js';
@@ -87,7 +88,7 @@ export function runHarvester(r, b, step, ok, log) {
     if (before < done && r.k >= done && f && isCrop(f) && f.g >= 1) {
       const n = harvestOf(r, f);
       r.load = { [f.crop]: n };
-      if (log) { log.made[f.crop] = (log.made[f.crop] || 0) + n; log.harvests++; }
+      if (log) { log.made[f.crop] = (log.made[f.crop] || 0) + n; log.harvests++; } else bus.emit('base', { kind: 'harvest', t: f.t, n, auto: true });
       sow(f, b.store, log);
     }
     if (r.k >= P.all - 1e-6) {

@@ -383,7 +383,7 @@ export function createBase(deps) {
     const g = deps.grass?.();
     if (!g?.setHoles) return;
     const dh = depo ? depo.list().map((d) => obb(d.x, d.z, 0, DEPOSIT_R * 0.8, DEPOSIT_R * 0.8, deps.terrain().heightAt(d.x, d.z))) : [];
-    g.setHoles([...(world ? world.holes() : []), ...(start && deps.hut() ? deps.hut().holes() : []), ...dh]);
+    g.setHoles([...(world ? world.holes() : []), ...(start && deps.hut() ? deps.hut().holes() : []), ...(start && deps.crash() ? deps.crash().holes() : []), ...dh]);
   }
   /* Planet betreten (oder Spielstand geladen): Gebäude dieses Planeten aufstellen */
   function attach(k, isStart) {
@@ -974,6 +974,9 @@ export function createBase(deps) {
     /* Strom am Hof reicht? (Sammelmaschine an der Hütte) */
     homePowerOk: () => grid(deps.startKey(), st.bases[deps.startKey()]).ok,
     deposits: () => depo?.list() || [],
+    /* Vorrat (Inventar und Lager hier), damit bezahlen, Gebäude einer Art in allen Basen (Prompt 18) */
+    have, pay: (items) => pay({ items }),
+    buildings: (t) => Object.values(st.bases).reduce((n, b) => n + b.list.filter((r) => r.t === t).length, 0),
     get selected() { return sel.t; },
     select(t) { sel.t = t; sel.armed = null; const fr = frame(); if (fr && sel.grid) sel.rot = fr.rot + Math.round(wrapA(deps.foot.p.yaw - fr.rot + Math.PI) / STEP_ROT) * STEP_ROT; else sel.rot = deps.foot.p.yaw + Math.PI; },
     clear() { sel.t = null; sel.armed = null; ghost.hide(); },

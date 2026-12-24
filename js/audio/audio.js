@@ -444,6 +444,30 @@ export function stepDone() { notes([[784, 0, 0.06], [1175, 0.09, 0.06]], 0.18); 
 /* Neue Mission: tiefer, feierlicher Dreiklang */
 export function missionSound() { notes([[392, 0, 0.07], [494, 0.18, 0.07], [587, 0.36, 0.08], [784, 0.56, 0.07]], 0.5); }
 
+/* Etwas gefunden oder entdeckt (Prompt 18): zwei helle, offene Quinten */
+export function findSound() { notes([[659, 0, 0.05], [988, 0.1, 0.06], [1319, 0.22, 0.05], [1976, 0.24, 0.02]], 0.4); }
+/* Funk (Prompt 18): Knacken und kurzes Rauschen beim Öffnen des Kanals */
+export function radioOpen() {
+  if (!ctx || !active) return;
+  const now = ctx.currentTime, s = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = gain(0);
+  s.buffer = beds.white; s.loop = true; bp.type = 'bandpass'; bp.frequency.value = 2100; bp.Q.value = 0.8;
+  s.connect(bp); bp.connect(g); g.connect(master);
+  g.gain.setValueAtTime(0.11, now); g.gain.setTargetAtTime(0.03, now + 0.03, 0.03); g.gain.setTargetAtTime(0, now + 0.26, 0.04);
+  s.start(now); s.stop(now + 0.6);
+  notes([[1480, 0.02, 0.035], [1110, 0.1, 0.035]], 0.04, 'triangle');
+}
+/* Stimme im Funk: kurze, gefilterte Silben statt Sprache; Nara wärmer, der Bordcomputer klar und gleichmässig */
+export function radioBlip(who) {
+  if (!ctx || !active) return;
+  const now = ctx.currentTime, lib = who === 'libelle', o = ctx.createOscillator(), bp = ctx.createBiquadFilter(), g = gain(0);
+  const f = lib ? 520 * Math.pow(2, Math.floor(Math.random() * 3) * 2 / 12) : 215 + Math.random() * 75;
+  o.type = lib ? 'sine' : 'sawtooth'; o.frequency.setValueAtTime(f, now); if (!lib) o.frequency.linearRampToValueAtTime(f * (0.86 + Math.random() * 0.3), now + 0.07);
+  bp.type = 'bandpass'; bp.frequency.value = lib ? 900 : 750 + Math.random() * 900; bp.Q.value = lib ? 0.5 : 2.2;
+  o.connect(bp); bp.connect(g); g.connect(master);
+  g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(lib ? 0.035 : 0.075, now + 0.012); g.gain.setTargetAtTime(0, now + 0.04, 0.018);
+  o.start(now); o.stop(now + 0.18);
+}
+
 /* ---------- Maschinen (Prompt 17a) ----------
    Brummen der nächsten laufenden Maschine: tiefer Motor (zwei Sägezähne durch einen Tiefpass) und Mahlen
    (braunes Rauschen, im Takt der Bohrschnecke lauter und leiser). level 0..1 (Nähe × Laufen). */

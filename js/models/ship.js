@@ -3,7 +3,9 @@
    Dreibein-Fahrwerk und Positionslichter. Gebaut nur aus Baukasten-Formen und -Materialien.
    Nase zeigt nach -Z, Rumpfmitte im Ursprung, Fahrwerk-Füsse bei y = -1.25.
    Für die Cockpit-Kamera (09a) gibt es eine eigene Gruppe mit Armaturenbrett, Anzeigen und Kanzelbogen;
-   Rumpf, Glaskanzel, Mittelsteg und Antenne (exterior) werden dann ausgeblendet (man sitzt ja darin). */
+   Rumpf, Glaskanzel, Mittelsteg und Antenne (exterior) werden dann ausgeblendet (man sitzt ja darin).
+   Jedes Teil hat einen Namen (rumpf, kanzel, fluegel-links, gondel-rechts …): das Wrack (js/models/wreck.js) baut
+   daraus das abgestürzte Schiff. */
 import * as THREE from 'three';
 import { lathe, extrude, softCylinder, tube, ring, roundedBox, capsule } from '../render/shapes.js';
 import { MAT } from '../render/materials.js';
@@ -23,8 +25,10 @@ function finPoints() { return [[0, 0], [0.35, 0], [1.55, 1.45], [1.6, 1.75], [1.
 
 export function buildShipModel() {
   const g = new THREE.Group();
+  let part = 'rumpf';                               // Name des Teils, zu dem die nächsten Formen gehören
+  const LR = (side) => (side < 0 ? '-links' : '-rechts');
   const add = (geo, mat, x = 0, y = 0, z = 0, parent = g) => {
-    const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m;
+    const m = new THREE.Mesh(geo, mat); m.name = part; m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m;
   };
   const hull = MAT.paint(HULL), accent = MAT.paint(ACCENT, { rough: 0.35 }), trim = MAT.dark(TRIM), metal = MAT.metal();
 
@@ -33,6 +37,7 @@ export function buildShipModel() {
     [0.88, 2.6], [0.6, 3.5], [0.3, 4.08], [0.08, 4.3], [0, 4.32]], 40));
   body.scale(1, 0.8, 1);
   const bodyM = add(body, hull);
+  part = 'band';
   // Zierband hinter der Kanzel und Bauchwanne in dunkel
   add(new THREE.TorusGeometry(1.125, 0.055, 10, 56).scale(1, 0.8, 1), accent, 0, 0, 0.35);
   const belly = roundedBox(1.3, 0.35, 4.2, 0.16); add(belly, trim, 0, -0.78, 0.2);
@@ -40,15 +45,18 @@ export function buildShipModel() {
   // Kanzel: Glas mit Rahmen und Mittelsteg
   const canopy = new THREE.SphereGeometry(0.78, 40, 20, 0, Math.PI * 2, 0, Math.PI * 0.52).scale(0.82, 0.62, 1.85);
   const exterior = [];
+  part = 'kanzel';
   const glassM = add(canopy, MAT.glass(0x8fd0ff, 0.42), 0, 0.42, -1.55); glassM.castShadow = false;
   exterior.push(bodyM, glassM, add(tube([[0, 0.9, -2.95], [0, 0.95, -1.9], [0, 0.93, -0.9], [0, 0.72, -0.2]], 0.045), trim));
 
   // Flügel (dick genug für runde Kanten), leichte V-Stellung, orange Spitzen
   for (const side of [-1, 1]) {
+    part = 'fluegel' + LR(side);
     const w = extrude(wingPoints(side), 0.24, 0.08).rotateX(Math.PI / 2);
     const wing = add(w, hull, 0, -0.32, -0.2);
     wing.rotation.z = side * 0.07;
     add(capsule(0.16, 1.1).rotateX(Math.PI / 2), accent, side * 4.25, -0.02, 1.4);                    // orange Spitze
+    part = 'licht' + LR(side);
     // Positionslicht an der Flügelspitze (rot links, grün rechts)
     add(new THREE.SphereGeometry(0.07, 12, 8), MAT.glow(side < 0 ? 0xff3a2a : 0x3aff6a, 4), side * 4.25, -0.02, 0.83).castShadow = false;
   }
@@ -58,6 +66,7 @@ export function buildShipModel() {
   const glows = [];
   for (const side of [-1, 1]) {
     const x = side * 1.42, y = -0.12, z = 2.0;
+    part = 'gondel' + LR(side);
     add(alongZ(lathe([[0.3, -1.75], [0.4, -1.62], [0.47, -1.3], [0.52, -0.6], [0.53, 0.4], [0.5, 1.15], [0.44, 1.5], [0.4, 1.58]], 32)), hull, x, y, z);
     add(ring(0.42, 0.06), metal, x, y, z - 1.6).rotation.x = Math.PI / 2;
     add(new THREE.CircleGeometry(0.4, 28), MAT.dark(0x15191d), x, y, z - 1.55).rotation.y = Math.PI;      // Ansaugöffnung
@@ -70,17 +79,20 @@ export function buildShipModel() {
 
   // Doppelflossen, nach außen geneigt
   for (const side of [-1, 1]) {
+    part = 'flosse' + LR(side);
     const f = extrude(finPoints(), 0.16, 0.06).rotateY(-Math.PI / 2);   // Profil läuft nach hinten
     const fin = add(f, hull, side * 0.55, 0.45, 2.3);
     fin.rotation.z = -side * 0.35;
     add(new THREE.SphereGeometry(0.05, 10, 8), MAT.glow(0xffffff, 3), side * 1.15, 2.1, 3.95).castShadow = false;
   }
   // Antenne und Rücklicht
+  part = 'antenne';
   exterior.push(add(tube([[0, 0.85, 0.6], [0, 1.3, 0.9]], 0.02), metal));
   add(new THREE.SphereGeometry(0.06, 10, 8), MAT.glow(0xff5030, 3), 0, -0.95, 3.6).castShadow = false;
 
   // Fahrwerk: Bein, Gelenk, Gummifuss; jede Gruppe fährt einzeln ein
   const gear = [];
+  part = 'fahrwerk';
   for (const [x, z] of [[0, -2.3], [-1.35, 1.5], [1.35, 1.5]]) {
     const leg = new THREE.Group();
     leg.position.set(x, 0, z); g.add(leg);

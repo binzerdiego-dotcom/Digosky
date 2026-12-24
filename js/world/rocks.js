@@ -20,6 +20,7 @@ import { ruinSite, RUIN_RADIUS, cellN } from './ruins.js';
 import { cellsAround, cellDir, tangentBasis } from './sphere.js';
 import { inOutpost } from './outpost.js';
 import { inDeposit } from './deposits.js';
+import { inCrash } from './crashsite.js';
 import { rockLook } from './terrain.js';
 import { hexToLinear } from './planettypes.js';
 import { ivyColors, ivyMaterial, vinesOnRock } from './exoflora.js';
@@ -39,7 +40,7 @@ const MAX_SMALL = 1400, MAX_BIG = 260;         // je Art und Sektor
 
 /* ---------- Bausteine ---------- */
 /* Farbe und Leuchten je Ecke anhängen. col(x, y, z, nx, ny, nz) → [r, g, b], glow(...) → 0..1 */
-function finish(g, col, glow) {
+export function finish(g, col, glow) {
   if (g.attributes.uv) g.deleteAttribute('uv');
   if (!g.attributes.normal) g.computeVertexNormals();
   const p = g.attributes.position, n = g.attributes.normal, c = new Float32Array(p.count * 3), gl = new Float32Array(p.count);
@@ -59,7 +60,7 @@ const merge = (list) => { const g = mergeGeometries(list.filter(Boolean)); list.
 /* Verformte Kugel: der Grundbaustein für runde Felsen.
    a1/f1: grosse Beulen, a2/f2: feine Beulen, flat: ab hier flache Unterseite, steps: kantige Blöcke (0..1),
    grooves: waagrechte Rillen (Sandstein), smooth: weiche Normalen (sonst Facetten wie bei Obsidian) */
-function lumpy(r, nz, o) {
+export function lumpy(r, nz, o) {
   let g = new THREE.IcosahedronGeometry(1, o.detail);
   g.deleteAttribute('uv'); g.deleteAttribute('normal');
   if (o.smooth !== false) g = mergeVertices(g);
@@ -422,13 +423,14 @@ const NOISE_GLSL = `
   }
   vec3 rkTri(vec3 n) { vec3 w = pow(abs(n), vec3(4.0)); return w / (w.x + w.y + w.z); }`;
 
-function rockMaterial(P, o) {
+export function rockMaterial(P, o) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: o.rough ?? 0.88, metalness: 0, envMapIntensity: o.env ?? 0.9, flatShading: false });
   const U = {
     uRockMap: { value: P.tex.map }, uRockNrm: { value: P.tex.normal },
     uGain: { value: new THREE.Vector3(1 / P.texAvg[0], 1 / P.texAvg[1], 1 / P.texAvg[2]) },
     uTex: { value: o.tex ?? 1 }, uNrmK: { value: o.nrm ?? 1 }, uMoss: { value: o.moss ?? 0 }, uMossLow: { value: o.mossLow ?? 0 },
     uGlowCol: { value: new THREE.Vector3(...(o.glowCol || [1, 1, 1])) }, uGlowK: o.glowK ?? { value: 0 },
+    uGlowRelief: { value: o.glowRelief ?? 0 },          // 1 = Leuchten ist angestrahlter Stein (Höhle): Textur und Relief bleiben darin sichtbar
   };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
@@ -449,7 +451,7 @@ function rockMaterial(P, o) {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D uRockMap; uniform sampler2D uRockNrm; uniform vec3 uGain; uniform float uTex; uniform float uNrmK;
-        uniform float uMoss; uniform float uMossLow; uniform vec3 uGlowCol; uniform float uGlowK;
+        uniform float uMoss; uniform float uMossLow; uniform vec3 uGlowCol; uniform float uGlowK; uniform float uGlowRelief;
         varying vec3 vRkO; varying vec3 vRkN; varying float vRkGlow; varying vec3 vRkX; varying vec3 vRkY; varying vec3 vRkZ; varying float vRkS; varying float vRkPh;
         float rkMoss = 0.0;
         ${NOISE_GLSL}`)
@@ -471,7 +473,9 @@ function rockMaterial(P, o) {
           vec3 on = normalize(normalize(vRkN) + d * uNrmK * (1.0 - rkMoss * 0.6));
           normal = normalize(vRkX * on.x + vRkY * on.y + vRkZ * on.z); }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += uGlowCol * vRkGlow * uGlowK * vColor.rgb / max(0.05, max(vColor.r, max(vColor.g, vColor.b)));`);
+        { float lumT = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15)) / max(0.004, dot(vColor.rgb, vec3(0.3, 0.55, 0.15)));
+          float relief = pow(clamp(lumT, 0.12, 2.5), 0.55) * (0.45 + 1.1 * rkNoise(vRkO * vRkS * 1.3) * rkNoise(vRkO * vRkS * 0.45 + 3.0) * 2.0) * clamp(1.0 + 1.0 * dot(normal - nonPerturbedNormal, normalize(vRkY + vRkX * 0.5 + vRkZ * 0.3)), 0.15, 2.4);
+          totalEmissiveRadiance += uGlowCol * vRkGlow * uGlowK * mix(1.0, relief, uGlowRelief) * vColor.rgb / max(0.05, max(vColor.r, max(vColor.g, vColor.b))); }`);
   };
   m.customProgramCacheKey = () => 'rock-v1';
   return m;
@@ -570,7 +574,7 @@ export function createRocks(scene, terrain) {
     const out = [], base = c.key * 1000;
     const ruin = ruinSite(terrain, c.face, c.i, c.j);
     const blocked = (p, rad = 0) => (ruin && Math.hypot(p.x - ruin.p.x, p.y - ruin.p.y, p.z - ruin.p.z) < RUIN_RADIUS + rad) || inOutpost(terrain, p, 3 + rad) || inDeposit(terrain, p, 0.6 + rad);
-    const push = (vi, s, rot, n) => out.push(Pt.x, Pt.y, Pt.z, D[0], D[1], D[2], s, rot, vi, base + n);
+    const push = (vi, s, rot, n) => { if (!inCrash(terrain, Pt, 0.5 + s)) out.push(Pt.x, Pt.y, Pt.z, D[0], D[1], D[2], s, rot, vi, base + n); };   // Absturzstelle frei (18)
     const water = profile.liquid !== 'none';
     // kleine Felsen
     const r = rng(mixSeed(seed, c.face, c.i, c.j, 9));
@@ -761,6 +765,8 @@ export function createRocks(scene, terrain) {
       }
       return g;
     },
+    /* Farben und Textur des Gesteins hier (für die Kristallhöhle, Prompt 18) */
+    look: () => ({ P, moss: flora.moss }),
     setVisible(v) { group.visible = v; },
     count: () => variants.reduce((n, v) => n + v.near.total() + v.far.total(), 0),
     kinds: () => [...new Set(variants.map((v) => v.key))],

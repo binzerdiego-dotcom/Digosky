@@ -1,6 +1,6 @@
 /* DigoSky – Einstieg. Verbindet Kern (Zustände, Schleife, Spielstand), Grafik, Welt, Spieler und Oberfläche. */
 import * as THREE from 'three';
-import { VERSION } from './core/version.js?v=4.33';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
+import { VERSION } from './core/version.js?v=4.34';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
 import { bus } from './core/bus.js';
 import { game, defineState, setState, setPaused, inGame, stateFixed, stateFrame } from './core/state.js';
 import { startLoop } from './core/loop.js';
@@ -9,12 +9,12 @@ import { origin, updateOrigin, setOrigin, toLocal } from './core/origin.js';
 import * as input from './core/input.js';
 import { initInput, pollInput, hit, label, endFrame, lockPointer, unlockPointer, locked, device, findConflicts, padDebug } from './core/input.js';
 import * as save from './core/save.js';
-import { renderer, scene, camera, canvas, followCamera, render, setQuality, setViewShift, setAltitude, setLocalUp, QUALITY, updateSky, setPlanet, setRings, setAir, setSunVisible } from './render/renderer.js';
+import { renderer, scene, camera, canvas, followCamera, render, setQuality, setViewShift, setAltitude, setLocalUp, QUALITY, updateSky, setPlanet, setRings, setAir, setSunVisible, setIndoor } from './render/renderer.js';
 import { createDayCycle } from './world/daycycle.js';
 import { createTerrain, RADIUS } from './world/terrain.js';
 import { terrainProfile } from './world/planettypes.js';
 import { createWeather } from './world/weather.js';
-import { initAudio, updateAudio, thunder, setFlight, touchdown, gearSound, warnBeep, setJetpack, hammer, pickupSound, levelUp, coinSound, stepDone, missionSound, setMachineHum } from './audio/audio.js';
+import { initAudio, updateAudio, thunder, setFlight, touchdown, gearSound, warnBeep, setJetpack, hammer, pickupSound, levelUp, coinSound, stepDone, missionSound, findSound, setMachineHum } from './audio/audio.js';
 import { createVegetation, vegetationTime } from './world/vegetation.js';
 import { createRocks, rocksTick } from './world/rocks.js';
 import { createMining } from './player/mining.js';
@@ -34,6 +34,12 @@ import { initTrade, openTrade } from './ui/trade.js';
 import { initInventory, openInventory, pickupTick } from './ui/inventory.js';
 import { createGrass, grassTime } from './world/grass.js';
 import { createRuins } from './world/ruins.js';
+import { createCrash } from './world/crash.js';
+import { createMissions } from './player/missions.js';
+import { createDiscoveries, KINDS as FINDS } from './player/discoveries.js';
+import { radioSay, radioTick, radioClear } from './ui/radio.js';
+import { openTalk, initTalk } from './ui/talk.js';
+import { openLogbook, openJobs, initLogbook } from './ui/logbook.js';
 import { createOutpost, outpostSite, outpostDist } from './world/outpost.js';
 import { createHut, hutSpawn, HUT_LAST } from './world/hut.js';
 import { createStation } from './world/station.js';
@@ -57,6 +63,8 @@ import { createBeltRocks } from './world/beltrocks.js';
 import { createCometJets } from './world/cometjets.js';
 import { openStarmap, closeStarmap, starmapTick, starmapOpen } from './ui/starmap.js';
 import { pickStartPlanet } from './world/start.js';
+import { TYPES as BODY_TYPES } from './world/planets.js';
+import { DEPOSIT_TYPES } from './world/deposits.js';
 import { grabThumb } from './ui/thumb.js';
 
 console.info('DigoSky Beta ' + VERSION + ' · three.js r' + THREE.REVISION);
@@ -75,8 +83,9 @@ const K = (id) => '[' + label(id) + ']';
 const terrainRef = { current: null };
 let terrainKey = null, veg = null, rocks = null, grass = null, ruins = null, outpost = null;
 /* Hütte am Startplatz (Prompt 14) mit Hof (Prompt 15); Zustand und Taten in js/player/camp.js. Neue Welten haben
-   noch kein Schiff (shipOwned = false, das Schiff kommt mit Prompt 18); ältere Spielstände behalten ihres. */
-let hut = null, shipOwned = true;
+   noch kein Schiff (shipOwned = false): Es liegt abgestürzt in der Nähe (crash, Prompt 18) und muss repariert werden.
+   Ältere Spielstände behalten ihres. */
+let hut = null, shipOwned = true, crash = null;
 let stations = [];          // Stationen und Andock-Plattformen über dem Startpunkt (Prompt 08)
 const HOME = { system: 0, name: 'Erde' };
 /* Galaxie der aktuellen Welt (aus ihrem Seed, erst bei Bedarf erzeugt) */
@@ -103,7 +112,7 @@ let baseReady = false;                   // Basis für dieses Gelände schon auf
 function useTerrain(seed, planet = null, ref = HOME) {
   const key = seed + ':' + (planet ? ref.system + ':' + planet.name + (isStart(ref) ? ':start' : '') : '');
   if (terrainKey === key && terrainRef.current) return;
-  terrainRef.current?.clear(); veg?.dispose(); rocks?.dispose(); grass?.dispose(); ruins?.dispose(); outpost?.dispose(); hut?.dispose();
+  terrainRef.current?.clear(); veg?.dispose(); rocks?.dispose(); grass?.dispose(); ruins?.dispose(); outpost?.dispose(); hut?.dispose(); crash?.dispose();
   for (const st of stations) st.dispose();
   stations = [];
   // Aussehen der Erde nur für die Erde des Heimatsystems; auf dem Startplaneten der Welt steht die Hütte,
@@ -122,6 +131,8 @@ function useTerrain(seed, planet = null, ref = HOME) {
   const mining = planet?.type === 'asteroid';
   outpost = !planet || mining ? createOutpost(scene, terrainRef.current, { mining }) : null;
   hut = startHere ? createHut(scene, terrainRef.current, camp.stage, { bed: camp.st.bed.planted, grow: camp.st.bed.grow / GROW_TIME, collector: camp.st.col.built }) : null;
+  // Absturzstelle (Prompt 18) auf dem Startplaneten
+  crash = startHere ? createCrash(scene, terrainRef.current, rocks, missions.crashState()) : null;
   stations = (planet?.stations || []).map((d) => createStation(scene, terrainRef.current, d));
   grass.setQuality(QUALITY[gfxName()].grass);
   baseReady = true;
@@ -166,7 +177,7 @@ initAudio();
 const BUILD_DUST = [0.7, 0.64, 0.56], buildUp = new THREE.Vector3();
 const baseCtl = createBase({
   scene, camera, hud, K, label,
-  terrain: () => terrainRef.current, hut: () => hut, veg: () => veg, rocks: () => rocks, grass: () => grass,
+  terrain: () => terrainRef.current, hut: () => hut, crash: () => crash, veg: () => veg, rocks: () => rocks, grass: () => grass,
   get foot() { return foot; },
   effects: {
     puff(spots) { terrainRef.current.upAt(spots[0], buildUp); for (const p of spots) particles.puff(p, buildUp, 16, BUILD_DUST); },
@@ -206,6 +217,8 @@ const NO_SOLIDS = [];
 const solidMix = [];
 function solidsNear(p) {
   if (outpost && outpostDist(terrainRef.current, p) < 60) return outpost.solids;
+  const cs = crash?.solidsNear(p);           // Wrack, Spuren, Höhle (Prompt 18)
+  if (cs) return cs;
   const bs = baseCtl.solidsNear(p);          // Gebäude der Basis (Prompt 16)
   if (hut && hut.near(p)) {
     if (!bs) return hut.solids;
@@ -374,7 +387,7 @@ function applyCamBlend(dt) {
   camera.quaternion.slerpQuaternions(camBlend.q, camera.quaternion, k);
 }
 /* Abbauen (Prompt 07c): Gestein und Pflanzen mit dem Abbau-Laser */
-const mining = createMining(scene, { terrainRef, rocks: () => rocks, veg: () => veg, foot });
+const mining = createMining(scene, { terrainRef, rocks: () => rocks, veg: () => veg, crash: () => crash, foot, now: () => save.currentWorld()?.playTime ?? 0 });
 foot.show(false); ship.model.visible = false;
 
 /* Startpunkt einer neuen Welt: vor der Hütte (Startplanet), sonst flache Stelle neben dem Aussenposten.
@@ -435,9 +448,10 @@ function editorFrame(dt) {
 defineState('menu', {
   enter() {
     foot.show(false); ship.model.visible = menuCam.ship;
-    hud.showHud(false); showPause(false); showMenu(true); unlockPointer();
+    hud.showHud(false); showPause(false); showMenu(true); unlockPointer(); hideStory(); radioClear();
     day.setHourAt(UP_START, 16.3);        // Hauptmenü: immer später Nachmittag mit warmem Licht
     weather.force('klar');                // … und schönes Wetter mit ein paar Wolken
+    setIndoor(0);
   },
   exit() { showMenu(false); setViewShift(0); editor.on = false; },
   frame(dt) {
@@ -476,7 +490,7 @@ defineState('menu', {
 
 defineState('foot', {
   enter() { foot.show(true); ship.model.visible = shipOwned; hud.showShip(false); },
-  exit() { mining.stop(); hud.setMining(null); hud.setVitals(null); setJetpack(0); tutView.setCard(null); tutView.setGoal(null); },
+  exit() { mining.stop(); hud.setMining(null); hud.setVitals(null); setJetpack(0); },
   fixed(dt) { foot.fixed(dt); if (shipOwned) ship.fixed(dt, false); },
   frame(dt) {
     beginFrame(foot.focus(), dt);
@@ -487,18 +501,19 @@ defineState('foot', {
     hud.setVitals(foot.vitals.v, dt);
     if (dt > 0) camp.animate(dt);
     tutorial.tick(dt, dt > 0 && !foot.vitals.v.down);
-    updateGoal();
+    storyTick(dt);
     if (foot.vitals.v.down || foot.boarding()) { hud.setHint(''); return; }
     const near = shipOwned && ship.distTo(foot.p.wp) < 7;
     // Abbauen läuft nur, wenn das Spiel nicht pausiert ist (in der Pause ist dt = 0)
     const mineHint = dt > 0 ? mining.frame(dt, label('mine')) : '';
     hud.setMining(mining.status());
     const hullTxt = ship.s.hull < 1 ? ` · Rumpf ${Math.round(ship.s.hull * 100)} %` : '';
-    const campHint = !near && dt > 0 ? camp.interact(foot.p.wp, hit('interact')) || baseCtl.interact(foot.p.wp, hit('interact')) : '';
+    const campHint = !near && dt > 0 ? missions.interact(foot.p.wp, hit('interact')) || camp.interact(foot.p.wp, hit('interact')) || baseCtl.interact(foot.p.wp, hit('interact')) : '';
     hud.setHint(near ? K('interact') + ' Einsteigen' + hullTxt : campHint || mineHint);
     // Einsteigen (Prompt 13): kurzer Sprung auf den Sitz, dann übernimmt das Schiff
     if (near && hit('interact')) { mining.stop(); hud.setMining(null); foot.board(ship.s, () => { startCamBlend(); setState('ship'); }); return; }
     if (hit('inventory')) { openInv(); return; }
+    if (hit('log')) { openLog(); return; }
     if (hit('build')) { openBuild(); return; }
     if (hit('map')) setState('map');
   },
@@ -518,11 +533,13 @@ defineState('build', {
     downTick(dt);
     hud.setVitals(foot.vitals.v, dt);
     if (dt > 0) camp.animate(dt);
+    storyTick(dt);
     if (foot.vitals.v.down) { setState('foot'); return; }
     if (dt <= 0) return;
     const info = baseCtl.buildFrame(dt, { hit, held: input.held });
     if (info.exit) { setState('foot'); return; }
     setBuildBar(info);
+    if (hit('log')) { openLog(); return; }
     if (hit('build')) openBuild();
   },
 });
@@ -576,15 +593,85 @@ const camp = createCamp({
 /* Tutorial (Prompt 15) */
 const tutorial = createTutorial({ foot, camp, K, padUsed: () => device.last === 'pad', view: tutView,
   sounds: { step: stepDone, mission: missionSound } });
-/* Zielmarkierung des Tutorials über der Stelle am Hof */
-const goalLocal = new THREE.Vector3();
-function updateGoal() {
-  const name = hut && game.state === 'foot' && !game.paused ? tutorial.target() : null;
-  if (!name) { tutView.setGoal(null); return; }
-  const p = hut.spot(name), f = foot.p.wp;
-  const label = { bench: 'Werkbank', roof: 'Dach', door: 'Fenster und Tür', generator: 'Generator', bed: 'Beet', collector: 'Sammelmaschine', crate: 'Handelskiste' }[name];
-  tutView.setGoal({ ...projectWaypoint(camera, { local: toLocal(p, goalLocal) }), name: label, dist: Math.hypot(p.x - f.x, p.y - f.y, p.z - f.z) });
+/* ---------- Missionen, Entdeckungen, Logbuch (Prompt 18) ----------
+   Logik in js/player/missions.js und js/player/discoveries.js. Hier nur die Verbindungen. */
+const inShip = () => game.state === 'ship';
+const depositList = () => baseCtl.deposits().map((d) => ({ type: d.type, x: d.x, z: d.z, name: DEPOSIT_TYPES[d.type].name }));
+const whereAmI = () => (inShip() ? ship.s.wp : foot.p.wp);
+const missions = createMissions({
+  K, padUsed: () => device.last === 'pad', crash: () => crash, home: () => !!hut, shipOwned: () => shipOwned, pos: whereAmI,
+  ship: () => ({ p: ship.s.wp, alt: ship.altitude(), zone: ship.s.zone, grounded: ship.s.grounded, flying: inShip() }),
+  atStation: () => !!stationAt(whereAmI()),
+  hutPos: () => hut?.spot('door') || null, cratePos: () => hut?.spot('crate') || null,
+  have: baseCtl.have, pay: baseCtl.pay, buildings: baseCtl.buildings, main: () => baseCtl.main, deposits: depositList,
+  found: (kind) => finds.count(kind), day: () => day.day, now: () => save.currentWorld()?.playTime ?? 0, seed: () => save.currentWorld()?.seed ?? 1,
+  radio: radioSay, banner: tutView.banner, cardDone: tutView.cardDone, toast: (t, d) => hud.toast(t, d),
+  sounds: { step: stepDone, mission: missionSound, coins: coinSound, find: findSound },
+  // Reparatur Nummer n (0 … 3): Hammerschläge, Staub, und das Wrack bekommt sein nächstes Teil
+  repairFx(n) {
+    if (!crash) return;
+    const spots = crash.workSpots(n);
+    crash.setStage(Math.min(3, n + 1), n === 3);
+    hammer(5);
+    terrainRef.current.upAt(spots[0], yardUp);
+    for (const p of spots) particles.puff(p, yardUp, 14, HUT_DUST);
+  },
+  // Die Libelle fliegt wieder: Ab jetzt steht das echte Schiff an ihrer Stelle
+  giveShip() {
+    shipOwned = true;
+    ship.placeAt(crash.wreck, crash.wreck.heading);
+    ship.repair(1);
+    ship.model.visible = true;
+    thumbWanted = true;
+  },
+  openTalk: (t) => openWindow((v, done) => openTalk(v, baseCtl.have, done), t),
+  saved: () => save.saveNow('mission'),
+});
+const RUIN_NAME = ['Alte Halle', 'Zerfallener Turm', 'Alte Mauer'];
+const finds = createDiscoveries({
+  world: () => (herePlanet ? { key: planetKey(here), name: herePlanet.name, type: BODY_TYPES[herePlanet.type]?.label || '' } : null),
+  pos: whereAmI, altitude: (p) => terrainRef.current.altitude(p), station: (p) => stationAt(p)?.def.name || null,
+  ruin(p) { const r = ruins?.nearest(p); return r ? { id: Math.round(r.x) + '_' + Math.round(r.z), d: r.d, name: RUIN_NAME[r.kind] } : null; },
+  deposits: depositList, day: () => day.day,
+  places: () => (crash ? [{ id: 'absturz', name: 'Absturzstelle', x: crash.wreck.x, z: crash.wreck.z, r: 14 },
+    { id: 'kristallfeld', name: 'Kristallfeld', x: crash.field.x, z: crash.field.z, r: 9 }, { id: 'hoehle', name: 'Kristallhöhle', x: crash.cave.cx, z: crash.cave.cz, r: 5 }] : []),
+});
+bus.on('discovery', (e) => {
+  if (e.kind === 'ader') { hud.toast(`${e.name} entdeckt · +${e.xp} EP`, 2.2); return; }
+  tutView.banner(FINDS[e.kind].one + ' entdeckt', e.name, `+${e.xp} EP`, 'find');
+  findSound();
+});
+/* Jedes Bild zu Fuss, beim Bauen und im Schiff: Missionen prüfen, Karte, Funk und Zielmarkierung. In der Pause ist dt = 0. */
+function storyTick(dt) {
+  const busy = tutorial.active();
+  if (dt > 0) { missions.tick(dt, busy); if (!busy) finds.tick(dt); radioTick(dt); }
+  if (!busy) tutView.setCard(missions.card());
+  else if (game.state !== 'foot') tutView.setCard(null);
+  updateGoal(busy);
 }
+function hideStory() { tutView.setCard(null); tutView.setGoal(null); }
+/* Zielmarkierung: im Tutorial die Stelle am Hof, danach das Ziel der verfolgten Mission */
+const goalLocal = new THREE.Vector3(), goalP = { x: 0, y: 0, z: 0 };
+const YARD_NAME = { bench: 'Werkbank', roof: 'Dach', door: 'Fenster und Tür', generator: 'Generator', bed: 'Beet', collector: 'Sammelmaschine', crate: 'Handelskiste' };
+function updateGoal(busy) {
+  let g = null;
+  if (busy) { const name = hut && game.state === 'foot' ? tutorial.target() : null; if (name) g = { p: hut.spot(name), name: YARD_NAME[name] }; }
+  else g = missions.goal();
+  if (!g || game.paused) { tutView.setGoal(null); return; }
+  const f = whereAmI();
+  goalP.x = g.p.x; goalP.z = g.p.z; goalP.y = (g.ground ? terrainRef.current.heightAt(g.p.x, g.p.z) : g.p.y) + (g.up || 0);
+  const dist = Math.hypot(goalP.x - f.x, goalP.y - f.y, goalP.z - f.z);
+  if (g.far && dist < g.far) { tutView.setGoal(null); return; }
+  tutView.setGoal({ ...projectWaypoint(camera, { local: toLocal(goalP, goalLocal) }), name: g.name, dist });
+}
+/* Logbuch: mit [J] oder aus dem Pausenmenü (fromPause: die Pause bleibt dahinter offen) */
+function openLog(fromPause = false) {
+  const d = { view: () => missions.view(), finds: () => finds.list(), track: (k) => missions.track(k), trackJob: (i) => missions.trackJob(i),
+    call: () => openTalk(missions.nara(), baseCtl.have, null) };
+  if (fromPause) openLogbook(d, null); else openWindow(openLogbook, d);
+}
+/* Auftragsbrett (Handelskiste und Handelsterminal) */
+const openJobBoard = () => openJobs({ jobs: missions.jobs, deliver: missions.deliver, swap: missions.swap }, null);
 /* Level und Münzen: Anzeige, Feier beim Aufsteigen, EP fürs Abbauen */
 bus.on('progress', (e) => {
   tutView.setProgress(xpInfo(), coinCount(), e.kind === 'coins' ? 'coins' : e.kind === 'xp' && e.n > 0 ? 'xp' : null);
@@ -666,6 +753,7 @@ defineState('ship', {
     landShowT = s.grounded && li.speed < 1 ? landShowT - dt : 1.5;
     hud.showLanding(li.alt < 350 && li.speed < 170 && landShowT > 0 ? li : null);
     shipEffects(dt, true);
+    storyTick(dt);
     // Warnung: Fahrwerk drinnen kurz vor dem Boden
     const gearWarn = !s.gearDown && !s.grounded && li.alt < 60 && li.sink > 1 && s.ground !== 'wasser';
     if (gearWarn && dt > 0 && (gearWarnT -= dt) <= 0) { gearWarnT = 1.3; warnBeep(); }
@@ -686,6 +774,7 @@ defineState('ship', {
       hud.toast(g === null ? 'Am Boden bleibt das Fahrwerk draussen' : g ? 'Fahrwerk ausgefahren' : 'Fahrwerk eingefahren', 1.4);
     }
     if (hit('hyper')) { startJump(); return; }
+    if (hit('log')) { openLog(); return; }
     if (hit('map')) { setState('map'); return; }
     if (ex && hit('interact')) {
       startCamBlend();
@@ -703,7 +792,7 @@ let mapReturn = 'foot', jumpNow = false;
 defineState('map', {
   enter(data, from) {
     mapReturn = from === 'ship' ? 'ship' : 'foot';
-    hud.showHud(false); unlockPointer();
+    hud.showHud(false); unlockPointer(); hideStory();
     // Hyperraum (Prompt 10): Sprungziel wählen; im Schiff springt der Knopf sofort (Karte zu, Ausrichten, Aufladen …)
     jumpNow = false;
     openStarmap(worldGalaxy(), { system: here.system, planet: here.name, station: here.station || null }, () => {
@@ -813,7 +902,7 @@ const hyper = createHyper({
 });
 defineState('hyper', {
   enter() {
-    hud.showShip(false); hud.showLanding(null); hud.setHint(''); reentry.hide();
+    hud.showShip(false); hud.showLanding(null); hud.setHint(''); reentry.hide(); hideStory();
     const t = jumpTarget, g = worldGalaxy();
     const sysName = t.system !== here.system ? ' · ' + g.systems[t.system].name : '';
     hyper.start({ ...t }, jumpDir(), jumpLabel(t) + sysName);
@@ -877,6 +966,8 @@ function beginFrame(focusW, dt) {
     ruins.update(focusW);
   }
   if (!grassOff) grass.update(focusW);
+  crash?.update(dt, focusW, particles, nightK());
+  setIndoor(crash ? crash.inside(focusW) : 0);
   // Basen (Prompt 17a): Förderung läuft in jedem Zustand weiter; Strom und Lager oben rechts, wenn man zu Fuss dort ist
   if (dt > 0) { camp.advance(dt); baseCtl.sim(dt, focusW, nightK()); }
   setBaseHud((game.state === 'foot' || game.state === 'build') && baseCtl.near(focusW) ? baseCtl.hudInfo() : null);
@@ -909,7 +1000,7 @@ function collect() {
   const mode = game.state === 'map' ? mapReturn : game.state === 'hyper' ? 'ship' : game.state;
   stashRemoved();
   return { planet: { ...here }, start: { ...startRef }, mode: mode === 'ship' ? 'ship' : 'foot', foot: foot.serialize(), ship: shipOwned ? ship.serialize() : null,
-    shipOwned, hut: camp.stage, camp: camp.serialize(), base: baseCtl.serialize(), prog: serializeProgress(), tut: tutorial.serialize(), time: day.day,
+    shipOwned, hut: camp.stage, camp: camp.serialize(), base: baseCtl.serialize(), prog: serializeProgress(), tut: tutorial.serialize(), mis: missions.serialize(), disc: finds.serialize(), time: day.day,
     inv: serializeInventory(), removed: removedAll, ...(waypoint ? { wp: waypoint } : {}), ...(jumpTarget ? { jt: jumpTarget } : {}) };
 }
 save.setCollector(collect);
@@ -1024,6 +1115,7 @@ function play(id) {
   baseCtl.restore(d, w.updated);
   restoreProgress(d?.prog);
   tutorial.restore(d);
+  missions.restore(d); finds.restore(d?.disc); radioClear();
   removedAll = d?.removed && typeof d.removed === 'object' ? d.removed : {};
   restoreInventory(d?.inv);
   waypoint = d?.wp && Number.isFinite(d.wp.system) && typeof d.wp.name === 'string' ? d.wp : null;
@@ -1039,9 +1131,12 @@ function play(id) {
   foot.vitals.revive(); downT = 0;
   baseReady = false;
   const mode = arrive(w, ref, d);
+  crash?.sync(missions.crashState());
   camp.apply();                          // gleiche Welt erneut geöffnet: Gelände bleibt, Zustand von Hütte und Hof nachziehen
   if (!baseReady) baseCtl.attach(planetKey(here), isStart(here));      // Gebäude der Basis (bei neuem Gelände schon geschehen)
   baseCtl.finishRoutes();
+  missions.settle();
+  { const sp = findBody(worldGalaxy(), startRef); if (sp) finds.know(planetKey(startRef), sp.name, BODY_TYPES[sp.type]?.label || ''); }
   ship.model.visible = shipOwned;
   setPaused(false);
   setState(mode);
@@ -1090,7 +1185,7 @@ initMenu({ play, resume: () => pauseGame(false), quit: quitToMenu, settings: ope
   editor: (on) => { editor.on = on; editor.t = 0; editor.spot = null; foot.show(on); }, look: (l) => foot.setLook(l),
   tutorial: () => (save.currentWorld() && hut ? { active: tutorial.active() } : null),
   tutSkip: () => { tutorial.skip(); save.saveNow('tutorial'); }, tutRestart: () => { tutorial.restart(); save.saveNow('tutorial'); },
-  bases: () => openBaseOverview() });
+  bases: () => openBaseOverview(), logbook: () => openLog(true) });
 // Versionsnummer in der Fusszeile kommt von hier (main.js und version.js werden mit Kennung immer frisch geladen)
 document.querySelectorAll('.ver').forEach((e) => (e.textContent = VERSION));
 initControls();
@@ -1100,6 +1195,9 @@ initTrade();
 initStorageUi();
 initFactoryUi();
 initFarmUi();
+initTalk();
+initLogbook();
+for (const id of ['btn-trade-jobs', 'btn-te-jobs']) document.getElementById(id).onclick = openJobBoard;
 initAwayUi();
 initBuildUi();
 applyGfx(gfxName());
@@ -1290,6 +1388,6 @@ function debugText() {
   ].join('\n');
 }
 
-if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, teleport, stats, setPaused, setState, pauseGame, setJumpTarget, startJump, play, save, here: () => here, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, rocks: () => rocks, mining, hut: () => hut, camp, tutorial, base: baseCtl, openBuild, hutStage: (n) => { if (n != null) { camp.st.stage = n; camp.apply(); } return camp.stage; }, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy(), day, setRings, render, weather, skyBodies, setWaypoint: (w) => setWaypoint(w), photo: (p) => { photo = p; if (!p) { camera.fov = 62; camera.updateProjectionMatrix(); } } };
+if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, teleport, stats, setPaused, setState, pauseGame, setJumpTarget, startJump, play, save, here: () => here, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, rocks: () => rocks, mining, hut: () => hut, crash: () => crash, camp, tutorial, missions, finds, base: baseCtl, openBuild, hutStage: (n) => { if (n != null) { camp.st.stage = n; camp.apply(); } return camp.stage; }, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy(), day, setRings, render, weather, skyBodies, setWaypoint: (w) => setWaypoint(w), photo: (p) => { photo = p; if (!p) { camera.fov = 62; camera.updateProjectionMatrix(); } } };
 
 bus.on('saveError', () => hud.toast('Speichern fehlgeschlagen – Browser-Speicher voll?', 4));

@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DigoSky Beta 4.33</title>
+<title>DigoSky Beta 4.34</title>
 <link rel="preload" href="fonts/Nunito-Variable.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=4.33">
+<link rel="stylesheet" href="css/style.css?v=4.34">
 <script type="importmap">
 { "imports": { "three": "./lib/three/three.module.js", "three/addons/": "./lib/three/addons/" } }
 </script>
@@ -31,6 +31,8 @@
   </div>
   <div id="hud-goal" hidden><i class="goal-ring"></i><span class="goal-txt"><span id="goal-name"></span><b id="goal-dist"></b></span></div>
   <div id="hud-banner"><small id="ban-eye"></small><b id="ban-title"></b><span id="ban-sub"></span></div>
+  <!-- Funk (Prompt 18): Porträt und getippter Text unten rechts -->
+  <div id="hud-radio" class="glass"><span id="ra-face"></span><span class="ra-body"><small id="ra-name"></small><p id="ra-text"></p></span><i class="ra-wave"><i></i><i></i><i></i><i></i></i></div>
   <div id="hud-ship" class="glass small" hidden>
     <span id="hud-zone">Bodennähe</span>
     <span class="fl"><b id="hud-speed">0</b><small>km/h</small></span>
@@ -100,6 +102,13 @@
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M14.8 5.2l4 4M4.8 19.2l1-4.6L15.6 4.8a1.6 1.6 0 0 1 2.3 0l1.3 1.3a1.6 1.6 0 0 1 0 2.3L9.4 18.2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-dice" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="9" r="1.4" fill="currentColor"/><circle cx="15" cy="15" r="1.4" fill="currentColor"/><circle cx="15" cy="9" r="1.4" fill="currentColor"/><circle cx="9" cy="15" r="1.4" fill="currentColor"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5.5 12.5 4.2 4.2 8.8-9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 5.500A2.5 2.5 0 0 1 7.5 3H19v15H7.500A2.5 2.5 0 0 0 5 20.500z"/><path d="M5 20.500A2.5 2.5 0 0 0 7.5 21H19v-3M9 7.500h6M9 11h4"/></symbol>
+    <symbol id="i-radio" viewBox="0 0 24 24"><path d="M12 13v7M8.5 20h7"/><circle cx="12" cy="10.5" r="2"/><path d="M7.8 14.700a6 6 0 0 1 0-8.400M16.2 6.300a6 6 0 0 1 0 8.400M5 17.500a10 10 0 0 1 0-14M19 3.500a10 10 0 0 1 0 14"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M6 21V4M6 4.500c4-2 7 2 12 0v9c-5 2-8-2-12 0"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M4 8l8-4 8 4v8.500l-8 4-8-4zM4 8l8 4 8-4M12 12v8.500M8 6l8 4"/></symbol>
+    <symbol id="i-station" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6M3 12h6M15 12h6M8 3h8M8 21h8"/></symbol>
+    <symbol id="i-ruin" viewBox="0 0 24 24"><path d="M3.5 20.500h17M6 20V8M10 20V8M4.5 8h7M15 20v-7M19 20v-9l-2 1.500M5 5h5"/></symbol>
+    <symbol id="i-gem" viewBox="0 0 24 24"><path d="M7 4h10l4 5.500L12 20.5 3 9.500zM3 9.500h18M9 9.500l3 11 3-11-3-5.500z"/></symbol>
     <symbol id="logo" viewBox="0 0 64 64">
       <defs><linearGradient id="lg-p" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd08a"/><stop offset="1" stop-color="#ff7a2f"/></linearGradient></defs>
       <circle cx="32" cy="32" r="15" fill="url(#lg-p)"/>
@@ -161,6 +170,7 @@
     <p class="sub" id="pause-info"></p>
     <div class="menu-list">
       <button id="btn-resume" class="btn primary" data-back><svg class="ic"><use href="#i-play"/></svg><span class="lbl">Weiterspielen</span></button>
+      <button id="btn-log" class="btn" hidden><svg class="ic"><use href="#i-book"/></svg><span class="lbl">Logbuch<small>Missionen, Aufträge und Entdeckungen</small></span></button>
       <button id="btn-bases" class="btn" hidden><svg class="ic"><use href="#i-planet"/></svg><span class="lbl">Basis-Übersicht<small>Gebäude, Strom und Lager aller Basen</small></span></button>
       <button id="btn-tut-skip" class="btn" hidden><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Tutorial überspringen<small>Werkzeug, Level 2 und Startgeld gibt es trotzdem</small></span></button>
       <button id="btn-tut-restart" class="btn" hidden><svg class="ic"><use href="#i-back"/></svg><span class="lbl">Tutorial neu starten</span></button>
@@ -226,7 +236,7 @@
     <h2>Rohstoffe verkaufen</h2>
     <p class="sub">Die Fracht-Drohne holt alles ab und zahlt sofort. <span class="trade-purse"><i class="coin"></i><b id="trade-coins">0</b></span></p>
     <div id="trade-list"></div>
-    <div class="row end"><button id="btn-trade-close" class="btn primary" data-back><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Fertig</span></button></div>
+    <div class="row end"><button id="btn-trade-jobs" class="btn"><svg class="ic"><use href="#i-box"/></svg><span class="lbl">Lieferungen</span></button><button id="btn-trade-close" class="btn primary" data-back><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Fertig</span></button></div>
   </div>
 </div>
 
@@ -302,7 +312,38 @@
     <h2 id="te-name"></h2>
     <div id="te-top"></div>
     <div id="te-list" class="scroll"></div>
-    <div class="row end"><button id="btn-te-up" class="btn">Ausbauen</button><button id="btn-te-close" class="btn primary" data-back><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Fertig</span></button></div>
+    <div class="row end"><button id="btn-te-jobs" class="btn"><svg class="ic"><use href="#i-box"/></svg><span class="lbl">Lieferungen</span></button><button id="btn-te-up" class="btn">Ausbauen</button><button id="btn-te-close" class="btn primary" data-back><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Fertig</span></button></div>
+  </div>
+</div>
+
+<!-- Logbuch, Auftragsbrett und Gespräche (Prompt 18) -->
+<div id="logbook" class="screen dim" hidden>
+  <div class="panel glass wide inv col lb">
+    <p class="eyebrow">Unterwegs</p>
+    <h2>Logbuch</h2>
+    <div class="seg lb-tabs"><button class="btn" data-tab="story">Geschichte</button><button class="btn" data-tab="tasks">Aufträge</button><button class="btn" data-tab="finds">Entdeckungen</button></div>
+    <div id="lb-body" class="scroll"></div>
+    <div class="row end"><button id="btn-lb-close" class="btn primary" data-back><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Schliessen</span></button></div>
+  </div>
+</div>
+<div id="jobs" class="screen dim" hidden>
+  <div class="panel glass wide inv col lb">
+    <p class="eyebrow">Auftragsbrett</p>
+    <h2>Lieferungen</h2>
+    <p class="sub">Diese Kunden zahlen mehr als der Markt. Dein Lager zählt mit.</p>
+    <div id="jb-list" class="scroll"></div>
+    <div class="row end"><button id="btn-jb-close" class="btn" data-back><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Fertig</span></button></div>
+  </div>
+</div>
+<div id="talk" class="screen" hidden>
+  <div class="panel glass talk">
+    <span id="ta-face"></span>
+    <div class="ta-main">
+      <p class="ta-head"><b id="ta-name"></b><small id="ta-sub"></small></p>
+      <p id="ta-text"></p>
+      <div id="ta-extra" hidden></div>
+      <div id="ta-choices"></div>
+    </div>
   </div>
 </div>
 
@@ -333,7 +374,7 @@
      im Browser-Speicher; sonst mischt der Browser alte und neue Module und das Spiel startet nicht). Die Liste der
      Module ergibt sich aus den import-Zeilen, ab main.js. Danach erst das Spiel laden. -->
 <script type="module">
-const V = '4.33';
+const V = '4.34';
 const seen = new Set();
 const deps = /(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]|new URL\(\s*['"](\.{1,2}\/[^'"]+)['"]/g;
 async function fresh(url) {

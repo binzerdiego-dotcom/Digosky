@@ -11,7 +11,7 @@ import { anchor } from '../core/origin.js';
 import { rng } from '../core/rng.js';
 import { cellsPerFace, cellsAround, cellOf, tangentBasis } from './sphere.js';
 import { buildFloraCell, FLORA_KINDS } from './florabuild.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { matteFoliage } from '../render/foliage.js';
 import { createSectored } from '../render/sectors.js';
 
@@ -166,7 +166,10 @@ function coverGeometry() {
 
 /* Moospolster: weiche, flache Kuppe mit Buckeln */
 function mossGeometry() {
-  const g = new THREE.IcosahedronGeometry(0.32, 2), p = g.attributes.position, v = new THREE.Vector3(), col = [];
+  let g = new THREE.IcosahedronGeometry(0.32, 3);
+  g.deleteAttribute('uv'); g.deleteAttribute('normal');
+  g = mergeVertices(g);                    // gemeinsame Ecken: weiche Kuppe statt sichtbarer Dreiecke
+  const p = g.attributes.position, v = new THREE.Vector3(), col = [];
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
     const bump = 1 + Math.sin(v.x * 21) * Math.sin(v.z * 19) * 0.1 + Math.sin(v.y * 30 + v.x * 9) * 0.05;
@@ -176,7 +179,6 @@ function mossGeometry() {
     const t = Math.max(0, v.y / 0.32);
     col.push(0.6 + t * 0.5, 0.65 + t * 0.45, 0.6 + t * 0.3);
   }
-  g.deleteAttribute('uv');
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.computeVertexNormals();
   return g;

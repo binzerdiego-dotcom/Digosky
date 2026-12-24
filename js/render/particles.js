@@ -163,6 +163,22 @@ export function createParticles(scene) {
         });
       }
     },
+    /* Rauchsäule über dem Wrack (Prompt 18): ein Ballen je Aufruf, steigt hoch, treibt ab und wird gross und blass */
+    column(p, k) {
+      const j = () => Math.random() - 0.5, d = 0.07 + Math.random() * 0.08;
+      emit(soft, {
+        x: p.x + j() * 0.6, y: p.y + j() * 0.3, z: p.z + j() * 0.6, vx: j() * 0.5, vy: 1.9 + Math.random() * 0.8, vz: j() * 0.5,
+        ux: 0.5, uy: 1.1, uz: 0.28, drag: 0.42, life: 6 + 8 * k + Math.random() * 3, s0: 0.7, s1: 3 + 8 * k + Math.random() * 3, r: d, g: d, b: d * 1.06, a: 0.3 + 0.35 * k,
+      });
+    },
+    /* Kurzer Funkenregen aus einem Kabelbruch oder beim Schweissen */
+    sparks(g, up, n) {
+      for (let i = 0; i < n; i++) {
+        const v = 1.2 + Math.random() * 3.6, j = () => (Math.random() - 0.5) * v;
+        emit(glow, { x: g.x, y: g.y, z: g.z, vx: j() + up.x * v * 0.5, vy: j() + up.y * v * 0.5, vz: j() + up.z * v * 0.5, ux: -up.x * 9.8, uy: -up.y * 9.8, uz: -up.z * 9.8, drag: 0.5,
+          life: 0.35 + Math.random() * 0.6, s0: 0.09, s1: 0.03, r: 1, g: 0.72 + Math.random() * 0.25, b: 0.4, a: 1 });
+      }
+    },
     /* Harte Landung: Funken an den Aufsetzpunkten und eine Staubwolke (k = Stärke 0..1) */
     impact(g, up, k, water, tint) {
       const sparks = water ? 0 : Math.floor(10 + k * 50);

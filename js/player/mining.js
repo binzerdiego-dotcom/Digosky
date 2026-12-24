@@ -1,10 +1,11 @@
-/* Abbauen (Prompt 07c): Gestein und Pflanzen mit dem Abbau-Laser abbauen.
+/* Abbauen (Prompt 07c): Gestein, Pflanzen und Cyberkristalle (Prompt 18) mit dem Abbau-Laser abbauen.
    - Ziel: der nächste Fels oder die nächste Pflanze in Reichweite, ungefähr in Blickrichtung der Kamera.
    - Halten der Taste „Abbauen“: die Figur dreht sich zum Ziel, hebt den Laser, ein Strahl trifft das Ziel,
      Funken und Gesteinsbrocken spritzen, der Fels wackelt und schrumpft (er wird dafür einzeln gezeichnet).
      Härteres Gestein dauert länger. Ist der Balken voll, zerfällt der Fels (Klang, Brocken) und die Rohstoffe
      landen im Inventar (js/player/inventory.js).
-   - Abgebaute Felsen und Pflanzen merken sich rocks.js und vegetation.js (Nummern, gespeichert je Planet).
+   - Abgebaute Felsen und Pflanzen merken sich rocks.js und vegetation.js (Nummern, gespeichert je Planet),
+     Cyberkristalle die Absturzstelle (js/world/crash.js; sie wachsen nach).
    Die Ausbeute kommt aus dem Seed (Nummer des Ziels), Funken und Wackeln sind nur Optik. */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -18,7 +19,9 @@ import { addItem } from './inventory.js';
 import { addXp } from './progress.js';
 import { setMining, crumble, rustle, pickupSound } from '../audio/audio.js';
 
+const CYBER_ID = 7e15;        // Nummern der Cyberkristalle beginnen hier (js/world/crash.js), Felsen liegen weit darunter
 const REACH = 2.6;            // so nah muss man an der Oberfläche des Ziels stehen (m)
+const CYBER = { name: 'Cyberkristall', can: true, hard: 1.8, yield: [['cyber', 2, 1]], bright: 1 }, CYBER_DUST = [0.05, 0.75, 0.7];
 const MAX_ROCK = 3.4;         // grössere Felsen (Halbmesser) sind zu gross zum Abbauen
 
 /* ---------- Abbau-Laser in der Hand ---------- */
@@ -98,7 +101,7 @@ function dustColor(v) {
   return c;
 }
 
-export function createMining(scene, { terrainRef, rocks, veg, foot }) {
+export function createMining(scene, { terrainRef, rocks, veg, crash, foot, now }) {
   const tool = buildTool();
   foot.attachHand(tool.g);
   const dot = dotTexture();
@@ -120,6 +123,7 @@ export function createMining(scene, { terrainRef, rocks, veg, foot }) {
 
   /* Infos zu einem Ziel: Name, abbaubar, Härte, Ausbeute, Mittelpunkt */
   function describe(it) {
+    if (it.type === 'cyber') return { ...CYBER, hard: 1.1 + it.s * 0.7, size: Math.min(1.8, Math.max(0.8, it.s)) };
     if (it.type === 'rock') {
       const K = ROCK_KINDS[it.key.replace('+', '')];
       const can = !!K.mine && it.rad <= MAX_ROCK;
@@ -131,6 +135,7 @@ export function createMining(scene, { terrainRef, rocks, veg, foot }) {
   /* Mittelpunkt des Ziels (Welt) – dorthin zielt der Strahl */
   function centerOf(it, out) {
     if (it.type === 'rock') return rocks().centerOf(it, out);
+    if (it.type === 'cyber') return crash().centerOf(it, out);
     const t = it.t, k = Math.min(1.1, it.h * 0.4);
     out.x = t[0] + t[3] * k; out.y = t[1] + t[4] * k; out.z = t[2] + t[5] * k;
     return out;
@@ -141,6 +146,7 @@ export function createMining(scene, { terrainRef, rocks, veg, foot }) {
     const p = foot.p.wp, list = [];
     for (const r of rocks().findNear(p, 6)) { r.type = 'rock'; list.push(r); }
     for (const t of veg().findNear(p, 6)) { t.type = 'plant'; list.push(t); }
+    if (crash()) list.push(...crash().findNear(p, 6));
     ter().upAt(p, up);
     fw.set(0, 0, -1).applyQuaternion(camera.quaternion);
     fw.addScaledVector(up, -fw.dot(up)).normalize();
@@ -161,7 +167,7 @@ export function createMining(scene, { terrainRef, rocks, veg, foot }) {
 
   function dropProxy() {
     if (proxy) { scene.remove(proxy); proxy = null; }
-    if (proxyId >= 0) { rocks().hide(-1); proxyId = -1; }
+    if (proxyId >= 0) { (proxyId >= CYBER_ID ? crash() : rocks())?.hide(-1); proxyId = -1; }
   }
   function stop() {
     mining = false; bar = 0;
@@ -175,8 +181,8 @@ export function createMining(scene, { terrainRef, rocks, veg, foot }) {
     const r = rng(mixSeed(it.id % 4294967296, Math.floor(it.id / 4294967296), 77));
     const got = rollYield(info.yield, info.size, r);
     centerOf(it, C);
-    if (it.type === 'rock') {
-      const col = dustColor(it.v);
+    if (it.type !== 'plant') {
+      const cy = it.type === 'cyber', col = cy ? CYBER_DUST : dustColor(it.v);
       for (let i = 0; i < 90; i++) {
         const a = Math.random() * 6.283, s = 1.5 + Math.random() * 4, u = 1.5 + Math.random() * 4;
         v1.set(Math.cos(a), 0, Math.sin(a)); v1.addScaledVector(up, -v1.dot(up)).normalize();
@@ -185,7 +191,7 @@ export function createMining(scene, { terrainRef, rocks, veg, foot }) {
           v1.x * s + up.x * u, v1.y * s + up.y * u, v1.z * s + up.z * u, 0.8 + Math.random() * 0.8, col[0] * k, col[1] * k, col[2] * k);
       }
       crumble(it.rad);
-      rocks().remove(it.id);
+      if (cy) crash().remove(it.id, now()); else rocks().remove(it.id);
       proxyId = -1;
     } else {
       for (let i = 0; i < 60; i++) {
@@ -229,10 +235,11 @@ export function createMining(scene, { terrainRef, rocks, veg, foot }) {
       // --- Abbauen ---
       if (!mining) {
         mining = true;
-        if (target.type === 'rock') {
+        if (target.type !== 'plant') {
+          const from = target.type === 'cyber' ? crash() : rocks();
           proxyId = target.id;
-          rocks().hide(target.id);
-          proxy = rocks().makeProxy(target);
+          from.hide(target.id);
+          proxy = from.makeProxy(target);
           scene.add(proxy);
         }
       }
@@ -244,7 +251,7 @@ export function createMining(scene, { terrainRef, rocks, veg, foot }) {
       tool.g.visible = true;
       // Fels wackelt und schrumpft
       if (proxy) {
-        const t = target.t, sh = (0.01 + 0.035 * pr) * Math.min(1.5, target.rad);
+        const t = target.t || [target.x, target.y, target.z], sh = (0.01 + 0.035 * pr) * Math.min(1.5, target.rad);
         toLocal({ x: t[0], y: t[1], z: t[2] }, proxy.position);
         proxy.position.x += (Math.random() - 0.5) * sh; proxy.position.y += (Math.random() - 0.5) * sh; proxy.position.z += (Math.random() - 0.5) * sh;
         proxy.scale.setScalar(target.s * (1 - 0.18 * pr));
@@ -254,7 +261,7 @@ export function createMining(scene, { terrainRef, rocks, veg, foot }) {
       toLocal(C, v2);
       const dir = v1.copy(v2).sub(tipL), dl = dir.length();
       dir.divideScalar(dl || 1);
-      const reachIn = target.type === 'rock' ? Math.max(0.1, Math.min(dl - 0.3, target.rad * 0.75)) : Math.min(dl * 0.5, 0.35);
+      const reachIn = target.type !== 'plant' ? Math.max(0.1, Math.min(dl - 0.3, target.rad * 0.75)) : Math.min(dl * 0.5, 0.35);
       hitL.copy(v2).addScaledVector(dir, -reachIn);
       const len = tipL.distanceTo(hitL);
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
@@ -265,14 +272,14 @@ export function createMining(scene, { terrainRef, rocks, veg, foot }) {
       beam.visible = core.visible = flare.visible = true;
       // Funken und Brocken an der Trefferstelle
       hitW.x = hitL.x + origin.x; hitW.y = hitL.y + origin.y; hitW.z = hitL.z + origin.z;
-      const col = target.type === 'rock' ? dustColor(target.v) : [0.1, 0.22, 0.05];
+      const col = target.type === 'rock' ? dustColor(target.v) : target.type === 'cyber' ? CYBER_DUST : [0.1, 0.22, 0.05];
       for (let i = 0; i < 3; i++) {
         const s = 2 + Math.random() * 3.5;
         sparks.spawn(hitW.x, hitW.y, hitW.z, (-dir.x + (Math.random() - 0.5) * 1.6) * s + up.x * 1.5, (-dir.y + (Math.random() - 0.5) * 1.6) * s + up.y * 1.5, (-dir.z + (Math.random() - 0.5) * 1.6) * s + up.z * 1.5,
           0.25 + Math.random() * 0.35, 6, 2.6 + Math.random() * 1.5, 0.6);
       }
       if (Math.random() < 0.55) {
-        const s = 1 + Math.random() * 2, k = target.type === 'rock' ? 2.5 : 1;
+        const s = 1 + Math.random() * 2, k = target.type !== 'plant' ? 2.5 : 1;
         chips.spawn(hitW.x, hitW.y, hitW.z, (-dir.x + (Math.random() - 0.5)) * s + up.x * 2, (-dir.y + (Math.random() - 0.5)) * s + up.y * 2, (-dir.z + (Math.random() - 0.5)) * s + up.z * 2,
           0.6 + Math.random() * 0.6, col[0] * k, col[1] * k, col[2] * k);
       }
