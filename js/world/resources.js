@@ -4,10 +4,10 @@
    Abbau (17a) und Fabriken (17b, js/player/recipes.js) bauen auf diesen Namen auf. */
 
 /* Gruppen in der Reihenfolge, in der das Inventar sie zeigt */
-export const GROUPS = ['Bauteile und Waren', 'Barren und Stoffe', 'Erze und Metalle', 'Kristalle', 'Gestein', 'Gase und Flüssigkeiten', 'Pflanzen'];
+export const GROUPS = ['Bauteile und Waren', 'Barren und Stoffe', 'Erze und Metalle', 'Kristalle', 'Gestein', 'Gase und Flüssigkeiten', 'Früchte und Ernte', 'Pflanzen'];
 
 /* icon: rock | ore | crystal | gem | grains | shard | log | drop | leaf | berry | spore | ice | gas, für Waren aus den
-   Fabriken bar | pane | can | gear | chip | box | jewel | hull | lens | cell
+   Fabriken bar | pane | can | gear | chip | box | jewel | hull | lens | cell | jar | tin, vom Feld ear | melon | bloom
    color: Grundfarbe, hi: Glanzlicht (für die Symbole) */
 export const RESOURCES = {
   eisen: { name: 'Eisenerz', group: 'Erze und Metalle', icon: 'ore', color: '#8c4a32', hi: '#c9cdd2' },
@@ -30,7 +30,11 @@ export const RESOURCES = {
   harz: { name: 'Harz', group: 'Pflanzen', icon: 'drop', color: '#d98d1c', hi: '#ffd27a' },
   fasern: { name: 'Pflanzenfasern', group: 'Pflanzen', icon: 'leaf', color: '#7fa83a', hi: '#d4ec8a' },
   moos: { name: 'Moos', group: 'Pflanzen', icon: 'leaf', color: '#4f7426', hi: '#a9c860' },
-  beeren: { name: 'Beeren', group: 'Pflanzen', icon: 'berry', color: '#c3243e', hi: '#ff9aa8' },
+  beeren: { name: 'Beeren', group: 'Früchte und Ernte', icon: 'berry', color: '#c3243e', hi: '#ff9aa8' },
+  // nur vom Feld oder aus dem Gewächshaus (Prompt 17c, js/player/crops.js)
+  korn: { name: 'Sonnenkorn', group: 'Früchte und Ernte', icon: 'ear', color: '#e0a021', hi: '#ffe89a' },
+  melone: { name: 'Himmelsmelone', group: 'Früchte und Ernte', icon: 'melon', color: '#1f9a94', hi: '#b4fff0' },
+  safran: { name: 'Sternsafran', group: 'Früchte und Ernte', icon: 'bloom', color: '#7a4ad0', hi: '#ffb23c' },
   sporen: { name: 'Sporen', group: 'Pflanzen', icon: 'spore', color: '#a463d6', hi: '#efc8ff' },
   leuchtsaft: { name: 'Leuchtsaft', group: 'Pflanzen', icon: 'drop', color: '#2fe08e', hi: '#d4ffe8' },
   // aus den Fabriken (Prompt 17b, Rezepte in js/player/recipes.js)
@@ -50,6 +54,8 @@ export const RESOURCES = {
   linse: { name: 'Linse', group: 'Bauteile und Waren', icon: 'lens', color: '#9ab8e0', hi: '#ffffff' },
   energiezelle: { name: 'Energiezelle', group: 'Bauteile und Waren', icon: 'cell', color: '#3a6fe0', hi: '#b8e6ff' },
   brillant: { name: 'Brillant', group: 'Bauteile und Waren', icon: 'gem', color: '#f06aa8', hi: '#ffffff' },
+  proviant: { name: 'Proviant', group: 'Bauteile und Waren', icon: 'jar', color: '#d08a3a', hi: '#fff0c8' },
+  delikatessen: { name: 'Delikatessen', group: 'Bauteile und Waren', icon: 'tin', color: '#8a3aa8', hi: '#ffe0a0' },
   leuchtkern: { name: 'Leuchtkern', group: 'Bauteile und Waren', icon: 'cell', color: '#1fb8a8', hi: '#d0fff4' },
 };
 
@@ -104,7 +110,8 @@ export const PRICE = {
   eisen: 4, kupfer: 5, gold: 14, titan: 12, schwefel: 3,
   quarz: 6, edelstein: 25, kristall: 18, lumen: 22, obsidian: 9,
   stein: 1, sand: 1, marmor: 3, eis: 2, gas: 4, wasser: 1,
-  holz: 2, harz: 3, fasern: 2, moos: 1, beeren: 4, sporen: 3, leuchtsaft: 6,
+  holz: 2, harz: 3, fasern: 2, moos: 1, beeren: 4, sporen: 3, leuchtsaft: 6, korn: 3, melone: 11, safran: 26,
   eisenbarren: 12, kupferbarren: 15, goldbarren: 42, titanbarren: 38, glas: 5, treibstoff: 14, kunststoff: 17, naehrloesung: 8,
   bauteile: 36, elektronik: 32, schiffsteile: 190, waren: 34, schmuck: 70, linse: 30, energiezelle: 85, brillant: 88, leuchtkern: 74,
+  proviant: 26, delikatessen: 82,
 };

@@ -7,7 +7,7 @@
    t = Zeit (s), k = läuft 0..1 (sanft), it.res = Ware, an der gerade gearbeitet wird, it.phase = 0..1 im Flug-Takt
    der Fracht-Drohne (Handelsterminal). */
 import * as THREE from 'three';
-import { roundedBox as rbox, softCylinder, tube, ring, lathe, capsule, dome, arch, extrude, fuse } from '../render/shapes.js';
+import { bake, roundedBox as rbox, softCylinder, tube, ring, lathe, capsule, dome, arch, extrude, fuse } from '../render/shapes.js';
 import { MAT } from '../render/materials.js';
 import { RESOURCES } from '../world/resources.js';
 import { FLIGHT } from '../player/recipes.js';
@@ -523,7 +523,8 @@ export function buildTerminal(g, tier, P) {
   for (const r of [0, Math.PI / 4]) flat(add(extrude([[0, -0.36], [0.1, 0], [0, 0.36], [-0.1, 0]], 0.012, 0), M.orange, px, 0.217, pz)).rotation.set(-Math.PI / 2, 0, r);
   const padLights = new THREE.Group(), lm = ownGlow(0x6fe8ff, 3);
   for (let i = 0; i < 8; i++) { const a = (i + 0.5) / 8 * Math.PI * 2, m = new THREE.Mesh(dome(0.065, 0.05, 12, 0), lm); m.position.set(px + Math.cos(a) * (pr + 0.02), 0.205, pz + Math.sin(a) * (pr + 0.02)); padLights.add(m); }
-  moving.push({ obj: padLights, tick(t, k, dt, it) { const p = it.phase ?? 0.5, busy = p < FLIGHT.land || p > FLIGHT.load && p < FLIGHT.start; lm.emissive.setHex(busy ? 0xffa040 : 0x6fe8ff); lm.emissiveIntensity = k < 0.5 ? 0.2 : busy ? (t % 0.5 < 0.25 ? 6 : 1) : 2.6; } });
+  const padMesh = bake(padLights);                                                       // acht Lampen, ein Zeichenaufruf
+  moving.push({ obj: padMesh, tick(t, k, dt, it) { const p = it.phase ?? 0.5, busy = p < FLIGHT.land || p > FLIGHT.load && p < FLIGHT.start; lm.emissive.setHex(busy ? 0xffa040 : 0x6fe8ff); lm.emissiveIntensity = k < 0.5 ? 0.2 : busy ? (t % 0.5 < 0.25 ? 6 : 1) : 2.6; } });
   // Kiosk mit grossem Bildschirm, Tresen und Dach
   const kx = 1.9, kz = 1.35, kg = grp(g, kx, 0, kz, -0.35);
   add(rbox(1.35, 2.3, 0.62, 0.1, 3), big ? M.white : M.darkBlue, 0, 1.17, -0.18, kg);

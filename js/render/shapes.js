@@ -8,9 +8,19 @@ import { rng } from '../core/rng.js';
 
 const V2 = (x, y) => new THREE.Vector2(x, y);
 
+/* Kopie einer Form (ohne den Umweg über deren Konstruktor, den .clone() nimmt) */
+const copyOf = (g) => new THREE.BufferGeometry().copy(g);
+/* Gleiche Grundform mehrmals gebraucht: einmal rechnen, dann kopieren (Maschinen haben viele gleiche Teile) */
+const known = new Map();
+function once(key, make) {
+  let g = known.get(key);
+  if (!g) { if (known.size > 800) known.clear(); known.set(key, g = make()); }
+  return copyOf(g);
+}
+
 /* Abgerundete Box (Kantenradius r) */
 export function roundedBox(w, h, d, r = 0.06, seg = 3) {
-  return new RoundedBoxGeometry(w, h, d, seg, Math.min(r, w / 2 - 1e-3, h / 2 - 1e-3, d / 2 - 1e-3));
+  return once(`box ${w} ${h} ${d} ${r} ${seg}`, () => new RoundedBoxGeometry(w, h, d, seg, Math.min(r, w / 2 - 1e-3, h / 2 - 1e-3, d / 2 - 1e-3)));
 }
 
 /* Kapsel entlang Y (Gesamtlänge len inkl. Kappen) */
@@ -31,11 +41,13 @@ function arc(out, cx, cy, rad, a0, a1, n = 5) {
 
 /* Zylinder mit gerundeter Ober- und Unterkante (Fase b) */
 export function softCylinder(r, h, b = Math.min(r, h) * 0.15, seg = 32) {
-  const p = [[0, -h / 2]];
-  arc(p, r - b, -h / 2 + b, b, -Math.PI / 2, 0);
-  arc(p, r - b, h / 2 - b, b, 0, Math.PI / 2);
-  p.push([0, h / 2]);
-  return lathe(p, seg);
+  return once(`zyl ${r} ${h} ${b} ${seg}`, () => {
+    const p = [[0, -h / 2]];
+    arc(p, r - b, -h / 2 + b, b, -Math.PI / 2, 0);
+    arc(p, r - b, h / 2 - b, b, 0, Math.PI / 2);
+    p.push([0, h / 2]);
+    return lathe(p, seg);
+  });
 }
 
 /* Kuppel (Halbkugel-artig) mit Höhe hgt auf Radius r, unten offen mit kleiner Lippe */
@@ -148,26 +160,34 @@ export function merge(parts) {
 
 /* Fertiges Modell backen: alle Teile mit gleichem Material (und gleicher Schatten-Einstellung) zu einem
    Mesh zusammenfügen. Aus hunderten Teilen werden so eine Handvoll Zeichenaufrufe. */
-export function bake(group) {
+export function bake(group) { const g = bakeSteps(group); for (;;) { const s = g.next(); if (s.done) return s.value; } }
+/* dasselbe in Häppchen: yield nach jedem Material (für grosse Formen, damit das Bild nicht stockt) */
+export function* bakeSteps(group) {
   group.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(group.matrixWorld).invert(), m = new THREE.Matrix4(), buckets = new Map();
   group.traverse((o) => {
     if (!o.isMesh) return;
     const key = o.material.uuid + (o.castShadow ? 's' : '');
-    let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    // Formen mit gemeinsamen Ecken behalten ihren Index (spart gut die Hälfte des Speichers)
+    const src = o.geometry, whole = src.index && src.attributes.normal && src.attributes.uv, g = src.index && !whole ? src.toNonIndexed() : copyOf(src);
     if (!g.attributes.normal) g.computeVertexNormals();
     if (!g.attributes.uv) boxUV(g);
-    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+    // Ecken-Farben bleiben nur, wo das Material sie braucht (Ackerboden)
+    const paint = o.material.vertexColors;
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k) && !(paint && k === 'color')) g.deleteAttribute(k);
+    if (paint && !g.attributes.color) g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3));
     g.applyMatrix4(m.multiplyMatrices(inv, o.matrixWorld));
     if (!buckets.has(key)) buckets.set(key, { mat: o.material, shadow: o.castShadow, list: [] });
     buckets.get(key).list.push(g);
   });
   const out = new THREE.Group();
   for (const b of buckets.values()) {
+    if (b.list.some((g) => g.index)) for (const g of b.list) if (!g.index) g.setIndex(new THREE.BufferAttribute(Uint32Array.from({ length: g.attributes.position.count }, (_, i) => i), 1));
     const mesh = new THREE.Mesh(mergeGeometries(b.list), b.mat);
     mesh.castShadow = b.shadow; mesh.receiveShadow = true;
     out.add(mesh);
     b.list.forEach((g) => g.dispose());
+    yield;
   }
   group.traverse((o) => o.geometry?.dispose());     // Einzelteile werden nicht mehr gebraucht
   return out;
@@ -180,7 +200,7 @@ export function fuse(group) {
   const inv = new THREE.Matrix4().copy(group.matrixWorld).invert(), m = new THREE.Matrix4(), list = [];
   group.traverse((o) => {
     if (!o.isMesh) return;
-    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    const g = o.geometry.index ? o.geometry.toNonIndexed() : copyOf(o.geometry);
     if (!g.attributes.normal) g.computeVertexNormals();
     for (const k of Object.keys(g.attributes)) if (!['position', 'normal'].includes(k)) g.deleteAttribute(k);
     g.applyMatrix4(m.multiplyMatrices(inv, o.matrixWorld));

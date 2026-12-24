@@ -17,7 +17,7 @@ export function closeScreen(el) {
   if (i < 0) return;
   const [s] = stack.splice(i, 1);
   el.hidden = true;
-  s.behind.forEach((b) => (b.hidden = false));
+  s.behind.forEach((b) => { b.hidden = false; b.dispatchEvent(new Event('reshow')); });        // Fenster dahinter zeigt den neuen Stand
   s.onClose?.();
   s.back?.focus?.({ preventScroll: true });
 }

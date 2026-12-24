@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DigoSky Beta 4.32</title>
+<title>DigoSky Beta 4.33</title>
 <link rel="preload" href="fonts/Nunito-Variable.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=4.32">
+<link rel="stylesheet" href="css/style.css?v=4.33">
 <script type="importmap">
 { "imports": { "three": "./lib/three/three.module.js", "three/addons/": "./lib/three/addons/" } }
 </script>
@@ -258,7 +258,40 @@
     <div class="fa-head"><span id="fa-icon"></span><span><p class="eyebrow">Fabrik</p><h2 id="fa-name"></h2></span></div>
     <div id="fa-top"></div>
     <div id="fa-list" class="scroll"></div>
-    <div class="row end"><button id="btn-fa-close" class="btn primary" data-back><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Fertig</span></button></div>
+    <div class="row end"><button id="btn-fa-up" class="btn">Ausbauen</button><button id="btn-fa-close" class="btn primary" data-back><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Fertig</span></button></div>
+  </div>
+</div>
+
+<!-- Feld und Gewächshaus: Pflanze wählen (Prompt 17c) -->
+<div id="field" class="screen dim" hidden>
+  <div class="panel glass wide inv col">
+    <div class="fa-head"><span id="fi-icon"></span><span><p class="eyebrow">Anbau</p><h2 id="fi-name"></h2></span></div>
+    <div id="fi-top"></div>
+    <div id="fi-list" class="scroll"></div>
+    <div class="row end"><button id="btn-fi-up" class="btn">Ausbauen</button><button id="btn-fi-close" class="btn primary" data-back><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Fertig</span></button></div>
+  </div>
+</div>
+
+<!-- Ausbau einer Maschine: nächste Stufe und Module (Prompt 17c) -->
+<div id="upgrade" class="screen dim" hidden>
+  <div class="panel glass wide inv col">
+    <div class="fa-head"><span id="up-icon"></span><span><p class="eyebrow">Ausbau</p><h2 id="up-name"></h2></span><span id="up-tiers" class="bm-tiers"></span></div>
+    <div id="up-top"></div>
+    <div id="up-list" class="scroll"></div>
+    <div class="row end"><button id="btn-up-close" class="btn primary" data-back><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Fertig</span></button></div>
+  </div>
+</div>
+
+<!-- Willkommen zurück: was die Basen in der Abwesenheit geschafft haben (Prompt 17c) -->
+<div id="away" class="screen dim" hidden>
+  <div class="panel glass wide inv col">
+    <p class="eyebrow">Willkommen zurück</p>
+    <h2 id="aw-title"></h2>
+    <p id="aw-sub" class="sub"></p>
+    <div id="aw-hero"></div>
+    <div id="aw-list" class="scroll"></div>
+    <p id="aw-cap" class="note"></p>
+    <div class="row end"><button id="btn-aw-close" class="btn primary" data-back><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Weiter</span></button></div>
   </div>
 </div>
 
@@ -269,7 +302,7 @@
     <h2 id="te-name"></h2>
     <div id="te-top"></div>
     <div id="te-list" class="scroll"></div>
-    <div class="row end"><button id="btn-te-close" class="btn primary" data-back><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Fertig</span></button></div>
+    <div class="row end"><button id="btn-te-up" class="btn">Ausbauen</button><button id="btn-te-close" class="btn primary" data-back><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Fertig</span></button></div>
   </div>
 </div>
 
@@ -300,7 +333,7 @@
      im Browser-Speicher; sonst mischt der Browser alte und neue Module und das Spiel startet nicht). Die Liste der
      Module ergibt sich aus den import-Zeilen, ab main.js. Danach erst das Spiel laden. -->
 <script type="module">
-const V = '4.32';
+const V = '4.33';
 const seen = new Set();
 const deps = /(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]|new URL\(\s*['"](\.{1,2}\/[^'"]+)['"]/g;
 async function fresh(url) {

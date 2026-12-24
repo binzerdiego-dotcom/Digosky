@@ -7,12 +7,16 @@
    Lage (x, z) in Welt-Metern, Höhe aus terrain.heightAt(x, z), Drehung r wie Object3D.rotation.y.
    Ein Gebäude-Eintrag (rec) ist { u: Nummer, t: Art, tier: Stufe, x, z, r }.
    Maschinen und Lager (Prompt 17a) bekommen mit setStatus() ihren Zustand: läuft, Statuslampe, Füllstand.
-   Fabriken und Terminal (17b) dazu mit setWork(): Ware in Arbeit, Fortschritt, Flug-Takt der Fracht-Drohne. */
+   Fabriken und Terminal (17b) dazu mit setWork(): Ware in Arbeit, Fortschritt, Flug-Takt der Fracht-Drohne.
+   Pflanzen und Ernte-Gleiter (17c) zeichnet farm.js, erreichbar als .farm der Szene. Feststehende Teile fasst
+   batch.js zusammen; bewegte Teile laufen nur, wenn sie im Bild und nicht zu weit weg sind. */
 import * as THREE from 'three';
 import { anchor, release, toLocal } from '../core/origin.js';
 import { bake } from '../render/shapes.js';
 import { buildBuilding, baseMats } from '../models/base.js';
 import { BUILDINGS } from '../player/buildings.js';
+import { createFarmScene } from './farm.js';
+import { createBatcher } from './batch.js';
 
 /* Lage lokal → Welt für ein Gebäude */
 export function frameOf(x, z, r) {
@@ -47,14 +51,24 @@ export function overlap(a, b) {
 }
 
 const ease = (k) => 1 - Math.pow(1 - k, 3);
-const MOVE_FAR = 150;                 // weiter weg stehen kleine bewegte Teile still und werden nicht gezeichnet
+const MOVE_FAR = 110;                 // weiter weg stehen kleine bewegte Teile still und werden nicht gezeichnet
 
-export function createBaseScene(scene, terrain) {
+/* camera (freiwillig): bewegte Teile ausserhalb des Bildes ruhen */
+export function createBaseScene(scene, terrain, camera = null) {
   const items = new Map();          // u → { rec, mesh, mov, site, anim, solids }
+  const batch = createBatcher(scene, items);
+  const frustum = new THREE.Frustum(), pv = new THREE.Matrix4(), ball = new THREE.Sphere();
+  /* Ist das Gebäude (mit etwas Rand für Arme, Drohnen und Gleiter) im Bild? */
+  function inView(it) {
+    if (!camera) return true;
+    const [w, d] = BUILDINGS[it.rec.t].size;
+    ball.center.copy(it.mesh.position); ball.center.y += 2.5; ball.radius = Math.max(w, d) * 0.75 + 5;
+    return frustum.intersectsSphere(ball);
+  }
   const solids = [];
   let holesCache = null, time = 0;
 
-  const disposeObj = (o) => { if (!o) return; scene.remove(o); release(o); o.traverse((m) => { if (m.geometry && !m.userData.shared) m.geometry.dispose(); }); };
+  const disposeObj = (o) => { if (!o) return; scene.remove(o); release(o); o.traverse((m) => { if (m.geometry && !m.userData.shared) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); }); };
 
   function rebuildSolids() {
     solids.length = 0;
@@ -65,7 +79,7 @@ export function createBaseScene(scene, terrain) {
   /* Modell für rec bauen und aufstellen */
   function make(rec) {
     const site = siteOf(terrain, rec.t, rec.x, rec.z, rec.r), B = BUILDINGS[rec.t], [w, d] = B.size;
-    const m = buildBuilding(rec.t, rec.tier, site.P, { res: rec.res });
+    const m = buildBuilding(rec.t, rec.tier, site.P, { res: rec.res, mod: rec.mod });
     const wrap = new THREE.Group(); wrap.add(m.group);
     const mesh = bake(wrap);
     mesh.rotation.y = rec.r;
@@ -73,7 +87,7 @@ export function createBaseScene(scene, terrain) {
     let mov = null;
     if (m.moving.length) {
       mov = new THREE.Group(); mov.rotation.y = rec.r;
-      for (const mv of m.moving) mov.add(mv.obj);
+      for (const mv of m.moving) if (!mv.seen) mov.add(mv.obj);
       mov.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
       scene.add(mov); anchor(mov, rec.x, site.floor, rec.z);
     }
@@ -86,7 +100,7 @@ export function createBaseScene(scene, terrain) {
     if (!B.deco || B.flat) box(0, 0, w / 2, d / 2, -site.P, 0);
     for (const s of m.solids) box(s.x, s.z, s.hw, s.hd, s.bottom, s.top, s.rot || 0);
     for (const mv of m.moving) mv.y0 = mv.obj.position.y;
-    return { rec, mesh, mov, moving: m.moving, spots: m.spots, site, solids: out, anim: null, run: 1, runK: 1, lamp: 'ok', fill: 0, applied: '',
+    return { rec, mesh, mov, moving: m.moving, spots: m.spots, plots: m.plots, site, solids: out, anim: null, run: 1, runK: 1, lamp: 'ok', fill: 0, applied: '',
       res: null, prog: 0, phase: 0.5, loaded: true, work: { prog: 0, dProg: 0, phase: 0.5, dPhase: 0, t: 0 } };
   }
   /* Zustand auf die bewegten Teile übertragen (nur wenn er sich ändert) */
@@ -107,14 +121,14 @@ export function createBaseScene(scene, terrain) {
     }
   }
 
-  return {
+  const api = {
     solids,
     /* rec aufstellen; anim = mit Bau-Animation */
     add(rec, anim = false) {
       const it = make(rec);
       applyStatus(it);
       if (anim) { it.anim = { k: 0, dur: BUILDINGS[rec.t].deco ? 0.7 : 1.6 }; it.mesh.scale.set(0.96, 0.02, 0.96); if (it.mov) it.mov.visible = false; }
-      items.set(rec.u, it);
+      items.set(rec.u, it); batch.change(rec.u);
       rebuildSolids();
       return it;
     },
@@ -126,7 +140,7 @@ export function createBaseScene(scene, terrain) {
       if (old) { it.run = old.run; it.runK = old.runK; it.lamp = old.lamp; it.fill = old.fill; it.res = old.res; it.loaded = old.loaded; it.work = old.work; }
       applyStatus(it);
       it.anim = { k: 0, dur: 0.6, bounce: true };
-      items.set(rec.u, it);
+      items.set(rec.u, it); batch.change(rec.u);
       rebuildSolids();
       return it;
     },
@@ -134,7 +148,8 @@ export function createBaseScene(scene, terrain) {
       const it = items.get(u);
       if (!it) return;
       disposeObj(it.mesh); disposeObj(it.mov);
-      items.delete(u);
+      api.farm.remove(u);
+      items.delete(u); batch.change(u);
       rebuildSolids();
     },
     get: (u) => items.get(u) || null,
@@ -166,11 +181,15 @@ export function createBaseScene(scene, terrain) {
     /* Mitte eines Gebäudes in der Welt (für Staub, Markierungen) */
     centerOf(u, lift = 0) { const it = items.get(u); return it ? { x: it.rec.x, y: it.site.floor + lift, z: it.rec.z } : null; },
     /* Animationen: Bau (wächst aus dem Boden), Ausbau (federt), bewegte Teile (nur in der Nähe von focus) */
-    tick(dt, focus) {
+    tick(dt, focus, night = 0) {
       time += dt;
+      api.farm.tick(dt, focus, night);
+      batch.tick(dt);
+      if (camera) frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       for (const it of items.values()) {
         const far = Math.hypot(it.rec.x - focus.x, it.rec.z - focus.z) > MOVE_FAR;
-        if (it.mov) it.mov.visible = !far && !(it.anim && !it.anim.bounce);
+        const seen = !far && inView(it);
+        if (it.mov) it.mov.visible = seen && !(it.anim && !it.anim.bounce);
         if (it.anim) {
           const a = it.anim; a.k = Math.min(1, a.k + dt / a.dur);
           if (a.bounce) { const s = 1 + Math.sin(a.k * Math.PI) * 0.04 * (1 - a.k); it.mesh.scale.set(s, 2 - s, s); }
@@ -183,6 +202,7 @@ export function createBaseScene(scene, terrain) {
         it.phase = (wk.phase + wk.dPhase * wk.t) % 1;
         // Maschinen laufen sanft an und aus (etwa 1,5 s)
         it.runK += Math.max(-dt / 1.5, Math.min(dt / 1.5, it.run - it.runK));
+        if (!seen) continue;
         for (const mv of it.moving) {
           if (mv.tick) { mv.tick(time, it.runK, dt, it); continue; }
           // Rundumleuchte: gelb im Betrieb, rot bei Stromausfall
@@ -238,10 +258,14 @@ export function createBaseScene(scene, terrain) {
       return best;
     },
     dispose() {
+      api.farm.dispose(); batch.dispose();
       for (const it of items.values()) { disposeObj(it.mesh); disposeObj(it.mov); }
       items.clear(); solids.length = 0; holesCache = null;
     },
   };
+  api.farm = createFarmScene(scene, api);           // Pflanzen und Gleiter
+  api.batch = batch;
+  return api;
 }
 
 /* ---------- Bau-Vorschau ----------
@@ -264,7 +288,7 @@ export function createGhost(scene) {
     body.children.slice().forEach((c) => { body.remove(c); c.traverse((m) => m.geometry?.dispose()); });
     edge.children.slice().forEach((c) => { edge.remove(c); c.geometry.dispose(); });
     const m = buildBuilding(t, tier, 0.15), wrap = new THREE.Group(); wrap.add(m.group);
-    for (const mv of m.moving) wrap.add(mv.obj);
+    for (const mv of m.moving) if (!mv.fx) wrap.add(mv.obj);
     const baked = bake(wrap);
     baked.traverse((o) => { if (o.isMesh) { o.material = mat; o.castShadow = false; o.receiveShadow = false; o.renderOrder = 3; } });
     body.add(baked);

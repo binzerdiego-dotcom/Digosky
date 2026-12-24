@@ -11,7 +11,7 @@
    { obj, bob }              schwebt auf und ab (Drohnen)
    spots: Punkte in Gebäude-Koordinaten für Staub, Dampf usw. */
 import * as THREE from 'three';
-import { roundedBox as rbox, softCylinder, tube, ring, lathe, capsule, dome, organicRock } from '../render/shapes.js';
+import { bake, roundedBox as rbox, softCylinder, tube, ring, lathe, capsule, dome, organicRock } from '../render/shapes.js';
 import { MAT } from '../render/materials.js';
 import { RESOURCES } from '../world/resources.js';
 import { baseMats, adder, flat, grp, box, barrel } from './base.js';
@@ -256,8 +256,8 @@ function drone(M2, scale = 1) {
   }
   const eye = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), M2.cyan); eye.position.set(0, -0.08, 0.2); d.add(eye);
   const basket = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.1, 0.12, 12, 1, true), M2.dark); basket.position.y = -0.16; d.add(basket);
-  d.scale.setScalar(scale);
-  return d;
+  const out = bake(d); out.scale.setScalar(scale);      // 16 Teile werden fünf
+  return out;
 }
 export function buildSammler(g, tier, P, o = {}) {
   M = M || baseMats();
@@ -293,12 +293,12 @@ export function buildSammler(g, tier, P, o = {}) {
   cabinet(add, g, 1.05, -1.0, -0.4, moving);
   add(rbox(0.6, 0.35, 0.4, 0.04, 2), M.red, 1.0, 0.2, 1.0);
   add(box(0.3, 0.04, 0.05, 0.01), M.dark, 1.0, 0.39, 1.0);
-  // Drohnen auf Kreisbahn (bewegt); bei Stufe 2 zwei
+  // Drohnen auf Kreisbahn (bewegt): eine, zwei, vier
   const orbit = new THREE.Group(); orbit.position.set(0, 0, 0);
-  const n = big ? 2 : 1;
+  const n = [1, 2, 4][tier] || 1;
   for (let i = 0; i < n; i++) {
-    const a = i / n * Math.PI * 2, d = drone(M, big ? 1.1 : 1);
-    const holder = new THREE.Group(); holder.position.set(Math.cos(a) * 5.5, 3.2 + i * 0.6, Math.sin(a) * 5.5); holder.rotation.y = -a;
+    const a = i / n * Math.PI * 2, d = drone(M, big ? 1.1 : 1), far = 5.5 - (n > 2 && i % 2 ? 1.5 : 0);
+    const holder = new THREE.Group(); holder.position.set(Math.cos(a) * far, 3.2 + (i % 2) * 0.6, Math.sin(a) * far); holder.rotation.y = -a;
     holder.add(d); orbit.add(holder);
     moving.push({ obj: holder, bob: 0.25, phase: i * 2 });
   }

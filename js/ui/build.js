@@ -39,6 +39,8 @@ const ICONS = {
   robot: '<path d="M5 20.5h8M9 20.5v-4M9 16.5 7 9.5l7-4 3.5 4"/><circle cx="7" cy="9.5" r="1.4"/><circle cx="14" cy="5.5" r="1.4"/><path d="M17.5 9.5l-1.6 2.3M17.5 9.5l2 2M15.5 16.5h5v4h-5z"/>',
   gem: '<path d="M7.5 5h9l4 5L12 20 3.5 10z"/><path d="M3.5 10h17M7.5 5 10 10l2 10M16.5 5 14 10l-2 10"/>',
   trade: '<circle cx="8" cy="15.5" r="4.5"/><path d="M8 13.4v4.2M6.6 14.4h2M6.8 16.6h2"/><path d="M12 5.5h8M16.5 2.5l3.5 3-3.5 3M14.5 13H20v7h-5"/>',
+  field: '<path d="M3.5 19.5h17M5.5 16h13M8 12.5h8"/><path d="M12 12.5V6M12 9c0-2.3 1.6-3.8 4.2-3.8C16.2 7.6 14.6 9 12 9zM12 10.5c0-2.1-1.4-3.4-3.8-3.4 0 2.1 1.4 3.4 3.8 3.4z"/>',
+  harvest: '<path d="M5.5 11.5c0-2.4 2.9-4 6.5-4s6.5 1.6 6.5 4c0 1-2.9 1.8-6.5 1.8s-6.5-.8-6.5-1.8z"/><path d="M9.5 7.8C9.8 5.8 10.8 5 12 5s2.2.8 2.5 2.8M3 9.5h3M18 9.5h3M4 16.5h16M6 16.5v3M9 16.5v3M12 16.5v3M15 16.5v3M18 16.5v3M8.5 13.2l-1 3.3M15.5 13.2l1 3.3"/>',
   sprout: '<path d="M12 20.5V11M12 13c0-3.5-2.5-5.5-6.5-5.5 0 3.5 2.5 5.5 6.5 5.5zM12 11c0-3 2-5 6-5 0 3-2 5-6 5z"/><path d="M7.5 20.5h9"/>',
 };
 const icon = (k, cls = 'bi') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[k] || ICONS.crate}</svg>`;
@@ -152,7 +154,7 @@ export function openBases(list, nextUnlock, onClose) {
   $('bases-next').textContent = nextUnlock || '';
   openScreen($('bases'), { focus: $('btn-bases-close'), onClose });
 }
-export { icon as buildIcon };
+export { icon as buildIcon, chips };
 
 /* ---------- Lager-Fenster (Prompt 17a) ----------
    st = { view() → { cap, total, items }, take(id, n), put(id, n) } */

@@ -3,7 +3,8 @@
    kosten extra). Rohre liegen tief und dürfen unter Bändern hindurch, Bänder dürfen gerade und als kleine Brücke über
    andere Bänder, und Bänder von Maschinen, die nur liefern, dürfen seitlich in ein anderes solches Band münden. Findet sich kein vernünftiger Weg, übernimmt eine Fracht-Drohne.
 
-   Nichts davon wird gespeichert: planLinks() rechnet nach jeder Änderung an der Basis alles neu. Gezeichnet wird in js/world/transport.js. */
+   Nichts davon wird gespeichert: planSteps() rechnet nach jeder Änderung an der Basis alles neu, in Häppchen (yield nach
+   jeder Suche), damit das Bild nicht stockt; planLinks() macht dasselbe in einem Zug. Gezeichnet wird in js/world/transport.js. */
 import { BUILDINGS, tierOf } from '../player/buildings.js';
 import { obb, frameOf } from './base.js';
 
@@ -27,14 +28,15 @@ function portsOf(t) {
 /* Verbindung einer Maschine: Art und Richtung (Band vom Lager zum Terminal, sonst zum Lager) */
 export function linkKind(t) {
   const m = BUILDINGS[t].machine;
-  return !m ? null : m === 'pump' ? 'pipe' : m === 'factory' ? 'belt2' : 'belt';
+  return !m || m === 'crop' ? null : m === 'pump' ? 'pipe' : m === 'factory' ? 'belt2' : 'belt';
 }
 
 /* env: { terrain, recs, reserved: [obb], plants: [{ x, z, rad }], tries } – Hindernisse und Zahl der Versuche. Gibt [{ u, to, kind, flow, pts, len }]
    zurück; pts = Welt-Punkte [x, z] von der Maschine zum Lager (samt Wand-Punkt), kind 'drone' hat keine.
    over = Stücke [[x, z], [x, z]], die als Brücke über ein anderes Band führen.
    join = Maschine, in deren Band dieses seitlich mündet (dann endet pts an dessen Rand). */
-export function planLinks(env) {
+export function planLinks(env) { const g = planSteps(env); for (;;) { const s = g.next(); if (s.done) return s.value; } }
+export function* planSteps(env) {
   const stores = env.recs.filter((r) => tierOf(r.t, r.tier).store);
   const jobs = [];
   if (!stores.length) return [];
@@ -53,7 +55,7 @@ export function planLinks(env) {
   let best = null;
   for (let n = 0; n < (env.tries || TRIES); n++) {
     const order = plans[n] || sorted((j) => (j.r.u * 7919 + n * 104729) % 613);
-    const got = layAll(env, order, fields);
+    const got = yield* layAll(env, order, fields);
     if (!best || got.score < best.score) best = got;
     if (got.failed.size <= tooFar) break;
     if (n < 3) plans[n + 3] = [...order.filter((j) => got.failed.has(j.r.u)), ...order.filter((j) => !got.failed.has(j.r.u))];
@@ -63,7 +65,7 @@ export function planLinks(env) {
 /* Fabriken und Terminal stehen meist nah am Lager und bekommen das Band vor weit entfernten Maschinen */
 const needsBelt = (j) => j.kind === 'belt2' || BUILDINGS[j.r.t].machine === 'trade';
 /* Alle Verbindungen in dieser Reihenfolge verlegen */
-function layAll(env, order, fields) {
+function* layAll(env, order, fields) {
   const laid = [], used = new Set(), links = [], failed = new Set();
   let score = 0;
   for (const f of fields.values()) f.reset();
@@ -76,6 +78,7 @@ function layAll(env, order, fields) {
       if (!f) { f = makeField(env, s); for (const l of laid) f.addPath(l); fields.set(s.u, f); }
       const trunks = kind === 'belt' && flow === 'in' ? laid.filter((l) => l.kind === 'belt' && l.flow === 'in' && l.to === s.u) : [];
       const w = f.search(r, kind, used, d * 1.8 + 9, trunks);
+      yield;
       if (w && (!best || w.cost < best.cost)) best = { ...w, to: s.u };
     }
     if (!best) { failed.add(r.u); score += near[0].d > MAX_LEN ? 0 : needsBelt({ r, kind }) ? 1500 : 1000; links.push({ u: r.u, to: near[0].s.u, kind: 'drone', flow, pts: null, len: near[0].d }); continue; }
@@ -113,9 +116,18 @@ function openHeap() {
   };
 }
 
+/* Geländehöhen je Lager bleiben zwischen zwei Planungen erhalten (das Gelände ändert sich nicht) */
+const heights = new WeakMap();
+function heightsOf(terrain, s) {
+  let m = heights.get(terrain);
+  if (!m) heights.set(terrain, m = new Map());
+  const key = [s.x, s.z, s.r].join();
+  if (!m.has(key)) { if (m.size > 6) m.clear(); m.set(key, new Float32Array(N * N).fill(NaN)); }
+  return m.get(key);
+}
 /* Raster um ein Lager: Abstand zum nächsten Hindernis je Zelle (vorab), Höhe und Wasser erst, wenn gebraucht */
 function makeField(env, s) {
-  const F = frameOf(s.x, s.z, s.r), far = () => new Float32Array(N * N).fill(9), high = new Float32Array(N * N).fill(NaN);
+  const F = frameOf(s.x, s.z, s.r), far = () => new Float32Array(N * N).fill(9), high = heightsOf(env.terrain, s);
   const dist = far(), distBelt = far(), distPipe = far(), distHigh = far();     // feste Dinge, Bänder, Rohre, Schleusen und Brücken
   const idx = (i, j) => (j + HALF) * N + (i + HALF);
   const toL = (x, z) => { const dx = x - s.x, dz = z - s.z; return [dx * F.c - dz * F.s, dx * F.s + dz * F.c]; };

@@ -1,6 +1,6 @@
 /* DigoSky – Einstieg. Verbindet Kern (Zustände, Schleife, Spielstand), Grafik, Welt, Spieler und Oberfläche. */
 import * as THREE from 'three';
-import { VERSION } from './core/version.js?v=4.32';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
+import { VERSION } from './core/version.js?v=4.33';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
 import { bus } from './core/bus.js';
 import { game, defineState, setState, setPaused, inGame, stateFixed, stateFrame } from './core/state.js';
 import { startLoop } from './core/loop.js';
@@ -27,6 +27,8 @@ import { createBase } from './player/base.js';
 import { unlocksAt } from './player/buildings.js';
 import { initBuildUi, openBuildMenu, setBuildBar, openBases, openStorage, initStorageUi, setBaseHud } from './ui/build.js';
 import { openFactory, openTerminal, initFactoryUi } from './ui/factory.js';
+import { openField, openUpgrade, initFarmUi } from './ui/farm.js';
+import { openAway, duration, initAwayUi } from './ui/away.js';
 import * as tutView from './ui/tutorial.js';
 import { initTrade, openTrade } from './ui/trade.js';
 import { initInventory, openInventory, pickupTick } from './ui/inventory.js';
@@ -97,6 +99,7 @@ const bodySeed = (worldSeed, ref) => (isHome(ref) ? worldSeed : mixSeed(worldSee
 function findBody(galaxy, ref) {
   return systemBodies(galaxy.getSystem(ref.system)).find((b) => b.name === ref.name) || null;
 }
+let baseReady = false;                   // Basis für dieses Gelände schon aufgestellt?
 function useTerrain(seed, planet = null, ref = HOME) {
   const key = seed + ':' + (planet ? ref.system + ':' + planet.name + (isStart(ref) ? ':start' : '') : '');
   if (terrainKey === key && terrainRef.current) return;
@@ -121,6 +124,7 @@ function useTerrain(seed, planet = null, ref = HOME) {
   hut = startHere ? createHut(scene, terrainRef.current, camp.stage, { bed: camp.st.bed.planted, grow: camp.st.bed.grow / GROW_TIME, collector: camp.st.col.built }) : null;
   stations = (planet?.stations || []).map((d) => createStation(scene, terrainRef.current, d));
   grass.setQuality(QUALITY[gfxName()].grass);
+  baseReady = true;
   baseCtl.attach(planet ? planetKey(ref) : null, startHere);          // Gebäude der Basis dieses Planeten (Prompt 16)
   // Luft, Himmel und Ringe dieses Planeten; Luna und die Nachbarplaneten nur am Himmel der Erde
   setPlanet({ x: 0, y: -radius, z: 0 }, radius, PLANET_AXIS);
@@ -178,6 +182,9 @@ const baseCtl = createBase({
   hutPower: () => camp.stage >= HUT_LAST,
   campUse: () => !!camp.st.col.built,
   openStorage: (view) => openWindow(openStorage, view), openFactory: (view) => openWindow(openFactory, view), openTerminal: (view) => openWindow(openTerminal, view),
+  openCrop: (view) => openWindow(openField, view), openUpgrade: (view) => openWindow(openUpgrade, view),
+  // Zeit ohne Spieler (Prompt 17c): Hof mitrechnen, danach berichten
+  campAdvance: (sec) => camp.advance(sec), away: (rep) => showAway(rep),
   saved: () => { save.saveNow('basis'); thumbWanted = true; },
   startKey: () => planetKey(startRef),
   /* Darf hier eine Basis-Bake stehen? (nur nahe dem Ankunftsort, wo „oben“ +Y ist; nicht auf Stationen) */
@@ -478,7 +485,7 @@ defineState('foot', {
     footEffects(dt);
     downTick(dt);
     hud.setVitals(foot.vitals.v, dt);
-    if (dt > 0) { camp.tick(dt); baseCtl.tick(dt); }
+    if (dt > 0) camp.animate(dt);
     tutorial.tick(dt, dt > 0 && !foot.vitals.v.down);
     updateGoal();
     if (foot.vitals.v.down || foot.boarding()) { hud.setHint(''); return; }
@@ -510,7 +517,7 @@ defineState('build', {
     footEffects(dt);
     downTick(dt);
     hud.setVitals(foot.vitals.v, dt);
-    if (dt > 0) { camp.tick(dt); baseCtl.tick(dt); }
+    if (dt > 0) camp.animate(dt);
     if (foot.vitals.v.down) { setState('foot'); return; }
     if (dt <= 0) return;
     const info = baseCtl.buildFrame(dt, { hit, held: input.held });
@@ -604,12 +611,29 @@ function openShop() {
   openTrade(sell, () => { pauseT = performance.now(); setPaused(false); lockPointer(); save.saveNow('handel'); });
 }
 
-/* Fenster der Basis (Lager, Fabrik, Handelsterminal): das Spiel steht solange still */
+/* Fenster der Basis (Lager, Fabrik, Handelsterminal, Feld, Ausbau): das Spiel steht solange still. Öffnet ein Fenster
+   ein zweites (Fabrik → Ausbau), führt das Schliessen zum ersten zurück. */
 function openWindow(open, view) {
+  if (subOpen()) { open(view, () => save.saveNow('basis')); return; }
   mining.stop(); hud.setMining(null); hud.setHint('');
   setPaused(true);
   unlockPointer();
   open(view, () => { pauseT = performance.now(); setPaused(false); lockPointer(); save.saveNow('basis'); });
+}
+
+/* Wie dunkel ist es? 0 = Tag, 1 = Nacht (Leuchtsaft und Kristalle auf den Feldern strahlen dann stärker) */
+function nightK() { return Math.max(0, Math.min(1, (0.08 - day.sunDir.y) / 0.2)); }
+
+/* Zurück nach einer Abwesenheit (Prompt 17c): ab fünf Minuten ein Fenster mit allem, was die Basen geschafft haben,
+   nach kürzeren Pausen nur eine Zeile */
+const AWAY_WINDOW = 300, AWAY_LINE = 60;
+function showAway(rep) {
+  if (!rep?.busy || rep.away < AWAY_LINE) return false;
+  if (rep.away < AWAY_WINDOW) { if (rep.coins) { hud.toast(`${duration(rep.away)} weg · +${rep.coins.toLocaleString('de-CH')} Münzen`, 3); coinSound(rep.coins); } return !!rep.coins; }
+  for (const b of rep.bases) b.name = b.key.split(':').slice(1).join(':');
+  openWindow(openAway, rep);
+  if (rep.coins) coinSound(rep.coins);
+  return true;
 }
 
 /* Inventar (Prompt 07c): öffnet als Fenster, das Spiel steht solange still */
@@ -854,7 +878,7 @@ function beginFrame(focusW, dt) {
   }
   if (!grassOff) grass.update(focusW);
   // Basen (Prompt 17a): Förderung läuft in jedem Zustand weiter; Strom und Lager oben rechts, wenn man zu Fuss dort ist
-  if (dt > 0) baseCtl.sim(dt, focusW);
+  if (dt > 0) { camp.advance(dt); baseCtl.sim(dt, focusW, nightK()); }
   setBaseHud((game.state === 'foot' || game.state === 'build') && baseCtl.near(focusW) ? baseCtl.hudInfo() : null);
   toLocal(focusW, focusLocal);
   followCamera(focusLocal);
@@ -997,7 +1021,7 @@ function play(id) {
   // Hütte und Schiff (Prompt 14): neue Welten beginnen vor der kaputten Hütte und ohne Schiff
   shipOwned = d ? d.shipOwned !== false : false;
   camp.restore(d);
-  baseCtl.restore(d);
+  baseCtl.restore(d, w.updated);
   restoreProgress(d?.prog);
   tutorial.restore(d);
   removedAll = d?.removed && typeof d.removed === 'object' ? d.removed : {};
@@ -1009,21 +1033,25 @@ function play(id) {
   const validRef = (r) => r && Number.isFinite(r.system) && typeof r.name === 'string';
   startRef = validRef(d?.start) ? { system: d.start.system, name: d.start.name } : d ? { ...HOME } : pickStartPlanet(worldGalaxy());
   const ref = validRef(d?.planet) ? d.planet : startRef;
+  const away = d ? baseCtl.resume() : null;              // Zeit seit dem letzten Speichern nachholen (Prompt 17c)
   // Uhrzeit: gespeicherte Zeit der Welt, neue Welten beginnen am Vormittag (helles, freundliches Licht)
   if (d && Number.isFinite(d.time)) day.set(d.time); else day.setHourAt(UP_START, 10);
   foot.vitals.revive(); downT = 0;
+  baseReady = false;
   const mode = arrive(w, ref, d);
   camp.apply();                          // gleiche Welt erneut geöffnet: Gelände bleibt, Zustand von Hütte und Hof nachziehen
-  baseCtl.attach(planetKey(here), isStart(here));      // dasselbe für die Gebäude der Basis
+  if (!baseReady) baseCtl.attach(planetKey(here), isStart(here));      // Gebäude der Basis (bei neuem Gelände schon geschehen)
+  baseCtl.finishRoutes();
   ship.model.visible = shipOwned;
   setPaused(false);
   setState(mode);
   hud.showHud(true);
   lockPointer();
   if (safeMoved) hud.toast('Der gespeicherte Ort war nicht sicher · du bist am nächsten festen Boden', 3.5);
-  else if (d) hud.toast('Willkommen zurück', 2);      // neue Welt: kein Text, man steht einfach vor der Hütte
+  else if (d && !away?.busy) hud.toast('Willkommen zurück', 2);      // neue Welt: kein Text, man steht einfach vor der Hütte
   thumbT = 2.5;                          // Vorschaubild, sobald das Bild steht
   save.saveNow('start');
+  if (away) showAway(away);              // erst jetzt: das Spiel steht, das Fenster legt sich darüber
 }
 
 function quitToMenu() {
@@ -1071,6 +1099,8 @@ initInventory();
 initTrade();
 initStorageUi();
 initFactoryUi();
+initFarmUi();
+initAwayUi();
 initBuildUi();
 applyGfx(gfxName());
 menuSceneAtOutpost();

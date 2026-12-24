@@ -1,6 +1,7 @@
-/* Gebäude für den Basis-Ausbau (Prompt 16): Lager, Werkstatt, Gewächshaus, Wohnmodul, Landeplatz, Garage,
+/* Gebäude für den Basis-Ausbau (Prompt 16): Lager, Werkstatt, Wohnmodul, Landeplatz, Garage,
    Energie (Generator → Solarfeld → Fusionsreaktor), Deko (Laterne, Bank, Blumenkübel, Fahne, Steinplatten) und
    die Basis-Bake. Eigenes Design, nur aus Baukasten-Formen (shapes.js) und -Materialien (materials.js).
+   Maschinen, Fabriken und Felder stehen in machines.js, factories.js und farm.js.
    Jede höhere Stufe hat dieselbe Grundfläche, sieht aber sichtbar hochwertiger aus.
 
    Koordinaten: Boden des Gebäudes (Oberkante Fundament) bei y = 0, Mitte der Grundfläche im Ursprung, Vorderseite
@@ -15,6 +16,9 @@ import { rng } from '../core/rng.js';
 import { corrugated, tuft } from './hut.js';
 import { buildBohrer, buildPumpe, buildSammler, storageFill } from './machines.js';
 import { buildSchmelze, buildRaffinerie, buildMontage, buildVeredler, buildTerminal } from './factories.js';
+import { buildFeld, buildGewaechshaus, buildErnter } from './farm.js';
+import { primePaint, primeParts, moduleRack } from './prime.js';
+import { BUILDINGS } from '../player/buildings.js';
 
 /* kleine Teile mit einer Rundungs-Stufe (spart Dreiecke), grosse mit zwei */
 export const box = (w, h, d, r = 0.04, seg = 1) => rbox(w, h, d, Math.min(r, w / 2 - 0.002, h / 2 - 0.002, d / 2 - 0.002), seg);
@@ -117,19 +121,6 @@ export function flowers(add, parent, x, y, z, w, d, seed, n = 14) {
   for (let i = 0; i < n; i++) {
     const b = add(petal, M.bloom[Math.floor(R() * M.bloom.length)], x + (R() - 0.5) * w, y + 0.14 + R() * 0.12, z + (R() - 0.5) * d, parent);
     b.scale.set(0.05, 0.034, 0.05); b.castShadow = false;
-  }
-}
-/* Beerenbusch (für Gewächshaus und Dachgarten) */
-export function berryBush(add, parent, x, y, z, s, R) {
-  const leafGeo = new THREE.SphereGeometry(1, 9, 6), berryGeo = new THREE.SphereGeometry(1, 8, 6);
-  for (let j = 0; j < 7; j++) {
-    const a = j / 7 * 6.283 + R(), r = 0.1 * s;
-    const m = add(leafGeo, j % 2 ? M.leaf : M.leafDark, x + Math.cos(a) * r, y + (0.1 + (j % 3) * 0.08) * s, z + Math.sin(a) * r, parent);
-    m.scale.set(0.12 * s, 0.05 * s, 0.09 * s); m.rotation.set(0, -a, 0.4); m.castShadow = false;
-  }
-  for (let j = 0; j < 5; j++) {
-    const a = R() * 6.283;
-    flat(add(berryGeo, M.berry, x + Math.cos(a) * 0.11 * s, y + (0.12 + R() * 0.15) * s, z + Math.sin(a) * 0.11 * s, parent)).scale.setScalar(0.03 * s);
   }
 }
 
@@ -264,64 +255,6 @@ function buildWerkstatt(g, tier, P) {
   for (const s of [-1, 1]) solids.push({ x: s * (W / 2), z: 0, hw: 0.12, hd: D / 2, bottom: -P, top: 1.15 });
   solids.push({ x: -0.4, z: -D / 2 + 0.5, hw: 1.5, hd: 0.4, bottom: -P, top: 0.95 });
   solids.push({ x: 1.0, z: 0.4, hw: 0.4, hd: 0.3, bottom: -P, top: 0.85 });
-  return { solids };
-}
-
-/* ======================================================================== Gewächshaus */
-function buildGewaechshaus(g, tier, P) {
-  const add = adder(g), R = rng(1603), W = 4.8, D = 3.0, H = 2.0, RID = 2.85, KNEE = 0.5, solids = [];
-  foundation(add, 5.2, 3.4, P, M.stone);
-  const frame = tier ? M.white : M.wood;
-  // Kniemauer aus Stein
-  for (const s of [-1, 1]) { add(box(W, KNEE, 0.2, 0.05), M.stoneLight, 0, KNEE / 2, s * D / 2); add(box(0.2, KNEE, D, 0.05), M.stoneLight, s * W / 2, KNEE / 2, 0); }
-  // Rahmen: Pfosten, Riegel, Sparren
-  const nx = 6;
-  for (let i = 0; i <= nx; i++) {
-    const x = -W / 2 + i * W / nx;
-    for (const s of [-1, 1]) {
-      if (s > 0 && Math.abs(x) < 0.5) continue;
-      add(box(0.07, H - KNEE, 0.07, 0.015), frame, x, KNEE + (H - KNEE) / 2, s * D / 2);
-    }
-    const a = Math.atan2(RID - H, D / 2), L = Math.hypot(D / 2, RID - H);
-    for (const s of [-1, 1]) { const r = add(box(0.07, 0.07, L + 0.05, 0.015), frame, x, (H + RID) / 2, s * D / 4); r.rotation.x = s * a; }
-  }
-  for (const s of [-1, 1]) for (const z of [-D / 2, 0, D / 2]) add(box(0.07, z === 0 ? RID - KNEE : H - KNEE, 0.07, 0.015), frame, s * W / 2, KNEE + ((z === 0 ? RID : H) - KNEE) / 2, z);
-  for (const s of [-1, 1]) { add(box(W + 0.05, 0.07, 0.07, 0.015), frame, 0, H, s * D / 2); add(box(W + 0.05, 0.07, 0.07, 0.015), frame, 0, KNEE + 0.02, s * D / 2); }
-  add(box(W + 0.1, 0.08, 0.08, 0.015), frame, 0, RID, 0);
-  // Glasflächen (vorn mit Lücke für die Tür)
-  const gh = H - KNEE, gyc = KNEE + gh / 2;
-  flat(add(new THREE.PlaneGeometry(W, gh), M.glassHouse, 0, gyc, -D / 2)).rotation.y = Math.PI;
-  for (const s of [-1, 1]) {
-    const pw = W / 2 - 0.5;
-    flat(add(new THREE.PlaneGeometry(pw, gh), M.glassHouse, s * (0.5 + pw / 2), gyc, D / 2));
-    flat(add(new THREE.PlaneGeometry(D, gh), M.glassHouse, s * W / 2, gyc, 0)).rotation.y = s * Math.PI / 2;
-    const gab = flat(add(extrude([[-D / 2, 0], [D / 2, 0], [0, RID - H]], 0.01, 0), M.glassHouse, s * W / 2, H, 0)); gab.rotation.y = Math.PI / 2;
-    const a = Math.atan2(RID - H, D / 2), L = Math.hypot(D / 2, RID - H);
-    flat(add(new THREE.PlaneGeometry(W, L), M.glassHouse, 0, (H + RID) / 2 + 0.01, s * D / 4)).rotation.x = -Math.PI / 2 + s * a;
-  }
-  // Tür vorn (Rahmen, offen)
-  for (const s of [-1, 1]) add(box(0.08, H - 0.05, 0.08, 0.015), frame, s * 0.48, H / 2, D / 2 + 0.02);
-  const door = grp(g, 0.46, 0, D / 2 + 0.04, 1.2);
-  for (const x of [-0.88, -0.02]) add(box(0.06, 1.9, 0.05, 0.015), frame, x, 0.98, 0, door);
-  for (const y of [0.06, 1.0, 1.9]) add(box(0.9, 0.06, 0.05, 0.015), frame, -0.45, y, 0, door);
-  flat(add(new THREE.PlaneGeometry(0.75, 1.7), M.glassHouse, -0.45, 1.0, 0.03, door));
-  // Hochbeete mit Beerenbüschen und Blumen
-  for (const z of [-0.75, 0.45]) {
-    add(box(W - 0.6, 0.45, 0.8, 0.04), M.wood, 0, 0.225, z);
-    add(box(W - 0.72, 0.05, 0.68, 0.02), M.soil, 0, 0.44, z);
-    for (let i = 0; i < 6; i++) berryBush(add, g, -W / 2 + 0.65 + i * 0.7, 0.44, z + (R() - 0.5) * 0.15, tier ? 1.35 : 1.1, R);
-  }
-  if (tier >= 1) {
-    // Wachstumslampen, Bewässerungsrohr, Dachfenster offen
-    for (const x of [-1.5, 0, 1.5]) { add(box(1.0, 0.05, 0.12, 0.02), M.dark, x, H + 0.15, 0); flat(add(box(0.9, 0.02, 0.08, 0.005), M.grow, x, H + 0.12, 0)); }
-    add(tube([[-W / 2 + 0.3, 0.6, -0.75], [W / 2 - 0.3, 0.6, -0.75]], 0.025, 8), M.steel);
-    add(tube([[-W / 2 + 0.3, 0.6, 0.45], [W / 2 - 0.3, 0.6, 0.45]], 0.025, 8), M.steel);
-    const vent = grp(g, 0, RID - 0.02, -0.05); vent.rotation.x = -0.5;
-    add(box(1.1, 0.04, 0.7, 0.01), frame, 0, 0, -0.35, vent);
-    add(softCylinder(0.35, 0.5, 0.04, 18), M.blue, W / 2 + 0.05, 0.25, -D / 2 - 0.15);       // Wassertank
-  }
-  flowers(add, g, -1.2, 0.0, D / 2 + 0.3, 1.0, 0.3, 1703);
-  solids.push({ x: 0, z: 0, hw: W / 2 + 0.05, hd: D / 2 + 0.05, bottom: -P, top: RID });
   return { solids };
 }
 
@@ -619,16 +552,23 @@ function buildBake(g, tier, P) {
   return { solids: [{ x: 0, z: 0, hw: 0.4, hd: 0.4, bottom: -P, top: 3.1 }, { x: 0, z: 0, hw: 0.85, hd: 0.85, bottom: -P, top: 0.3 }], moving };
 }
 
-const BUILDERS = { lager: buildLager, werkstatt: buildWerkstatt, gewaechshaus: buildGewaechshaus, wohnen: buildWohnen, landeplatz: buildLandeplatz,
+const BUILDERS = { lager: buildLager, werkstatt: buildWerkstatt, feld: buildFeld, gewaechshaus: buildGewaechshaus, ernter: buildErnter, wohnen: buildWohnen, landeplatz: buildLandeplatz,
   garage: buildGarage, energie: buildEnergie, laterne: buildLaterne, bank: buildBank, kuebel: buildKuebel, fahne: buildFahne, weg: buildWeg, bake: buildBake,
   bohrer: buildBohrer, pumpe: buildPumpe, sammler: buildSammler,
   schmelze: buildSchmelze, raffinerie: buildRaffinerie, montage: buildMontage, veredler: buildVeredler, terminal: buildTerminal };
 
 /* Gebäude bauen: type aus js/player/buildings.js, tier = Stufe, P = Tiefe des Fundaments (m),
-   opts: { res } – geförderter Rohstoff (Farbe des Haufens im Behälter einer Maschine) */
+   opts: { res } – geförderter Rohstoff (Farbe des Haufens im Behälter einer Maschine), { mod } – eingebaute Module.
+   Die dritte Stufe der Maschinen bekommt Lack und Zusatzteile aus js/models/prime.js. */
 export function buildBuilding(type, tier, P = 0.6, opts = {}) {
   M = M || materials();
-  const g = new THREE.Group();
-  const r = BUILDERS[type](g, tier, Math.max(0.15, P), opts);
-  return { group: g, moving: r.moving || [], solids: r.solids || [], walk: !!r.walk, spots: r.spots || {} };
+  const g = new THREE.Group(), B = BUILDINGS[type], depth = Math.max(0.15, P), prime = tier >= 2 && B.machine && B.machine !== 'crop';
+  const undo = prime ? primePaint() : null;
+  let r;
+  try {
+    r = BUILDERS[type](g, tier, depth, opts);
+    if (prime) primeParts(type, g, r.moving, r.spots || {}, B.size, depth);
+  } finally { undo?.(); }
+  if (opts.mod) moduleRack(g, r.solids || [], B.size, opts.mod);
+  return { group: g, moving: r.moving || [], solids: r.solids || [], walk: !!r.walk, spots: r.spots || {}, plots: r.plots || null };
 }

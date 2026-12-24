@@ -36,7 +36,7 @@ function renderFactory(keep = null) {
       <span class="fa-meta"><i>${secs(c.time)}</i><i>${num(c.have)} im Lager</i><i class="coinc">${c.price} <i class="coin-s"></i></i>${c.manual ? '<i class="man">nur auf Wahl</i>' : ''}</span></button>`).join('');
   if (keep) (fab.querySelector(keep) || $('btn-fa-close')).focus({ preventScroll: true });
 }
-/* f = { view(), setRecipe(id), toggle() } */
+/* f = { view(), setRecipe(id), toggle(), upgrade() } */
 export function openFactory(f, onClose) {
   F = f; renderFactory();
   openScreen(fab, { focus: fab.querySelector('.fa-card.on') || $('btn-fa-close'), onClose });
@@ -59,13 +59,17 @@ function renderTerminal(keep = null) {
     </div>`).join('') || '<p class="inv-empty">Noch keine Ware. Sobald Maschinen oder Fabriken etwas ins Lager liefern, erscheint es hier.</p>';
   if (keep) (term.querySelector(keep) || $('btn-te-close')).focus({ preventScroll: true });
 }
-/* t = { view(), toggleSell(id), stepKeep(id), toggle() } */
+/* t = { view(), toggleSell(id), stepKeep(id), toggle(), upgrade() } */
 export function openTerminal(t, onClose) {
   T = t; renderTerminal();
   openScreen(term, { focus: $('te-list').querySelector('[data-sell]') || $('btn-te-close'), onClose });
 }
 
 export function initFactoryUi() {
+  $('btn-fa-up').onclick = () => F.upgrade();
+  $('btn-te-up').onclick = () => T.upgrade();
+  fab.addEventListener('reshow', () => renderFactory());
+  term.addEventListener('reshow', () => renderTerminal());
   $('btn-fa-close').onclick = () => closeScreen(fab);
   $('btn-te-close').onclick = () => closeScreen(term);
   fab.addEventListener('click', (e) => {

@@ -445,7 +445,8 @@ export function createTerrain(scene, seed, opts = {}) {
         if (!n.children) split(n);
         const ready = n.children.every((c) => c.mesh);
         if (ready) expand = count + 3 <= budget;
-        else for (const c of n.children) { c.touched = frameNo; if (!c.mesh) { c.dist = distTo(c); need(c); } }
+        // Nur bauen, was im Rahmen der erlaubten Kacheln auch gezeigt werden kann (sonst baut und verwirft er endlos)
+        else if (count + 3 <= budget) for (const c of n.children) { c.touched = frameNo; if (!c.mesh) { c.dist = distTo(c); need(c); } }
       }
       if (!expand) { out.push(n); continue; }
       count += 3;

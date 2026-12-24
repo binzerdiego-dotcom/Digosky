@@ -233,7 +233,7 @@ export function chute(g, o) {
 
 /* ---------- Waren auf dem Band ----------
    Je Form eine Geometrie mit Ecken-Farben; die Farbe des Rohstoffs kommt je Instanz dazu. */
-const SHAPE_OF = { rock: 'lump', ore: 'lump', grains: 'lump', shard: 'lump', ice: 'lump', bar: 'bar', pane: 'pane', crystal: 'crystal', gem: 'crystal', lens: 'crystal', gas: 'can', drop: 'can', can: 'can', log: 'log', leaf: 'bale', berry: 'bale', spore: 'bale' };
+const SHAPE_OF = { rock: 'lump', ore: 'lump', grains: 'lump', shard: 'lump', ice: 'lump', bar: 'bar', pane: 'pane', crystal: 'crystal', gem: 'crystal', lens: 'crystal', gas: 'can', drop: 'can', can: 'can', log: 'log', leaf: 'bale', berry: 'bale', spore: 'bale', ear: 'bale', bloom: 'bale', melon: 'lump', jar: 'can', tin: 'can' };
 export const itemShape = (id) => SHAPE_OF[RESOURCES[id]?.icon] || 'crate';
 export const ITEM_SHAPES = ['lump', 'bar', 'pane', 'crystal', 'can', 'log', 'bale', 'crate'];
 const tones = {};

@@ -7,7 +7,7 @@
    in = vom Lager zur Maschine, out = von der Maschine zum Lager. */
 import * as THREE from 'three';
 import { anchor, release } from '../core/origin.js';
-import { bake } from '../render/shapes.js';
+import { bakeSteps, bake } from '../render/shapes.js';
 import { MAT } from '../render/materials.js';
 import { BUILDINGS, tierOf } from '../player/buildings.js';
 import { HALF_W } from './route.js';
@@ -86,32 +86,32 @@ export function createTransport(scene, terrain) {
   }
   const dropBuilt = () => { if (built) { root.remove(built); built.traverse((o) => o.geometry?.dispose()); built = null; } for (const d of drones) root.remove(d.f.root); drones = []; };
 
-  /* plan = Ergebnis von planLinks, recs = Gebäude der Basis */
-  function set(plan, recs) {
-    const old = new Map(lanes.map((l) => [l.key, l]));
-    dropBuilt(); lanes = []; solids.length = 0; links = plan;
-    if (!plan.length) return;
+  /* plan = Ergebnis von planLinks, recs = Gebäude der Basis. Gebaut wird ein Weg nach dem andern (yield dazwischen),
+     getauscht erst am Schluss: bis dahin laufen die alten Bänder weiter. */
+  function* build(plan, recs) {
+    if (!plan.length) { dropBuilt(); lanes = []; solids.length = 0; links = plan; return; }
+    const C = { x: 0, y: 0, z: 0 }, lanes = [], next = { C, lanes, drones: [], solids: [] };
     const byU = new Map(recs.map((r) => [r.u, r])), first = byU.get(plan[0].to);
     const site = new Map(), siteFor = (r) => { let s = site.get(r.u); if (!s) site.set(r.u, s = siteOf(terrain, r.t, r.x, r.z, r.r)); return s; };
     C.x = first.x; C.z = first.z; C.y = siteFor(first).floor;
-    if (placed) release(root);
-    anchor(root, C.x, C.y, C.z); placed = true;
-    const fixed = new THREE.Group(), belts = [], flows = [], paths = new Map();
+    const all = new THREE.Group(), belts = [], flows = [], paths = new Map();
     const lane = (link, path, x, dir, key) => {
-      const was = old.get(key), len = path[path.length - 1].s;
-      const l = { key, no: lanes.length % LANES, u: link.u, kind: link.kind, dir, x, path, len, k: was?.k ?? 0, run: was?.run ?? false, ids: was?.ids ?? [], gap: was?.gap ?? 2.6, wait: 0, n: was?.n ?? 0, into: null, fed: false, items: was && Math.abs(was.len - len) < 0.3 ? was.items : [], fresh: !was,
+      const len = path[path.length - 1].s;
+      const l = { key, no: lanes.length % LANES, u: link.u, kind: link.kind, dir, x, path, len, k: 0, run: false, ids: [], gap: 2.6, wait: 0, n: 0, into: null, fed: false, items: [], fresh: true,
         mid: { x: path[path.length >> 1].x, z: path[path.length >> 1].z } };
       lanes.push(l); return l;
     };
     for (const link of plan) {
+      const fixed = new THREE.Group();
       const a = byU.get(link.u), b = byU.get(link.to), sa = siteFor(a), sb = siteFor(b);
-      if (link.kind === 'drone') { addDrone(link, a, b, sa, sb); continue; }
+      if (link.kind === 'drone') { addDrone(next, link, a, b, sa, sb); continue; }
       const lift = LIFT[link.kind], end1 = link.pts[link.pts.length - 1];
       // Einmündung: Stelle auf dem anderen Band, dort etwas höher enden
       let into = null;
       if (link.join) { const l = lanes.find((q) => q.u === link.join); let bd = 1e9; l.path.forEach((p) => { const d = Math.hypot(p.x + C.x - end1[0], p.z + C.z - end1[1]); if (d < bd) { bd = d; into = { lane: l, s: p.s, y: p.y + C.y }; } }); }
       const path = makePath(link, terrain, sa.floor + lift - 0.05, into ? into.y + DROP : sb.floor + lift - 0.05, C, [...paths.values()]), hw = HALF_W[link.kind], end = path[path.length - 1];
       if (link.kind !== 'pipe') paths.set(link.u, path);
+      yield;
       gate(fixed, { x: path[0].x, z: path[0].z, a: Math.atan2(path[0].tx, path[0].tz), y: path[0].y, g: path[3].g, hw, pipe: link.kind === 'pipe' });
       if (into) chute(fixed, { x: end.x, z: end.z, a: Math.atan2(end.tx, end.tz), y: end.y, hw });
       else gate(fixed, { x: end.x, z: end.z, a: Math.atan2(-end.tx, -end.tz), y: end.y, g: path[path.length - 4].g, hw, pipe: link.kind === 'pipe', back: 0.3 });
@@ -120,18 +120,40 @@ export function createTransport(scene, terrain) {
         for (const piece of pipeFrame(fixed, path)) flows.push(laneLiquid(piece, 0.082, 1, l.no, a.res));
       } else {
         const both = link.kind === 'belt2';
+        yield;
         beltFrame(fixed, path, hw, both);
+        yield;
         if (both || link.flow === 'in') { const l = lane(link, path, both ? LANE_X : 0, 1, link.u + ':out'); l.into = into; belts.push(laneSurface(path, l.x, 1, l.no)); }
         if (both || link.flow === 'out') { const l = lane(link, path, both ? -LANE_X : 0, -1, link.u + ':in'); belts.push(laneSurface(path, l.x, -1, l.no)); }
       }
-      addSolids(path, hw, link.kind === 'pipe' ? 0.12 : 0.06);
+      addSolids(next, path, hw, link.kind === 'pipe' ? 0.12 : 0.06);
+      all.add(bake(fixed));
+      yield;
     }
-    built = bake(fixed);
+    const made = yield* bakeSteps(all);
     for (const [list, mat] of [[belts, mats.belt], [flows, mats.flow]]) {
       if (!list.length) continue;
-      const m = new THREE.Mesh(joinLanes(list), mat); m.receiveShadow = true; built.add(m);
+      const m = new THREE.Mesh(joinLanes(list), mat); m.receiveShadow = true; made.add(m);
     }
-    root.add(built);
+    swap(next, made, plan);
+  }
+  /* Neue Bänder einsetzen; was auf gleich langen Bahnen unterwegs war, fährt weiter */
+  function swap(next, made, plan) {
+    const old = new Map(lanes.map((l) => [l.key, l]));
+    for (const l of next.lanes) {
+      const was = old.get(l.key);
+      if (!was) continue;
+      Object.assign(l, { k: was.k, run: was.run, ids: was.ids, gap: was.gap, n: was.n, fresh: false });
+      if (Math.abs(was.len - l.len) < 0.3) l.items = was.items;
+    }
+    dropBuilt();
+    lanes = next.lanes; drones = next.drones; links = plan;
+    solids.length = 0; solids.push(...next.solids);
+    Object.assign(C, next.C);
+    if (placed) release(root);
+    anchor(root, C.x, C.y, C.z); placed = true;
+    for (const d of drones) root.add(d.f.root);
+    built = made; root.add(built);
   }
   /* Lauf-Flächen mit dem Attribut aLane zusammenlegen (bake kennt nur position, normal, uv) */
   function joinLanes(list) {
@@ -145,7 +167,7 @@ export function createTransport(scene, terrain) {
     return g;
   }
   /* feste Körper: gerade Stücke als gedrehte Kästen */
-  function addSolids(path, hw, over) {
+  function addSolids({ C, solids }, path, hw, over) {
     for (let i = 0; i + 1 < path.length;) {
       let j = i + 1;
       while (j + 1 < path.length && path[j].s - path[i].s < 2.4 && path[j].tx * path[i].tx + path[j].tz * path[i].tz > 0.97 && Math.abs(path[j].y - path[i].y) < 0.3) j++;
@@ -155,10 +177,9 @@ export function createTransport(scene, terrain) {
       i = j;
     }
   }
-  function addDrone(link, a, b, sa, sb) {
+  function addDrone({ C, drones }, link, a, b, sa, sb) {
     const f = cargoDrone(), H = (r) => BUILDINGS[r.t].size[1] * 0.35 + 3.4;
     f.root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-    root.add(f.root);
     drones.push({ f, u: link.u, flow: link.flow, a: [a.x - C.x, sa.floor - C.y + H(a), a.z - C.z], b: [b.x - C.x, sb.floor - C.y + H(b), b.z - C.z], k: 0, run: false, t: 0, len: Math.hypot(a.x - b.x, a.z - b.z) });
   }
 
@@ -182,7 +203,7 @@ export function createTransport(scene, terrain) {
   const spawn = (l, s) => { const k = l.n++; return { id: l.ids[k % l.ids.length], s, a: Math.sin(k * 12.9898) * 0.22, o: Math.sin(k * 78.233) * 0.03 }; };
 
   return {
-    solids, set,
+    solids, build,
     links: () => links,
     setFlow(u, f) {
       for (const l of lanes) if (l.u === u) {

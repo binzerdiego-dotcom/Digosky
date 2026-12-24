@@ -1,7 +1,7 @@
 /* Der Hof an der Hütte (Prompt 14/15): was man dort tun kann und was dabei passiert.
    - Werkbank: Werkzeug bauen (braucht man zum Reparieren)
    - Hütte reparieren in drei Schritten (Dach, Fenster und Tür, Generator)
-   - Beerenbeet: umgraben und säen, wächst beim Spielen, reif ernten (dann wächst es neu)
+   - Beerenbeet: umgraben und säen, wächst von selbst, reif ernten (dann wächst es neu)
    - Sammelmaschine: auf dem Bauplatz bauen, sammelt mit Strom vom Generator Pflanzen aus der Umgebung, leeren
    - Handelskiste: Rohstoffe gegen Münzen verkaufen (Fenster in js/ui/trade.js)
    Zustand gehört zur Welt (hut: Reparatur-Stufe, camp: { tools, bed, col }). Meldet Taten über den Bus:
@@ -15,7 +15,7 @@ import { HUT_STEPS, HUT_LAST } from '../world/hut.js';
 export const TOOLS_COST = { holz: 3, stein: 2 };
 export const BED_COST = { fasern: 2 };
 export const COLLECTOR_COST = { holz: 6, stein: 6, fasern: 3 };
-export const GROW_TIME = 150;           // s Spielzeit bis das Beet reif ist
+export const GROW_TIME = 150;           // s bis das Beet reif ist
 const HARVEST = 6;                      // Beeren je Ernte
 const COLLECT_EVERY = 10;               // s je Stück in der Sammelmaschine
 const COLLECT_MAX = 16;                 // so viel passt in den Behälter
@@ -143,27 +143,35 @@ export function createCamp(deps) {
     return '';
   }
 
-  /* ---------- Zeit: Beet wächst, Sammelmaschine sammelt (nur während man spielt) ---------- */
+  /* ---------- Zeit: Beet wächst, Sammelmaschine sammelt ---------- */
   let lastGrowKey = -1;
-  function tick(dt) {
-    const h = deps.hut();
+  const running = () => st.col.built && powered() && gridOk() && bufCount() < COLLECT_MAX;
+  /* dt Sekunden weiter, auch in grossen Schritten (Abwesenheit). Gibt zurück, was dabei dazukam, oder null. */
+  function advance(dt) {
+    let ripe = false, got = 0;
     if (st.bed.planted && st.bed.grow < GROW_TIME) {
       st.bed.grow = Math.min(GROW_TIME, st.bed.grow + dt);
-      if (st.bed.grow >= GROW_TIME) bus.emit('camp', { kind: 'ripe' });
+      ripe = st.bed.grow >= GROW_TIME;
+      if (ripe) bus.emit('camp', { kind: 'ripe' });
       const k = Math.floor(st.bed.grow / GROW_TIME * 20);
-      if (k !== lastGrowKey) { lastGrowKey = k; h?.setBed(true, st.bed.grow / GROW_TIME); }
+      if (k !== lastGrowKey) { lastGrowKey = k; deps.hut()?.setBed(true, st.bed.grow / GROW_TIME); }
     }
-    const run = st.col.built && powered() && gridOk() && bufCount() < COLLECT_MAX;
-    if (run && (st.col.t += dt) >= COLLECT_EVERY) {
-      st.col.t -= COLLECT_EVERY;
-      const id = COLLECT_CYCLE[st.col.n++ % COLLECT_CYCLE.length];
-      st.col.buf[id] = (st.col.buf[id] || 0) + 1;
+    if (running()) {
+      st.col.t += dt;
+      while (st.col.t >= COLLECT_EVERY && bufCount() < COLLECT_MAX) {
+        st.col.t -= COLLECT_EVERY; got++;
+        const id = COLLECT_CYCLE[st.col.n++ % COLLECT_CYCLE.length];
+        st.col.buf[id] = (st.col.buf[id] || 0) + 1;
+      }
+      st.col.t = Math.min(st.col.t, COLLECT_EVERY);
     }
-    h?.animate(dt, run, bufCount() / COLLECT_MAX);
+    return ripe || got ? { ripe, got } : null;
   }
+  /* Bewegung am Hof, jedes Bild in der Nähe */
+  const animate = (dt) => deps.hut()?.animate(dt, running(), bufCount() / COLLECT_MAX);
 
   return {
-    st, apply, interact, tick,
+    st, apply, interact, advance, animate,
     get stage() { return st.stage; },
     get tools() { return st.tools; },
     powered, bufCount,
