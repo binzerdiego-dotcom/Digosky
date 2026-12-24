@@ -156,6 +156,8 @@ export function createOutpost(scene, terrain, opts = {}) {
 
   return {
     site: s, solids, pad: pd,
+    /* Platz im Rahmen des Postens → Welt (für die Leute, npc/places.js) */
+    place(lx, lz, yaw) { const w = toW(lx, lz); return { x: w.x, y: terrain.heightAt(w.x, w.z), z: w.z, yaw: s.rot + yaw }; },
     /* Oberkante des Landefelds unter p (für das Schiff) oder -Infinity */
     floorBelow(p) {
       if (p.y < pd.top - 3) return -Infinity;

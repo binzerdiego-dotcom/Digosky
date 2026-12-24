@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { anchor, release } from '../core/origin.js';
 import { bake } from '../render/shapes.js';
-import { buildStation, stationSolids, PAD, HALL } from '../models/station.js';
+import { buildStation, stationSolids, PAD, HALL, FLOOR } from '../models/station.js';
 import { createPadLights, circleLamps } from './padlights.js';
 
 export function createStation(scene, terrain, def) {
@@ -24,9 +24,13 @@ export function createStation(scene, terrain, def) {
   root.add(body);
   for (const b of model.blink) root.add(b);
   // Ein warmes Licht in der Halle (die Deckenleuchten selbst leuchten nur)
-  const lamp = new THREE.PointLight(0xffe6c8, 160, 24, 2);
+  const lamp = new THREE.PointLight(0xffe6c8, 260, 26, 2);
   lamp.position.set(0, HALL.h - 0.8, (HALL.z0 + HALL.z1) / 2);
   root.add(lamp);
+  // … und ein Strahler über dem Eingang, damit die Leute vor der Halle nicht im Schatten stehen (19a)
+  const front = new THREE.PointLight(0xfff0dc, 170, 28, 2);
+  front.position.set(0, HALL.h - 0.3, HALL.z1 + 3.4);
+  root.add(front);
   // Leitlichter rund ums Landefeld (09b)
   const lights = createPadLights({ ring: circleLamps(PAD.r + 0.5, 16) });
   lights.group.position.set(PAD.x, 0.02, PAD.z);
@@ -60,6 +64,16 @@ export function createStation(scene, terrain, def) {
       return best;
     },
     /* Startplätze: Figur vor der Halle (Blick zur Tür, Kamera über dem Landefeld), Schiff auf dem Landefeld */
+    /* 0..1: in der Halle (das Auge gewöhnt sich ans Lampenlicht, renderer.setIndoor) */
+    inside(p) {
+      const dx = p.x - deck.x, dz = p.z - deck.z, lx = dx * c - dz * s, lz = dx * s + dz * c;
+      return p.y > deck.y - 1 && p.y < deck.y + HALL.h && Math.abs(lx) < HALL.x1 && lz > HALL.z0 && lz < HALL.z1 ? 0.4 : 0;
+    },
+    /* Platz im Rahmen des Modells → Welt (für die Leute, npc/places.js) */
+    place(lx, lz, yaw, inside) {
+      const w = toW(lx, lz), dance = Math.max(Math.abs(lx - FLOOR.x), Math.abs(lz - FLOOR.z)) < FLOOR.half;
+      return { x: w.x, y: deck.y + (dance ? 0.095 : inside ? 0.04 : 0.005), z: w.z, yaw: rot + yaw };
+    },
     footSpot: () => ({ x: door.x, y: deck.y + 0.02, z: door.z, yaw: rot + Math.PI }),
     shipSpot: () => ({ x: pad.x, y: deck.y, z: pad.z, heading: rot + Math.PI / 2 }),
     /* Steht p (Schiff) auf dem Landefeld? Abstand zur Mitte des Feldes */

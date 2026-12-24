@@ -1,6 +1,6 @@
 /* DigoSky – Einstieg. Verbindet Kern (Zustände, Schleife, Spielstand), Grafik, Welt, Spieler und Oberfläche. */
 import * as THREE from 'three';
-import { VERSION } from './core/version.js?v=4.34';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
+import { VERSION } from './core/version.js?v=4.35';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
 import { bus } from './core/bus.js';
 import { game, defineState, setState, setPaused, inGame, stateFixed, stateFrame } from './core/state.js';
 import { startLoop } from './core/loop.js';
@@ -44,6 +44,8 @@ import { createOutpost, outpostSite, outpostDist } from './world/outpost.js';
 import { createHut, hutSpawn, HUT_LAST } from './world/hut.js';
 import { createStation } from './world/station.js';
 import { createFoot, frameAt } from './player/foot.js';
+import { createCrowd } from './npc/crowd.js';
+import { stationSpots, outpostSpots } from './npc/places.js';
 import { PLANET_AXIS } from './world/planetshape.js';
 import { createShip } from './player/ship.js';
 import { createReentry } from './render/reentry.js';
@@ -114,7 +116,7 @@ function useTerrain(seed, planet = null, ref = HOME) {
   if (terrainKey === key && terrainRef.current) return;
   terrainRef.current?.clear(); veg?.dispose(); rocks?.dispose(); grass?.dispose(); ruins?.dispose(); outpost?.dispose(); hut?.dispose(); crash?.dispose();
   for (const st of stations) st.dispose();
-  stations = [];
+  stations = []; crowd.clear();
   // Aussehen der Erde nur für die Erde des Heimatsystems; auf dem Startplaneten der Welt steht die Hütte,
   // in der Menü-Welt (ohne Planet) der Aussenposten mit dem Schiff
   const earthLook = !planet || isHome(ref), startHere = !!planet && isStart(ref), home = !planet || startHere;
@@ -134,6 +136,9 @@ function useTerrain(seed, planet = null, ref = HOME) {
   // Absturzstelle (Prompt 18) auf dem Startplaneten
   crash = startHere ? createCrash(scene, terrainRef.current, rocks, missions.crashState()) : null;
   stations = (planet?.stations || []).map((d) => createStation(scene, terrainRef.current, d));
+  // Leute auf den Stationen und am Aussenposten (Prompt 19a), aus dem Seed des Ortes
+  for (const st of stations) crowd.add(st.def.name, stationSpots(st.place, mixSeed(seed, hashSeed(st.def.name))));
+  if (outpost) crowd.add('aussenposten', outpostSpots(outpost.place, mixSeed(seed, 19)));
   grass.setQuality(QUALITY[gfxName()].grass);
   baseReady = true;
   baseCtl.attach(planet ? planetKey(ref) : null, startHere);          // Gebäude der Basis dieses Planeten (Prompt 16)
@@ -158,6 +163,16 @@ function applyGfx(name) {
   grass?.setQuality(QUALITY[name].grass);
 }
 setQuality(gfxName());
+
+/* Leute (Prompt 19a): Gruppen auf Stationen und Aussenposten; gebaut wird, was in der Nähe ist */
+const crowd = createCrowd(scene, renderer, camera), crowdEye = { x: 0, y: 0, z: 0 }, crowdYou = { x: 0, y: 0, z: 0 }, crowdUp = new THREE.Vector3();
+function crowdTick(dt) {
+  if (game.state === 'map' || game.state === 'hyper') return;
+  crowdEye.x = camera.position.x + origin.x; crowdEye.y = camera.position.y + origin.y; crowdEye.z = camera.position.z + origin.z;
+  const on = game.state === 'foot', p = foot.p.wp;
+  if (on) { const h = crowdUp.set(0, 1.62, 0).applyQuaternion(foot.p.frame); crowdYou.x = p.x + h.x; crowdYou.y = p.y + h.y; crowdYou.z = p.z + h.z; }
+  crowd.update(dt, crowdEye, on ? crowdYou : null);
+}
 
 /* Tag und Nacht (Prompt 06a): Uhrzeit der Welt, Sonne, Sterne; Monde, Planeten, Kometen aus den Bahnen (Prompt 08) */
 const day = createDayCycle();
@@ -491,7 +506,7 @@ defineState('menu', {
 defineState('foot', {
   enter() { foot.show(true); ship.model.visible = shipOwned; hud.showShip(false); },
   exit() { mining.stop(); hud.setMining(null); hud.setVitals(null); setJetpack(0); },
-  fixed(dt) { foot.fixed(dt); if (shipOwned) ship.fixed(dt, false); },
+  fixed(dt) { foot.fixed(dt); crowd.push(foot.p.wp); if (shipOwned) ship.fixed(dt, false); },
   frame(dt) {
     beginFrame(foot.focus(), dt);
     foot.frame(dt);
@@ -524,7 +539,7 @@ defineState('foot', {
 defineState('build', {
   enter() { foot.show(true); ship.model.visible = shipOwned; hud.setHint(''); mining.stop(); hud.setMining(null); },
   exit() { setBuildBar(null); baseCtl.clear(); hud.setVitals(null); setJetpack(0); },
-  fixed(dt) { foot.fixed(dt); if (shipOwned) ship.fixed(dt, false); },
+  fixed(dt) { foot.fixed(dt); crowd.push(foot.p.wp); if (shipOwned) ship.fixed(dt, false); },
   frame(dt) {
     beginFrame(foot.focus(), dt);
     foot.frame(dt);
@@ -967,7 +982,7 @@ function beginFrame(focusW, dt) {
   }
   if (!grassOff) grass.update(focusW);
   crash?.update(dt, focusW, particles, nightK());
-  setIndoor(crash ? crash.inside(focusW) : 0);
+  setIndoor(Math.max(crash?.inside(focusW) ?? 0, stn?.inside(focusW) ?? 0));
   // Basen (Prompt 17a): Förderung läuft in jedem Zustand weiter; Strom und Lager oben rechts, wenn man zu Fuss dort ist
   if (dt > 0) { camp.advance(dt); baseCtl.sim(dt, focusW, nightK()); }
   setBaseHud((game.state === 'foot' || game.state === 'build') && baseCtl.near(focusW) ? baseCtl.hudInfo() : null);
@@ -1221,6 +1236,7 @@ const stats = startLoop({
     if (hit('orbit') && hud.debugOn() && game.state === 'ship') toOrbit();
     if (hit('timeskip') && hud.debugOn()) { day.day += 1 / 24; day.update(); hud.toast('Test: Uhrzeit ' + day.clockAt(lastUp), 1.2); }
     if (hit('weather') && hud.debugOn()) hud.toast('Test: Wetter ' + weather.cycle(), 1.5);
+    if (hit('crowd') && hud.debugOn()) hud.toast(showCrowd() ? 'Test: 20 Leute · nochmals [F9] räumt sie weg' : 'Test: Leute weg', 2);
     const t = performance.now() / 1000;
     grassTime(t); vegetationTime(t); rocksTick();
     stateFrame(dt, alpha);
@@ -1234,6 +1250,7 @@ const stats = startLoop({
     hud.hudTick(dt); pickupTick(dt); tutView.tutTick(dt); tutView.bannerTick(dt);
     mining.tick(game.paused ? 0 : dt, origin);
     if (inGame() && !game.paused) { stationTick(dt); padTick(dt); }
+    crowdTick(game.paused ? 0 : dt);
     if (game.state !== 'map') particles.update(game.paused ? 0 : dt, camera, renderer.domElement.height);
     updateWaypoint();
     if (game.state !== 'map') {
@@ -1328,6 +1345,17 @@ function aimPhoto() {
   camera.lookAt(t);
   if (photo.fov && camera.fov !== photo.fov) { camera.fov = photo.fov; camera.updateProjectionMatrix(); }
 }
+/* Test (F9): 20 Leute vor der Figur aufstellen, am Boden oder auf dem Deck einer Station */
+function showCrowd() {
+  const p = foot.p, t = terrainRef.current, st = stationAt(p.wp), yaw = p.camYaw + Math.PI, a = new THREE.Vector3(), d = [0, 0, 0];
+  return crowd.show((side, ahead) => {
+    a.set(Math.sin(yaw) * ahead + Math.cos(yaw) * side, 0, Math.cos(yaw) * ahead - Math.sin(yaw) * side).applyQuaternion(p.frame);
+    const w = { x: p.wp.x + a.x, y: p.wp.y + a.y, z: p.wp.z + a.z };
+    if (st) { w.y = st.deck.y + 0.01; return w; }
+    t.dirOf(w, d); t.surfacePoint(d[0], d[1], d[2], w, 0);
+    return w;
+  }, p.frame, yaw, mixSeed(save.currentWorld()?.seed ?? 1, 1919));
+}
 /* Test: dist Meter in Blickrichtung über die Kugel springen (F4: 10 km) */
 function teleport(dist) {
   const isShip = game.state === 'ship', p = isShip ? ship.s.wp : foot.p.wp, t = terrainRef.current;
@@ -1373,7 +1401,7 @@ function debugText() {
     `FPS ${stats.fps.toFixed(0)} · Bild ${stats.frameMs.toFixed(1)} ms · Physik-Schritte ${stats.steps}`,
     `Zeichenaufrufe ${i.calls} · Dreiecke ${(i.triangles / 1000).toFixed(0)}k · Kacheln ${terrainRef.current.chunkCount()}/${terrainRef.current.tileTotal()} · Gelände ${(terrainRef.current.tileTris() / 1000).toFixed(0)}k · Gras ${grass.count()} · Blumen ${grass.flowers()}`,
     `Felsen ${rocks.count()} · Gesteine: ${rocks.kinds().join(', ')}`,
-    `Grafik ${QUALITY[gfxName()].label}`,
+    `Grafik ${QUALITY[gfxName()].label} · Leute ${crowd.count().built}/${crowd.count().all}`,
     padDebug(),
     `Zustand ${game.state}${game.paused ? ' (Pause)' : ''}` + (game.state === 'ship' ? ` · Flugzone ${ship.s.zone} · Luft ${(ship.s.air * 100).toFixed(0)} % · Schweben ${(ship.s.hover * 100).toFixed(0)} % · Hitze ${(ship.s.heat * 100).toFixed(0)} % · Sinkrate ${ship.sink().toFixed(1)} m/s · Kamera ${ship.s.camMode}` : ''),
     `Welt-Position  x ${f.x.toFixed(2)}  y ${f.y.toFixed(2)}  z ${f.z.toFixed(2)}`,
@@ -1384,10 +1412,10 @@ function debugText() {
     `Zeichen-Ursprung  ${origin.x} / ${origin.y} / ${origin.z}`,
     `Kamera lokal  ${camera.position.x.toFixed(1)} / ${camera.position.y.toFixed(1)} / ${camera.position.z.toFixed(1)}`,
     w ? `Welt „${w.name}“ · Seed ${w.seed} · ${herePlanet ? herePlanet.name + ' (' + herePlanet.typeLabel + ', ' + herePlanet.radiusKm + ' km, ' + herePlanet.gravity + ' g)' : 'Erde'}` : 'Keine Welt geladen',
-    inGame() ? '[F4] Test: 10 km weiter springen · [F7] Uhrzeit +1 h · [F8] Wetter' + (game.state === 'ship' ? ' · [F6] Test: in den Orbit' : '') : '',
+    inGame() ? '[F4] Test: 10 km weiter springen · [F7] Uhrzeit +1 h · [F8] Wetter' + (game.state === 'foot' ? ' · [F9] 20 Leute' : '') + (game.state === 'ship' ? ' · [F6] Test: in den Orbit' : '') : '',
   ].join('\n');
 }
 
-if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, teleport, stats, setPaused, setState, pauseGame, setJumpTarget, startJump, play, save, here: () => here, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, rocks: () => rocks, mining, hut: () => hut, crash: () => crash, camp, tutorial, missions, finds, base: baseCtl, openBuild, hutStage: (n) => { if (n != null) { camp.st.stage = n; camp.apply(); } return camp.stage; }, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy(), day, setRings, render, weather, skyBodies, setWaypoint: (w) => setWaypoint(w), photo: (p) => { photo = p; if (!p) { camera.fov = 62; camera.updateProjectionMatrix(); } } };
+if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, teleport, stats, setPaused, setState, pauseGame, setJumpTarget, startJump, play, save, here: () => here, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, rocks: () => rocks, mining, hut: () => hut, crash: () => crash, camp, tutorial, missions, finds, crowd, showCrowd, stations: () => stations, base: baseCtl, openBuild, hutStage: (n) => { if (n != null) { camp.st.stage = n; camp.apply(); } return camp.stage; }, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy(), day, setRings, render, weather, skyBodies, setWaypoint: (w) => setWaypoint(w), photo: (p) => { photo = p; if (!p) { camera.fov = 62; camera.updateProjectionMatrix(); } } };
 
 bus.on('saveError', () => hud.toast('Speichern fehlgeschlagen – Browser-Speicher voll?', 4));

@@ -70,6 +70,35 @@ function solarMat() {
   return cellMat;
 }
 
+/* Bar und Tanzfläche in der Halle (Prompt 19a): Tresen mit Holzplatte und Lichtkante, Regal mit Flaschen an der +X-Wand,
+   Hocker davor; gegenüber eine kleine Tanzfläche aus leuchtenden Feldern */
+export const BAR = { x: 6.9, z: -14.8, len: 4.4 }, FLOOR = { x: -5.5, z: -14.4, half: 2 };
+function buildBar(add, metal, accent) {
+  const { x, z, len } = BAR, dark = MAT.dark(0x2b3138), wood = MAT.wood(0xb98a5c);
+  add(roundedBox(0.46, 1.0, len, 0.05), dark, x, 0.54, z);
+  for (let i = 0; i < 5; i++) add(roundedBox(0.05, 0.74, len / 5 - 0.12, 0.03), MAT.wood(0x8a6040), x - 0.24, 0.58, z + (i - 2) * len / 5);
+  add(roundedBox(0.72, 0.07, len + 0.2, 0.03), wood, x - 0.04, 1.08, z);
+  add(roundedBox(0.03, 0.035, len - 0.05, 0.012), MAT.glow(0xffb066, 3), x - 0.29, 1.0, z).castShadow = false;
+  add(tube([[x - 0.46, 0.2, z - len / 2 + 0.1], [x - 0.46, 0.2, z + len / 2 - 0.1]], 0.025, 8), metal);
+  // Regal: drei Böden, Rückwand mit Licht, Flaschen
+  const sx = HALL.x1 - 0.42;
+  add(roundedBox(0.06, 1.95, len, 0.03), dark, HALL.x1 - 0.2, 1.05, z);
+  for (const s of [-1, 1]) add(roundedBox(0.36, 1.95, 0.07, 0.03), wood, sx, 1.05, z + s * len / 2);
+  const cols = [0x3f7a4a, 0xb0602a, 0x2f5a8a, 0xd8c8a0, 0x8a2f3a], prof = [[0, 0], [0.042, 0], [0.045, 0.01], [0.045, 0.17], [0.03, 0.21], [0.015, 0.235], [0.015, 0.3], [0.018, 0.305], [0.018, 0.32], [0, 0.32]];
+  for (let k = 0; k < 3; k++) {
+    const y = 0.72 + k * 0.52;
+    add(roundedBox(0.34, 0.045, len - 0.05, 0.015), wood, sx, y, z);
+    add(roundedBox(0.02, 0.02, len - 0.3, 0.008), MAT.glow(0xffd9a0, 2.4), HALL.x1 - 0.25, y + 0.44, z).castShadow = false;
+    for (let i = 0; i < 13; i++) { const q = Math.sin(i * 12.9 + k * 78.2) * 0.5 + 0.5; if (q < 0.16) continue; add(lathe(prof, 14).scale(0.9 + q * 0.35, 0.8 + ((q * 7) % 1) * 0.45, 0.9 + q * 0.35), MAT.ceramic(cols[(i * 3 + k + Math.floor(q * 9)) % 5]), sx + (q - 0.5) * 0.08, y + 0.023, z - len / 2 + 0.3 + i * (len - 0.6) / 12); }
+  }
+  // Hocker
+  for (const dz of [-1.9, 0.15, 1.95]) { add(softCylinder(0.19, 0.07, 0.03, 20), accent, x - 0.85, 0.76, z + dz); add(softCylinder(0.03, 0.72, 0.01, 10), metal, x - 0.85, 0.38, z + dz); add(softCylinder(0.2, 0.03, 0.012, 24), metal, x - 0.85, 0.055, z + dz); add(ring(0.13, 0.012, 24), metal, x - 0.85, 0.3, z + dz); }
+  // Tanzfläche: 4 × 4 Felder, sanft leuchtend
+  const f = FLOOR, tiles = [0x2f6fd0, 0xb03f9a, 0x2fa89a, 0xd08a2f];
+  add(roundedBox(f.half * 2 + 0.24, 0.05, f.half * 2 + 0.24, 0.02), dark, f.x, 0.055, f.z);
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) add(roundedBox(0.94, 0.02, 0.94, 0.01), MAT.glow(tiles[(i * 2 + j * 3 + (i * j) % 3) % 4], 0.75), f.x - 1.5 + i, 0.085, f.z - 1.5 + j).castShadow = false;
+}
+
 export function buildStation(kind = 'orbital', name = 'Station') {
   const g = new THREE.Group(), add = adder(g), blink = [];
   const hull = MAT.paint(WHITE, { wear: 0.8 }), accent = MAT.paint(ACCENT, { rough: 0.4 }), trim = MAT.dark(TRIM), metal = MAT.metal();
@@ -142,7 +171,7 @@ export function buildStation(kind = 'orbital', name = 'Station') {
   const bl = add(new THREE.SphereGeometry(0.16, 14, 10), MAT.glow(0xff3020, 6).clone(), hw - 2, H.h + 7.1, H.z0 + 2);
   bl.castShadow = false; blink.push(bl);
   // Innen: dunklerer Boden, Deckenlichter, Terminal, Bänke, Kisten, Pflanzkübel
-  add(roundedBox(hw * 2 - 0.6, 0.04, hd * 2 - 0.6, 0.02), MAT.paint(0x5d666e, { rough: 0.5, wear: 0.6 }), 0, 0.02, hz).receiveShadow = true;
+  add(roundedBox(hw * 2 - 0.6, 0.04, hd * 2 - 0.6, 0.02), MAT.paint(0x868f96, { rough: 0.45, wear: 0.6 }), 0, 0.02, hz).receiveShadow = true;
   for (const x of [-5, 0, 5]) for (const z of [hz - 3, hz + 3]) add(roundedBox(2.6, 0.06, 0.5, 0.03), MAT.glow(0xfff1dc, 3), x, H.h - 0.04, z).castShadow = false;
   const term = buildTerminal(); term.position.set(-hw + 1.4, 0.04, H.z1 - 2.2); term.rotation.y = Math.PI / 2; g.add(term);
   for (const x of [-4, 4]) {
@@ -155,6 +184,7 @@ export function buildStation(kind = 'orbital', name = 'Station') {
     add(softCylinder(0.45, 0.8, 0.08, 20), MAT.paint(0x5a636b, { wear: 1 }), x, 0.42, H.z0 + 1.2);
     add(new THREE.SphereGeometry(0.55, 14, 10).scale(1, 0.8, 1), MAT.plant(0x3f6b2a), x, 1.05, H.z0 + 1.2);
   }
+  buildBar(add, metal, accent);
   // Kisten und Tank draussen am Rand des Decks
   const c3 = buildCrate(0x5a6470, 1.2, 0.9, 0.9); c3.position.set(-DECK + 3, 0.02, 2); g.add(c3);
   const c4 = buildCrate(0x4f6b5a, 1.2, 0.9, 0.9); c4.position.set(-DECK + 3.2, 0.02, 3.4); c4.rotation.y = 0.25; g.add(c4);
@@ -246,5 +276,9 @@ export function stationSolids() {
     { x: -hw + 1.4, z: H.z1 - 2.2, hw: 0.4, hd: 0.4, bottom: 0, top: 1.4 },
     { x: hw - 1.4, z: H.z1 - 1.6, hw: 0.75, hd: 0.55, bottom: 0, top: 1.0 },
     { x: -DECK + 3, z: 2.7, hw: 0.7, hd: 1.3, bottom: 0, top: 0.9 },
+    // Bar, Regal, Tanzfläche (19a)
+    { x: BAR.x, z: BAR.z, hw: 0.36, hd: BAR.len / 2 + 0.1, bottom: 0, top: 1.12 },
+    { x: H.x1 - 0.42, z: BAR.z, hw: 0.2, hd: BAR.len / 2 + 0.05, bottom: 0, top: 2.05 },
+    { x: FLOOR.x, z: FLOOR.z, hw: FLOOR.half + 0.12, hd: FLOOR.half + 0.12, bottom: 0, top: 0.095 },
   ];
 }

@@ -113,3 +113,26 @@ Stil in `css/style.css`, alle Farben und Masse als Variablen in `:root`.
   dahinter bleibt sichtbar, das Spiel steht still.
 - **Porträts** (`js/ui/portraits.js`): eigenes SVG mit weichen Verläufen und Streiflicht, 96 × 96, bewegter Mund bzw. Welle
   beim Sprechen. Keine Fotos, keine fremden Vorlagen.
+
+## 10. Figuren (NPCs)
+
+- **Stil:** realistisch mit freundlichen Zügen: natürliche Proportionen, echte Hautfarben, Poren, Stofffalten, Gewebe,
+  Leder; dazu etwas grössere Augen und klare Gesichter. Keine Klötze, keine Puppen, keine leeren Blicke.
+- **Völker** (`js/models/npc/species.js`), alle eigene Erfindungen: Menschen, Nerai (Wasser, Kiemenfächer), Korrun (klein,
+  breit, Steinhaut), Aviren (gross, Federn, Schnabel), Fennu (klein, Fell, grosse Ohren), Lumari (Kopfranken, die leuchten).
+  Jedes Volk muss man schon am Umriss erkennen.
+- **Berufe** (`js/models/npc/jobs.js`) erkennt man von weitem an Farbe, Umriss und Gerät:
+  - Space Police: dunkelblau, Schutzweste, leuchtender Streifen, Helm oder Schirmmütze
+  - Pilot: braune Lederjacke, Halstuch, weisse Mütze
+  - Bordpersonal: blaue Uniform mit Gold, Schiffchen, weisse Handschuhe
+  - Barkeeper: Weste, Fliege, lange Schürze, Glas
+  - Händler: langer farbiger Mantel mit heller Borte, Schärpe, Rucksack
+  - Arbeiter: Warnweste mit Reflexstreifen, Schutzhelm, Werkzeuggürtel
+  - Türsteher: schwarzer Anzug, Sonnenbrille, Hände vorn gefaltet
+  - Tanz: glitzerndes Bühnenkostüm, Federschmuck
+  - Wache: Brustpanzer, Umhang, Leuchtstab, Helm mit Lichtband
+  - Zivil: Pullover, Jacke, Kleid, Mantel und mehr in vielen Farben, mit Tasche, Kopfhörer oder D-Phone
+- **Kleidung** ist immer jugendfrei und passt zum Beruf. Alle NPCs sind erwachsen.
+- **Technik:** eine Figur = ein Netz = ein Zeichenaufruf; alle teilen sich ein Material. Neue Kleidung und Geräte kommen ins
+  gleiche Netz (`Mold`), nie als eigenes Mesh. Aussehen kommt immer aus dem Seed (`js/npc/cast.js`).
+- **Prüfen:** F3, dann F9: Aus 10 m Entfernung müssen alle Berufe erkennbar sein, und keine zwei Leute dürfen gleich aussehen.
