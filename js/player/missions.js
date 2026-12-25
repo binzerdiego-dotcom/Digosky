@@ -4,6 +4,8 @@
    - Hauptmission: eine Kette von Schritten. Was geschehen ist, steht in f (Merker), darum darf man Dinge auch in
      anderer Reihenfolge finden: Schritte, die schon erfüllt sind, werden übersprungen.
    - Nebenaufträge schalten sich mit Level oder Ereignissen frei, höchstens vier gleichzeitig.
+   - Aufträge von Leuten (20b): wen man anspricht, hat manchmal eine Bitte – Ware bringen oder ein Päckchen zu jemand
+     anderem tragen (folkOffer, folkTake, folkDue, folkDone). Höchstens drei gleichzeitig.
    - Terminal-Aufträge: drei Lieferungen aus dem Seed der Welt, geliefert an Handelskiste oder Handelsterminal.
    Gespeichert in der Welt als mis (Merker, Schritt, Aufträge, Funkverlauf). */
 import { bus } from '../core/bus.js';
@@ -13,11 +15,12 @@ import { RECIPES } from './recipes.js';
 import { BUILDINGS } from './buildings.js';
 import { addItem } from './inventory.js';
 import { level, addXp, addCoins } from './progress.js';
-import { INTRO, INTRO_FLY, MAIN, REPAIR, REPAIR_DONE, TRACE_NAME, POD_LOOT, TIPS, NARA_ABOUT, SIDE, JOB_ITEMS, JOB_FROM, JOB_WHY } from './story.js';
+import { INTRO, INTRO_FLY, MAIN, REPAIR, REPAIR_DONE, TRACE_NAME, POD_LOOT, TIPS, NARA_ABOUT, SIDE, JOB_ITEMS, JOB_FROM, JOB_WHY, PARCELS, WANTS } from './story.js';
 
 const STEPS = MAIN.flatMap((m, mi) => m.steps.map((s, si) => ({ ...s, m: mi, i: si, last: si === m.steps.length - 1 })));
 const OPEN_MAX = 4;                         // so viele Nebenaufträge sind gleichzeitig offen
 const JOBS = 3, JOB_PAUSE = 240, SWAP_PAUSE = 120;      // offene Lieferungen, Pause bis zur nächsten (s Spielzeit)
+const FOLK_MAX = 3;                         // so viele Aufträge von Leuten gleichzeitig
 const REACH = 3.4, LOG_MAX = 24;
 const FLIGHT_UP = 60;                       // Höhe, ab der „Heb ab“ geschafft ist (m)
 
@@ -30,12 +33,12 @@ export function sourceOf(id) {
 }
 
 /* deps: { K(aktion), padUsed(), crash(), home() (auf dem Startplaneten?), shipOwned(), giveShip(), ship() → { p, alt, zone, grounded, flying },
-           pos() (Figur oder Schiff), atStation(), hutPos(), cratePos(), have(id), pay(kosten), buildings(typ), main(), deposits(), found(art), day(), now(),
+           pos() (Figur oder Schiff), atStation(), hutPos(), cratePos(), have(id), pay(kosten), buildings(typ), main(), deposits(), found(art), day(), now(), person(seed, name) → Ziel oder null (Leute, 20b),
            radio(texte), banner(…), cardDone(), toast(…), sounds, repairFx(stufe), openTalk(gespräch), saved(grund), seed() } */
 export function createMissions(deps) {
   let st = fresh(), startT = 0, sideT = 0;
   function fresh() {
-    return { on: false, i: 0, f: {}, side: {}, sideDone: [], jobs: [], jobNo: 0, jobsDone: 0, track: null, log: [], taken: {} };
+    return { on: false, i: 0, f: {}, side: {}, sideDone: [], jobs: [], jobNo: 0, jobsDone: 0, track: null, log: [], taken: {}, folk: [], folkDone: [] };
   }
   const f = () => st.f, step = () => STEPS[st.i] || null, mission = () => MAIN[step()?.m] || null;
   const text = (s) => s.replace(/\{(\w+)\}/g, (_, k) => deps.K(k === 'E' ? 'interact' : k));
@@ -199,6 +202,49 @@ export function createMissions(deps) {
   const jobView = () => st.jobs.map((j, i) => (j.wait ? { i, wait: Math.max(0, j.wait - deps.now()) }
     : { i, id: j.id, n: j.n, have: deps.have(j.id), coins: j.coins, xp: j.xp, who: j.who, why: j.why, track: st.track === 'job:' + j.no }));
 
+  /* ---------- Aufträge von Leuten (20b) ---------- */
+  /* Hat diese Person gerade eine Bitte? who = { seed, name, title, place, giver (Beruf gibt Aufträge) }, others = mögliche
+     Empfänger für ein Päckchen [{ seed, name, title }]. Je Person und Tag aus dem Seed, darum immer dieselbe Bitte. */
+  function folkOffer(who, others) {
+    const day = Math.floor(deps.day()), key = who.seed + ':' + day, r = rng(mixSeed(who.seed, 2038, day)), lv = level();
+    if (!who.giver || r() > 0.34 || st.folk.some((q) => q.from === who.seed) || st.folkDone.includes(key)) return null;
+    const base = { key, from: who.seed, who: who.name, title: who.title, place: who.place, xp: 20 + lv * 6 };
+    if (r() < 0.5 && others.length) {
+      const to = others[r.int(0, others.length - 1)], [what, text] = PARCELS[r.int(0, PARCELS.length - 1)];
+      return { ...base, kind: 'paket', to: to.seed, toName: to.name, toTitle: to.title, what, coins: Math.round((14 + 9 * lv) * (0.8 + r() * 0.5) / 5) * 5, text: text.replace('{name}', to.name) };
+    }
+    const pool = JOB_ITEMS.filter(([, l]) => l <= lv), top = pool.filter(([, l]) => l >= lv - 3), choice = top.length > 3 ? top : pool, [id] = choice[r.int(0, choice.length - 1)];
+    const n = Math.max(1, Math.min(20, Math.round((26 + 15 * Math.pow(lv, 1.2)) * (0.7 + r() * 0.6) / PRICE[id]))), why = JOB_WHY[id] ? ' ' + JOB_WHY[id] : '';
+    return { ...base, kind: 'bring', id, n, coins: Math.max(10, Math.round(n * PRICE[id] * 1.9 / 5) * 5), text: WANTS[r.int(0, WANTS.length - 1)].replace('{ware}', RESOURCES[id].name).replace('{n}', n).replace('{why}', why) };
+  }
+  function folkTake(q) {
+    if (!q || st.folk.length >= FOLK_MAX || st.folk.some((x) => x.key === q.key)) return false;
+    st.folk.push({ ...q });
+    st.track = 'folk:' + q.key;
+    deps.saved('auftrag');
+    return true;
+  }
+  /* Offener Auftrag, der bei dieser Person endet (oder null); ready = kann jetzt abgegeben werden */
+  function folkDue(seed) {
+    const q = st.folk.find((x) => (x.kind === 'paket' ? x.to : x.from) === seed);
+    return q ? { ...q, have: q.kind === 'paket' ? 1 : deps.have(q.id), ready: q.kind === 'paket' || deps.have(q.id) >= q.n } : null;
+  }
+  function folkDone(key) {
+    const i = st.folk.findIndex((x) => x.key === key), q = st.folk[i];
+    if (!q || (q.kind === 'bring' && !deps.pay({ [q.id]: q.n }))) return null;
+    st.folk.splice(i, 1);
+    st.folkDone.push(key); if (st.folkDone.length > 40) st.folkDone.shift();
+    if (st.track === 'folk:' + key) st.track = null;
+    addCoins(q.coins); addXp(q.xp); deps.sounds.coins(q.coins);
+    deps.saved('auftrag');
+    return q;
+  }
+  function folkDrop(key) {
+    st.folk = st.folk.filter((x) => x.key !== key); st.folkDone.push(key);
+    if (st.track === 'folk:' + key) st.track = null;
+  }
+  const folkView = () => st.folk.map((q) => ({ ...q, have: q.kind === 'paket' ? 1 : deps.have(q.id), track: st.track === 'folk:' + q.key }));
+
   /* ---------- Reparieren und Gespräche ---------- */
   function repair() {
     const n = repaired(), r = REPAIR[n];
@@ -310,6 +356,12 @@ export function createMissions(deps) {
         const j = st.jobs.find((q) => 'job:' + q.no === tr);
         if (j) return { key: tr, eye: 'Lieferung', title: j.who, text: `Liefere die Ware an der Handelskiste oder am Handelsterminal ab. Lohn: ${j.coins} Münzen.`, cost: { [j.id]: j.n }, have: deps.have, foot };
       }
+      if (tr.startsWith('folk:')) {
+        const q = st.folk.find((x) => 'folk:' + x.key === tr);
+        if (q) return { key: tr, eye: 'Bitte von ' + q.who, title: q.kind === 'paket' ? `${q.what} für ${q.toName}` : `${RESOURCES[q.id].name} für ${q.who}`,
+          text: q.kind === 'paket' ? `Bring es zu ${q.toName} (${q.toTitle}), ${q.place}. Lohn: ${q.coins} Münzen.` : `Bring die Ware zu ${q.who} (${q.title}), ${q.place}. Lohn: ${q.coins} Münzen.`,
+          cost: q.kind === 'bring' ? { [q.id]: q.n } : null, have: deps.have, foot };
+      }
       const s = step();
       if (!s) return null;
       const m = MAIN[s.m];
@@ -321,8 +373,13 @@ export function createMissions(deps) {
       const tr = st.track || '';
       if (tr.startsWith('side:') && st.side[tr.slice(5)]) return sideGoal(sideOf(tr.slice(5)));
       if (tr.startsWith('job:')) { const h = deps.home() && deps.cratePos(); return h ? { p: h, name: 'Handelskiste', up: 1.4 } : null; }
+      if (tr.startsWith('folk:')) {
+        const q = st.folk.find((x) => 'folk:' + x.key === tr);
+        return q ? deps.person(q.kind === 'paket' ? q.to : q.from, q.kind === 'paket' ? q.toName : q.who) : null;
+      }
       return mainGoal();
     },
+    folkOffer, folkTake, folkDue, folkDone, folkDrop, folkFull: () => st.folk.length >= FOLK_MAX, folkCount: () => st.folk.length + ':' + st.folkDone.length,
     track(key) { st.track = key === 'main' || st.track === key ? null : key; },
     jobs: jobView, deliver, swap,
     trackJob(i) { const j = st.jobs[i]; if (j && !j.wait) this.track('job:' + j.no); },
@@ -343,12 +400,12 @@ export function createMissions(deps) {
       return {
         on: st.on, track: st.track, main: MAIN.map(missionView),
         side: SIDE.filter((q) => st.side[q.id]).map(sideView), sideDone: st.sideDone.map((id) => sideOf(id)?.title).filter(Boolean),
-        jobs: jobView(), jobsDone: st.jobsDone, log: [...st.log].reverse(),
+        jobs: jobView(), jobsDone: st.jobsDone, folk: folkView(), log: [...st.log].reverse(),
       };
     },
     serialize: () => ({
       on: st.on, i: st.i, f: { ...st.f }, side: st.side, sideDone: st.sideDone, jobs: st.jobs, jobNo: st.jobNo, jobsDone: st.jobsDone,
-      track: st.track, log: st.log, taken: deps.crash()?.serialize() || st.taken,
+      track: st.track, folk: st.folk, folkDone: st.folkDone, log: st.log, taken: deps.crash()?.serialize() || st.taken,
     }),
     /* d = Daten der Welt (null = neue Welt). Spielstände vor 4.34 haben kein mis: Welten mit Schiff beginnen bei
        „Zu den Sternen“, Welten ohne Schiff beim ersten Funkspruch. */
@@ -362,6 +419,8 @@ export function createMissions(deps) {
         st.sideDone = (Array.isArray(m.sideDone) ? m.sideDone : []).filter(sideOf);
         st.jobs = (Array.isArray(m.jobs) ? m.jobs : []).slice(0, JOBS).filter((j) => j && (Number.isFinite(j.wait) || (RESOURCES[j.id] && j.n > 0 && j.coins >= 0)));
         st.jobNo = Math.max(0, Math.floor(+m.jobNo || 0)); st.jobsDone = Math.max(0, Math.floor(+m.jobsDone || 0));
+        st.folk = (Array.isArray(m.folk) ? m.folk : []).slice(0, FOLK_MAX).filter((q) => q && typeof q.key === 'string' && q.coins >= 0 && (q.kind === 'paket' ? q.to != null : RESOURCES[q.id] && q.n > 0));
+        st.folkDone = (Array.isArray(m.folkDone) ? m.folkDone : []).filter((k) => typeof k === 'string').slice(-40);
         st.track = typeof m.track === 'string' ? m.track : null;
         st.log = (Array.isArray(m.log) ? m.log : []).filter((l) => typeof l?.t === 'string').slice(-LOG_MAX);
         for (const [k, v] of Object.entries(obj(m.taken))) if (Number.isFinite(+v)) st.taken[k] = +v;

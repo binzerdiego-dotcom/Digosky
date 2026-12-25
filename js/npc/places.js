@@ -250,9 +250,8 @@ function people(list, seed, at) {
     const s = mixSeed(seed, 2000, i),
       r = rng(mixSeed(seed, 2001, i)),
       gang = rng(mixSeed(seed, 2002, o.gang ? [...o.gang].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) >>> 0 : i + 1000)),
-      extra = ['glass'];
+      extra = ['glass', 'phone']; // ein D-Phone hat jeder dabei (20b)
     if (plan.startsWith('fracht') || plan.startsWith('posten')) extra.push('box');
-    if (job === 'zivil') extra.push('phone');
     return {
       ...at,
       seed: s,
@@ -271,6 +270,20 @@ function people(list, seed, at) {
     };
   });
 }
+
+/* Orte, zu denen einem jemand den Weg zeigen kann (20b): [Name, x, z], dazu die Marktstände */
+const STATION_SIGNS = [
+  ['Bar', 5.4, -14],
+  ['Tanzfläche', FLOOR.x, FLOOR.z],
+  ['Markt', 17.6, -10.6],
+  ['Wohntrakt', LIFE.quarters.door.x, LIFE.quarters.z1 + 1],
+  ['Aufzug', LIFE.lift.x, LIFE.lift.z + LIFE.lift.d / 2 + 1],
+  ['Landefeld', PAD.x, PAD.z],
+];
+const marks = (nav, y, signs, stalls = []) => ({
+  signs: signs.map(([name, x, z]) => ({ name, p: nav.world(x, z, y) })),
+  stalls: stalls.map((s) => ({ kind: s.kind, p: nav.world(s.x, s.z, y) })),
+});
 
 /* Station: st = createStation() (world/station.js) */
 export function stationLife(st, seed) {
@@ -312,6 +325,7 @@ export function stationLife(st, seed) {
     people: people(STATION_PEOPLE, seed, nav.world(0, -6, y)),
     places: settle(stationPlaces(), nav, y),
     nav,
+    ...marks(nav, y, STATION_SIGNS, LIFE.stalls),
     center: { x: st.deck.x, y, z: st.deck.z },
     cover: st.cover,
     /* Tür nach Hause: Kabine mit drei Stehplätzen, davor warten */
@@ -343,6 +357,12 @@ export function outpostLife(o, seed) {
     people: people(OUTPOST_PEOPLE, seed, nav.world(0, 9, y)),
     places: settle(outpostPlaces(o), nav, y),
     nav,
+    ...marks(nav, y, [
+      ['Schleuse', o.lock.wait[0][0], o.lock.wait[0][1]],
+      ['Terminal', -1.75, 7.85],
+      ['Lager', 5.25, 4.4],
+      ['Bänke', 2.2, 9.6],
+    ]),
     center: { x: o.site.x, y, z: o.site.z },
     home: { door: o.lock.door, yaw: o.site.rot, slots: o.lock.slots.map(spot), wait: o.lock.wait.map(spot), zone: o.lock.zone },
   };

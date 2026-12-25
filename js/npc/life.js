@@ -5,16 +5,21 @@
    G (ihre Gruppe): list, B = Achsen des Bodens [rechts, oben, vorn], floor(p) = wie hoch der Boden über p liegt (m, negativ =
    darunter; null = kein Boden), collide(p) = p aus Wänden schieben.
    Auf Stationen und am Aussenposten bestimmt der Tagesablauf (G.life, routine.js), wo jemand ist und was er tut; hier steht,
-   wie es aussieht. Schau-Gruppen (show.js) haben feste Plätze. Stimmung und Gespräche mit dem Spieler folgen mit 20b. */
+   wie es aussieht. Schau-Gruppen (show.js) haben feste Plätze. Stimmung und Sinne stehen in mind.js, alles, was mit dem Spieler
+   zu tun hat (schimpfen, kämpfen, Zeugen mit D-Phone, Gespräche), in react.js (20b). */
 import { hash } from './moves.js';
 import { BONE_ID } from '../models/npc/skeleton.js';
-import { wrap, clamp, rel, toward, turn, turnTo, advance, brake, settleY, follow } from './walk.js';
+import { wrap, clamp, rel, toward, turn, turnTo, advance, brake, follow, dash } from './walk.js';
+import { act, done, itemOf, upright, SEATED, HELD } from './act.js';
+import { REACTIONS, jolted, toughness } from './react.js';
+import { giveMind } from './mind.js';
+import { speak as murmur, speaking } from './speech.js';
 
 const NOTICE = 7; // ab hier schauen sie den Spieler an (m)
-const TOUGH = new Set(['polizei', 'wache', 'tuersteher']);
 const TALK = 3.6; // so lange redet jemand am Stück (s)
 const aim = { yaw: 0, pitch: 0 };
-const SEATED = new Set(['sitzen', 'schlafen']);
+const EARSHOT = 9; // so nah hört man Gespräche der Leute untereinander (m)
+const LOOKS = new Set(['guard', 'startle', 'talk', 'scold', 'shove', 'attack', 'confront', 'call', 'hit']); // dabei den Spieler ansehen
 
 /* Neue Person: Anfangszustand */
 export function start(n) {
@@ -27,8 +32,9 @@ export function start(n) {
   n.turning = false;
   n.act = null;
   n.trail = [];
-  n.hp = TOUGH.has(s.job) ? 3 : 1;
-  n.gaze = null;
+  giveMind(n);
+  n.hp = toughness(n);
+  n.gaze = n.words = n.jolt = null;
   n.i = 0;
   n.dir = 1;
   n.wait = 0;
@@ -62,29 +68,14 @@ const ACTS = {
       act(n, 'cower', a.from);
       return;
     }
-    if (a.t === 0) {
+    if (!upright(n, a.dt)) return;
+    if (a.yaw == null) {
       const d = toward(n, G, a.from);
       a.yaw = Math.atan2(-rel[0], -rel[2]) + (n.h(21) - 0.5) * (d > 0.1 ? 0.9 : 6);
-      a.way = 0;
-      a.jam = 0;
       a.max = 7 + 6 * n.h(22);
       if (!n.trail.length) n.trail.push({ ...n.pos });
     }
-    n.v += clamp(3.7 + 0.8 * n.h(23) - n.v, -8 * a.dt, 7 * a.dt);
-    turn(n, a.yaw, a.dt, 8);
-    const o = { ...n.pos };
-    advance(n, G, a.dt);
-    G.collide?.(n.pos);
-    const y = G.floor(n.pos);
-    if (y == null) Object.assign(n.pos, o);
-    else settleY(n, G, y, a.dt);
-    const w = Math.hypot(n.pos.x - o.x, n.pos.z - o.z);
-    a.way += w;
-    a.jam = w < n.v * a.dt * 0.55 ? a.jam + a.dt : Math.max(0, a.jam - a.dt);
-    if (a.jam > 0.18) {
-      a.jam = 0;
-      a.yaw += (n.h(24 + Math.floor(a.t * 7)) > 0.5 ? 1 : -1) * 1.15;
-    }
+    dash(n, G, a, 3.7 + 0.8 * n.h(23));
     const q = n.trail[n.trail.length - 1];
     if (Math.hypot(n.pos.x - q.x, n.pos.z - q.z) > 0.5) n.trail.push({ ...n.pos });
     n.mo.play('run');
@@ -151,22 +142,13 @@ const ACTS = {
     const up = 2.4 + 1.6 * n.h(27);
     if (a.t > up && n.mo.clip === 'lie') n.mo.play('getup', { dur: 2.3 });
     if (a.t > up + 2.25) {
-      n.hp = TOUGH.has(n.s.job) ? 3 : 1;
+      n.hp = toughness(n);
       if (a.then) act(n, a.then, a.from);
       else done(n);
     }
   },
+  ...REACTIONS,
 };
-function act(n, k, from, then = null) {
-  n.act = { k, from: from ? { x: from.x, y: from.y, z: from.z } : null, then, t: 0, dt: 0 };
-}
-function done(n) {
-  n.act = null;
-  n.tag = '';
-  n.lost = true; // steht vielleicht nicht mehr an seinem Platz
-}
-/* Was hält sie gerade? undefined in n.item = was zur Person gehört */
-const itemOf = (n) => (n.item === undefined ? n.model.item : n.item);
 /* nur dieses Gerät zeigen, alle andern wegstecken */
 function gear(n) {
   const it = itemOf(n);
@@ -178,35 +160,9 @@ function gear(n) {
   return it;
 }
 
-/* Jemand wird geschlagen: Wachen stecken zwei Schläge ein und nehmen die Fäuste hoch, alle andern gehen zu Boden */
-export function strike(n, G, from) {
-  if (n.act?.k === 'fall') return false;
-  if (SEATED.has(n.s.do)) {
-    n.mo.hit('hit', 0.6);
-    return true;
-  }
-  n.hp--;
-  if (n.act?.k !== 'back' && n.act?.k !== 'flee' && n.act?.k !== 'cower') n.trail.length = 0;
-  if (n.hp > 0) act(n, 'hit', from, 'guard');
-  else act(n, 'fall', from, TOUGH.has(n.s.job) ? 'guard' : 'flee');
-  return true;
-}
-/* Lärm oder Gewalt bei p: wer es mitbekommt, erschrickt */
-export function alarm(G, p, victim, radius = 8) {
-  for (const n of G.list) {
-    if (n === victim || n.act || !n.mo || n.away || n.s.do === 'schlafen') continue;
-    const d = toward(n, G, p);
-    if (d > radius * 1.6 || Math.abs(rel[1]) > 3) continue;
-    n.gaze = { p: { x: p.x, y: p.y, z: p.z }, wait: 0.15 + 0.5 * n.h(33), t: 3 + 3 * n.h(34) }; // wer weiter weg ist oder sitzt, schaut nur hin
-    if (d > radius || n.s.do === 'sitzen' || n.s.do === 'kampf') continue;
-    n.trail.length = 0;
-    act(n, 'startle', p, TOUGH.has(n.s.job) ? 'guard' : d < 4.5 && n.s.job !== 'barkeeper' ? 'flee' : n.h(31) < 0.6 ? 'cower' : null);
-    n.act.t = -0.32 * n.h(32) - d * 0.03;
-  }
-}
-
 /* ---------- jedes Bild: Handlung und Ort ---------- */
 export function think(n, G, dt, T) {
+  jolted(n, G, dt);
   if (n.act) {
     const a = n.act;
     a.dt = dt;
@@ -281,7 +237,6 @@ function duel(n, G, dt, T) {
 }
 
 /* ---------- beim Bewegen: Haltung, Teil-Bewegungen, Blick ---------- */
-const HELD = { box: 'haul', phone: null, bag: 'carry', glass: 'serve', staff: 'staff', tablet: 'tablet', clipboard: 'tablet', wrench: null };
 /* Ruhehaltung im Stehen: wechselt alle paar Sekunden */
 function stance(n, T, near) {
   const it = itemOf(n),
@@ -303,6 +258,15 @@ function labour(n, w, T, m) {
 function speaker(g, T) {
   const k = g[0].s.seed;
   return g[Math.floor(hash(Math.floor(T / TALK + (k % 7)) * 1.9 + (k % 89)) * g.length)];
+}
+/* Gespräche der Leute untereinander: ab und zu ein Satz in Fantasiesprache, höchstens alle paar Sekunden einer je Ort */
+function gossip(n, G, T, near) {
+  const turn = Math.floor(T / TALK + (n.s.seed % 7));
+  if (n.told === turn || T < (G.hush || 0)) return;
+  n.told = turn;
+  if (hash(turn * 1.3 + n.h(35) * 60) > 0.75 - near * 0.045) return;
+  G.hush = T + 2.2;
+  murmur(n, 'gerede'.repeat(1 + (turn % 3)) + turn, 'leise', { dur: 2.2 + (turn % 3) * 0.5 });
 }
 export function behave(n, G, dt, T) {
   const m = n.mo,
@@ -394,7 +358,9 @@ export function behave(n, G, dt, T) {
         else m.layer('talk');
       } else m.layer(hold);
     }
-  } else limit = n.act.k === 'guard' || n.act.k === 'startle' ? 1.4 : 0;
+  } else limit = LOOKS.has(n.act.k) ? 1.4 : 0;
+  if (n.words) speak = n.words.tone === 'leise' ? speak : speaking(n) ? 1 : 0;
+  else if (speak && !n.act && near < EARSHOT && high) gossip(n, G, T, near);
   c.speak += (speak - c.speak) * (1 - Math.exp(-dt * 5));
   // Blick: Gesprächspartner, Spieler in der Nähe
   let a = null;
@@ -408,7 +374,7 @@ export function behave(n, G, dt, T) {
     }
     if (n.act?.from) {
       p = n.act.from;
-      h = 1.4;
+      h = LOOKS.has(n.act.k) ? 1.6 : 1.4;
     } else if (g && g.wait <= 0) {
       p = g.p;
       h = 0.9;

@@ -100,6 +100,20 @@ export const JOB_ITEMS = [
   ['eisenbarren', 4], ['kupferbarren', 4], ['glas', 4], ['gold', 4], ['bauteile', 5], ['elektronik', 5], ['waren', 5], ['proviant', 5], ['treibstoff', 5],
   ['melone', 6], ['linse', 6], ['goldbarren', 6], ['kunststoff', 6], ['schmuck', 7], ['titanbarren', 7], ['energiezelle', 8], ['delikatessen', 8], ['leuchtkern', 8], ['brillant', 9], ['schiffsteile', 9],
 ];
+/* Aufträge von Leuten (Prompt 20b): Botengänge zu jemand anderem am selben Ort. {name} = Empfänger */
+export const PARCELS = [
+  ['Ersatzteil', 'Kannst du {name} dieses Ersatzteil bringen? Es eilt ein bisschen.'],
+  ['Geschenk', 'Ich hab ein Geschenk für {name}, trau mich aber nicht. Übernimmst du das?'],
+  ['Datenkristall', 'Der Datenkristall hier gehört {name}. Gib ihn bitte persönlich ab.'],
+  ['Teemischung', '{name} liebt meinen Nebeltee. Bringst du ein Päckchen vorbei?'],
+  ['Brief', 'Ein Brief für {name}. Auf Papier! So etwas verschickt man nicht per D-Phone.'],
+  ['Werkzeug', 'Ich schulde {name} noch das Werkzeug. Nimmst du es mit?'],
+];
+export const WANTS = [
+  'Ich brauche {ware}{why}. Bringst du mir {n} Stück?',
+  'Hast du {ware} übrig? {n} Stück{why} wären ein Traum.',
+  'Überall ausverkauft! {n} Stück {ware}{why}, und ich zahle gut.',
+];
 export const JOB_FROM = ['Station Orbis', 'Bergwerk Kerbos', 'Frachter Albatros', 'Kolonie Luna City', 'Werft Hellas', 'Gärtnerei Moosgrund', 'Gasthaus zum Kometen', 'Labor Voss', 'Funkposten 7', 'Baustelle Nordring', 'Forschungsschiff Kolibri', 'Kapitän Brandt'];
 export const JOB_WHY = {
   holz: 'für neue Möbel', stein: 'für ein Fundament', fasern: 'für Seile und Netze', beeren: 'für die Küche', sand: 'für die Glaserei', moos: 'für die Dachgärten', harz: 'zum Abdichten',

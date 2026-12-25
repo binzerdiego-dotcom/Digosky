@@ -10,7 +10,7 @@ import { BONES } from './rig.js';
 
 const PARS = `
   varying vec4 vNpM; varying vec3 vNpP; varying vec2 vNpUv; varying vec3 vNpT;
-  uniform sampler2D uNpAtlas;
+  uniform sampler2D uNpAtlas; uniform float uNpFace;
   float npSkin = 0.0, npHair = 0.0, npSheen = 0.0; vec3 npT = vec3(0.0, 1.0, 0.0);
   float npHash(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
   float npNoise(vec3 p) {
@@ -106,6 +106,8 @@ const BODY = `
     if (h != 0.0) normal = npBump(normal, h, faceDirection);
     diffuseColor.rgb = col; roughnessFactor = rough; metalnessFactor = metal;
     totalEmissiveRadiance += col * glow;
+    // Gesprächslicht: hellt die Person gegenüber sanft auf, wenn sie im Schatten steht (nur auf wenige Meter)
+    if (uNpFace > 0.0) totalEmissiveRadiance += col * (1.0 - metal) * vec3(1.0, 0.94, 0.86) * uNpFace * (0.3 + 0.7 * saturate(dot(normal, normalize(vViewPosition)))) * exp(-0.09 * dot(vViewPosition, vViewPosition));
   }`;
 
 /* Direktes Licht: wie three.js, dazu durchscheinende Haut, Haarglanz und weicher Stoffrand */
@@ -161,12 +163,15 @@ const BODY_FAR = `
     diffuseColor.rgb = col; totalEmissiveRadiance += col * glow;
   }`;
 
+/* Gesprächslicht (Prompt 20b): 0 = aus */
+const FACE = { value: 0 };
+export function setFaceLight(k) { FACE.value = k; }
 let near = null;
 function surface(kind, bones) {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 1, metalness: 0 }), batch = kind !== 'nah';
   mat.emissive.set(0x000000);
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uNpAtlas = { value: atlas() }; if (batch) sh.uniforms.uNpBones = { value: bones };
+    sh.uniforms.uNpAtlas = { value: atlas() }; sh.uniforms.uNpFace = FACE; if (batch) sh.uniforms.uNpBones = { value: bones };
     let v = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aMat; attribute vec4 aTan; varying vec4 vNpM; varying vec3 vNpP; varying vec2 vNpUv; varying vec3 vNpT;' + FADE_V)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -186,7 +191,7 @@ function surface(kind, bones) {
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + FADE_F)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + (kind === 'fern' ? BODY_FAR : BODY));
   };
-  mat.customProgramCacheKey = () => 'npc7' + kind;
+  mat.customProgramCacheKey = () => 'npc8' + kind;
   return mat;
 }
 /* Das Material der nahen Figuren (für alle dasselbe) */

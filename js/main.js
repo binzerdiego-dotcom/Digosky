@@ -1,6 +1,6 @@
 /* DigoSky – Einstieg. Verbindet Kern (Zustände, Schleife, Spielstand), Grafik, Welt, Spieler und Oberfläche. */
 import * as THREE from 'three';
-import { VERSION } from './core/version.js?v=4.37';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
+import { VERSION } from './core/version.js?v=4.38';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
 import { bus } from './core/bus.js';
 import { game, defineState, setState, setPaused, inGame, stateFixed, stateFrame } from './core/state.js';
 import { startLoop } from './core/loop.js';
@@ -14,7 +14,7 @@ import { createDayCycle } from './world/daycycle.js';
 import { createTerrain, RADIUS } from './world/terrain.js';
 import { terrainProfile } from './world/planettypes.js';
 import { createWeather } from './world/weather.js';
-import { initAudio, updateAudio, thunder, setFlight, touchdown, gearSound, warnBeep, setJetpack, hammer, punchSound, pickupSound, levelUp, coinSound, stepDone, missionSound, findSound, setMachineHum } from './audio/audio.js';
+import { initAudio, updateAudio, thunder, setFlight, touchdown, gearSound, warnBeep, setJetpack, hammer, punchSound, pickupSound, levelUp, coinSound, stepDone, missionSound, findSound, setMachineHum, npcVoice } from './audio/audio.js';
 import { createVegetation, vegetationTime } from './world/vegetation.js';
 import { createRocks, rocksTick } from './world/rocks.js';
 import { createMining } from './player/mining.js';
@@ -47,6 +47,10 @@ import { createFoot, frameAt } from './player/foot.js';
 import { createCrowd } from './npc/crowd.js';
 import { show20, show100 } from './npc/show.js';
 import { stationLife, outpostLife } from './npc/places.js';
+import { forgetAll, clearView } from './npc/mind.js';
+import { voiceOf } from './npc/names.js';
+import { createSocial } from './player/social.js';
+import { bubbleTick } from './ui/bubbles.js';
 import { PLANET_AXIS } from './world/planetshape.js';
 import { createShip } from './player/ship.js';
 import { createReentry } from './render/reentry.js';
@@ -89,6 +93,7 @@ let terrainKey = null, veg = null, rocks = null, grass = null, ruins = null, out
    noch kein Schiff (shipOwned = false): Es liegt abgestürzt in der Nähe (crash, Prompt 18) und muss repariert werden.
    Ältere Spielstände behalten ihres. */
 let hut = null, shipOwned = true, crash = null;
+let social = null;         // Gespräche mit Leuten (Prompt 20b), entsteht weiter unten
 let stations = [];          // Stationen und Andock-Plattformen über dem Startpunkt (Prompt 08)
 const HOME = { system: 0, name: 'Erde' };
 /* Galaxie der aktuellen Welt (aus ihrem Seed, erst bei Bedarf erzeugt) */
@@ -117,7 +122,7 @@ function useTerrain(seed, planet = null, ref = HOME) {
   if (terrainKey === key && terrainRef.current) return;
   terrainRef.current?.clear(); veg?.dispose(); rocks?.dispose(); grass?.dispose(); ruins?.dispose(); outpost?.dispose(); hut?.dispose(); crash?.dispose();
   for (const st of stations) st.dispose();
-  stations = []; crowd.clear();
+  stations = []; social?.reset(); crowd.clear();
   // Aussehen der Erde nur für die Erde des Heimatsystems; auf dem Startplaneten der Welt steht die Hütte,
   // in der Menü-Welt (ohne Planet) der Aussenposten mit dem Schiff
   const earthLook = !planet || isHome(ref), startHere = !!planet && isStart(ref), home = !planet || startHere;
@@ -139,7 +144,8 @@ function useTerrain(seed, planet = null, ref = HOME) {
   stations = (planet?.stations || []).map((d) => createStation(scene, terrainRef.current, d));
   // Leute auf den Stationen und am Aussenposten (Prompt 19a), aus dem Seed des Ortes
   // und mit Tagesablauf, Betten und Wegenetz (Prompt 20a)
-  const live = (name, at, life) => crowd.add(name, life.people, { floor: at.floor, collide: at.collide, life: { ...life, obstacles: (nav) => shipInWay(nav, at) } });
+  const live = (name, at, life) => crowd.add(name, life.people, { floor: at.floor, collide: at.collide, solids: at.solids,
+    place: at === outpost ? 'dem Aussenposten' : name, label: at === outpost ? `Aussenposten, ${here.name}` : name, life: { ...life, obstacles: (nav) => shipInWay(nav, at) } });
   for (const st of stations) live(st.def.name, st, stationLife(st, mixSeed(seed, hashSeed(st.def.name))));
   if (outpost) live('aussenposten', outpost, outpostLife(outpost, mixSeed(seed, 19)));
   grass.setQuality(QUALITY[gfxName()].grass);
@@ -172,10 +178,12 @@ const crowd = createCrowd(scene, renderer, camera), crowdEye = { x: 0, y: 0, z: 
 function crowdTick(dt) {
   if (game.state === 'map' || game.state === 'hyper') return;
   crowdEye.x = camera.position.x + origin.x; crowdEye.y = camera.position.y + origin.y; crowdEye.z = camera.position.z + origin.z;
-  const on = game.state === 'foot', p = foot.p.wp;
+  const on = game.state === 'foot' || game.state === 'dialog', p = foot.p.wp;
   outpost?.update(dt, on ? p : null, day.hourAt(UP_START));          // Schiebetür der Schleuse
-  crowd.update(dt, crowdEye, on ? p : null, day.hourAt(UP_START));
+  crowd.update(dt, crowdEye, on ? p : null, day.hourAt(UP_START), social.me());
+  bubbleTick(dt, crowd.talking(talkers), camera, on ? foot.head(headW) : crowdEye, social.partner, game.paused || !inGame() || game.state === 'ship' || !!photo?.clean);
 }
+const talkers = [], headW = { x: 0, y: 0, z: 0 };
 /* Steht das Schiff nicht auf dem Landefeld, gehen die Leute darum herum (nav.block) */
 const shipSeen = new WeakMap();
 function shipInWay(nav, at) {
@@ -530,12 +538,16 @@ defineState('foot', {
     tutorial.tick(dt, dt > 0 && !foot.vitals.v.down);
     storyTick(dt);
     if (foot.vitals.v.down || foot.boarding()) { hud.setHint(''); return; }
-    const near = shipOwned && ship.distTo(foot.p.wp) < 7;
+    social.tick(dt, mining.aiming());
+    // Leute vor einem gehen vor: Wer dicht vor jemandem steht, will reden und nicht einsteigen
+    const folkHint = dt > 0 ? social.interact(hit('interact')) : '';
+    if (game.state !== 'foot') return;
+    const near = !folkHint && shipOwned && ship.distTo(foot.p.wp) < 7;
     // Abbauen läuft nur, wenn das Spiel nicht pausiert ist (in der Pause ist dt = 0)
     const mineHint = dt > 0 ? mining.frame(dt, label('mine')) : '';
     hud.setMining(mining.status());
     const hullTxt = ship.s.hull < 1 ? ` · Rumpf ${Math.round(ship.s.hull * 100)} %` : '';
-    const campHint = !near && dt > 0 ? missions.interact(foot.p.wp, hit('interact')) || camp.interact(foot.p.wp, hit('interact')) || baseCtl.interact(foot.p.wp, hit('interact')) : '';
+    const campHint = folkHint ? folkHint : !near && dt > 0 ? missions.interact(foot.p.wp, hit('interact')) || camp.interact(foot.p.wp, hit('interact')) || baseCtl.interact(foot.p.wp, hit('interact')) : '';
     hud.setHint(near ? K('interact') + ' Einsteigen' + hullTxt : campHint || mineHint);
     // Einsteigen (Prompt 13): kurzer Sprung auf den Sitz, dann übernimmt das Schiff
     if (near && hit('interact')) { mining.stop(); hud.setMining(null); foot.board(ship.s, () => { startCamBlend(); setState('ship'); }); return; }
@@ -543,6 +555,25 @@ defineState('foot', {
     if (hit('log')) { openLog(); return; }
     if (hit('build')) { openBuild(); return; }
     if (hit('map')) setState('map');
+  },
+});
+
+/* ---------- Gespräch mit einer Person (Prompt 20b) ----------
+   Das Spiel läuft weiter, die Figur steht still; Rad und Folgen in js/player/social.js. */
+defineState('dialog', {
+  enter() { foot.show(true); ship.model.visible = shipOwned; hud.setHint(''); mining.stop(); hud.setMining(null); document.body.classList.add('talking'); },
+  exit() { social.end(false); document.body.classList.remove('talking'); hud.setVitals(null); },
+  fixed(dt) { foot.fixed(dt); crowd.push(foot.p.wp); if (shipOwned) ship.fixed(dt, false); },
+  frame(dt) {
+    beginFrame(foot.focus(), dt);
+    foot.frame(dt);
+    if (shipOwned) { ship.frame(dt, false); shipEffects(dt, false); }
+    footEffects(dt);
+    downTick(dt);
+    hud.setVitals(foot.vitals.v, dt);
+    if (dt > 0) camp.animate(dt);
+    storyTick(dt);
+    if (game.state === 'dialog') social.frame(dt);
   },
 });
 
@@ -625,13 +656,41 @@ const tutorial = createTutorial({ foot, camp, K, padUsed: () => device.last === 
 const inShip = () => game.state === 'ship';
 const depositList = () => baseCtl.deposits().map((d) => ({ type: d.type, x: d.x, z: d.z, name: DEPOSIT_TYPES[d.type].name }));
 const whereAmI = () => (inShip() ? ship.s.wp : foot.p.wp);
+/* Neuigkeiten aus der Umgebung, die sich Leute erzählen: Stationen und Welten in diesem System, die man noch nicht kennt */
+function rumours() {
+  const known = new Set(finds.list().flatMap((g) => g.items.map((i) => i.name))), out = [];
+  for (const b of systemBodies(worldGalaxy().getSystem(here.system))) {
+    for (const s of b.stations || []) if (!known.has(s.name)) out.push(`Warst du schon auf ${s.name}? Schwebt über ${b.name}. Soll einen Besuch wert sein.`);
+    if (b.landable && !known.has(b.name)) out.push([
+      `${b.name} steht auf meiner Liste. Da soll es Dinge geben, die findet man sonst nirgends.`,
+      `Ein Pilot hat mir von ${b.name} erzählt. Er wollte gar nicht mehr weg.`,
+      `Kennst du ${b.name}? Von oben sieht es aus wie gemalt, sagen alle.`][out.length % 3]);
+  }
+  if (crash && !shipOwned) out.push('Bei den Hütten unten soll etwas vom Himmel gefallen sein. Mit Flügeln!');
+  return out;
+}
+/* Jemand spricht: Stimme in Fantasiesprache, leiser mit der Entfernung, links oder rechts im Bild */
+const voiceAt = new THREE.Vector3();
+bus.on('npc:say', (n) => {
+  const d = Math.hypot(n.pos.x - crowdEye.x, n.pos.y - crowdEye.y, n.pos.z - crowdEye.z);
+  if (d > 30 || !inGame()) return;
+  toLocal(n.pos, voiceAt).applyMatrix4(camera.matrixWorldInverse);
+  npcVoice(voiceOf(n.dna.species), { dur: n.words.talk, tone: n.words.tone, vol: Math.min(1, 3.2 / Math.max(2.2, d)), pan: Math.max(-0.8, Math.min(0.8, voiceAt.x / Math.max(3, d))), high: n.dna.fem, seed: n.h(98) });
+});
+/* Wo steht diese Person gerade? (Ziel für Bitten) Nicht hier: keine Markierung; nicht da: der Eingang zu ihrem Zuhause */
+function personGoal(seed, name) {
+  const n = crowd.find(seed);
+  if (!n) return null;
+  const home = n.G.home;
+  return n.away && home ? { p: home.wait[0].pos, name: name + ' (kommt später)', up: 1.8 } : { p: n.pos, name, up: n.dna.size + 0.35 };
+}
 const missions = createMissions({
   K, padUsed: () => device.last === 'pad', crash: () => crash, home: () => !!hut, shipOwned: () => shipOwned, pos: whereAmI,
   ship: () => ({ p: ship.s.wp, alt: ship.altitude(), zone: ship.s.zone, grounded: ship.s.grounded, flying: inShip() }),
   atStation: () => !!stationAt(whereAmI()),
   hutPos: () => hut?.spot('door') || null, cratePos: () => hut?.spot('crate') || null,
   have: baseCtl.have, pay: baseCtl.pay, buildings: baseCtl.buildings, main: () => baseCtl.main, deposits: depositList,
-  found: (kind) => finds.count(kind), day: () => day.day, now: () => save.currentWorld()?.playTime ?? 0, seed: () => save.currentWorld()?.seed ?? 1,
+  person: personGoal, found: (kind) => finds.count(kind), day: () => day.day, now: () => save.currentWorld()?.playTime ?? 0, seed: () => save.currentWorld()?.seed ?? 1,
   radio: radioSay, banner: tutView.banner, cardDone: tutView.cardDone, toast: (t, d) => hud.toast(t, d),
   sounds: { step: stepDone, mission: missionSound, coins: coinSound, find: findSound },
   // Reparatur Nummer n (0 … 3): Hammerschläge, Staub, und das Wrack bekommt sein nächstes Teil
@@ -653,6 +712,14 @@ const missions = createMissions({
   },
   openTalk: (t) => openWindow((v, done) => openTalk(v, baseCtl.have, done), t),
   saved: () => save.saveNow('mission'),
+});
+/* Leute ansprechen, Gesprächsrad, Handel, Bitten (Prompt 20b) */
+social = createSocial({
+  crowd, foot, K, missions, have: (id) => baseCtl.have(id),
+  toast: (t, s) => hud.toast(t, s), day: () => day.day, now: () => save.currentWorld()?.playTime ?? 0, rumours,
+  enter: () => setState('dialog'), leave: () => { if (game.state === 'dialog') setState('foot'); },
+  trade: (shop, back) => openWindow((v, closed) => openTrade(sell, () => { closed(); back(); }, v), shop),
+  sounds: { hit(kind) { punchSound(); rumble(kind === 'schubs' ? 0.5 : 0.9, 0.6, 180); }, coins: coinSound, step: stepDone },
 });
 const RUIN_NAME = ['Alte Halle', 'Zerfallener Turm', 'Alte Mauer'];
 const finds = createDiscoveries({
@@ -683,7 +750,7 @@ const YARD_NAME = { bench: 'Werkbank', roof: 'Dach', door: 'Fenster und Tür', g
 function updateGoal(busy) {
   let g = null;
   if (busy) { const name = hut && game.state === 'foot' ? tutorial.target() : null; if (name) g = { p: hut.spot(name), name: YARD_NAME[name] }; }
-  else g = missions.goal();
+  else g = social.mark() || missions.goal();
   if (!g || game.paused) { tutView.setGoal(null); return; }
   const f = whereAmI();
   goalP.x = g.p.x; goalP.z = g.p.z; goalP.y = (g.ground ? terrainRef.current.heightAt(g.p.x, g.p.z) : g.p.y) + (g.up || 0);
@@ -709,9 +776,8 @@ bus.on('progress', (e) => {
   }
 });
 /* Handelskiste: Fenster öffnen (Spiel steht still), verkaufen gibt Münzen und etwas EP */
-function sell(id, n) {
+function sell(id, n, coins = n * (PRICE[id] || 1)) {
   if (!takeItems({ [id]: n })) return 0;
-  const coins = n * (PRICE[id] || 1);
   addCoins(coins);
   addXp(Math.max(1, Math.round(coins / 5)));
   coinSound(coins);
@@ -944,7 +1010,7 @@ defineState('hyper', {
 });
 
 /* Vorbereitet für spätere Prompts – noch ohne Inhalt */
-for (const s of ['vehicle', 'station', 'dialog']) defineState(s, {});
+for (const s of ['vehicle', 'station']) defineState(s, {});
 
 /* Gemeinsam für alle Spielzustände: Ursprung mitziehen, Gelände nachladen, Licht folgen lassen */
 let highUp = false, grassHidden = false;
@@ -1004,13 +1070,20 @@ function beginFrame(focusW, dt) {
 
 /* Steht Gelände zwischen Kamera und Sonne? (für den Lens Flare) Einige Punkte entlang des Strahls prüfen */
 const SUN_STEPS = [2, 6, 15, 35, 80, 180, 400, 900, 2000, 4500, 9000];
-const sunProbe = { x: 0, y: 0, z: 0 };
+const sunProbe = { x: 0, y: 0, z: 0 }, sunFrom = { x: 0, y: 0, z: 0 };
 function sunClear() {
   const t = terrainRef.current, sd = day.sunDir;
   const cx = camera.position.x + origin.x, cy = camera.position.y + origin.y, cz = camera.position.z + origin.z;
   for (const s of SUN_STEPS) {
     sunProbe.x = cx + sd.x * s; sunProbe.y = cy + sd.y * s; sunProbe.z = cz + sd.z * s;
     if (t.altitude(sunProbe) < 0) return 0;
+  }
+  // Raumstation oder Aussenposten davor (auch der Boden unter den Füssen)
+  sunFrom.x = cx; sunFrom.y = cy; sunFrom.z = cz;
+  for (const s of outpost ? [...stations, outpost] : stations) {
+    if (!s.solids?.length || Math.hypot(s.solids[0].x - cx, s.solids[0].z - cz) > 150 || Math.abs(s.solids[0].top - cy) > 160) continue;
+    sunProbe.x = cx + sd.x * 150; sunProbe.y = cy + sd.y * 150; sunProbe.z = cz + sd.z * 150;
+    if (!clearView(s.solids, sunFrom, sunProbe, true)) return 0;
   }
   return 1;
 }
@@ -1142,7 +1215,7 @@ function play(id) {
   baseCtl.restore(d, w.updated);
   restoreProgress(d?.prog);
   tutorial.restore(d);
-  missions.restore(d); finds.restore(d?.disc); radioClear();
+  missions.restore(d); finds.restore(d?.disc); radioClear(); forgetAll(); social.forget();
   removedAll = d?.removed && typeof d.removed === 'object' ? d.removed : {};
   restoreInventory(d?.inv);
   waypoint = d?.wp && Number.isFinite(d.wp.system) && typeof d.wp.name === 'string' ? d.wp : null;
@@ -1336,7 +1409,7 @@ function updateWaypoint() {
    Station war (sonst würde jeder am Boden darunter hinaufgeholt). */
 let deckOf = null;
 function stationTick(dt) {
-  const walker = game.state === 'foot' ? foot.p.wp : null;
+  const walker = game.state === 'foot' || game.state === 'dialog' ? foot.p.wp : null;
   for (const st of stations) st.update(dt, day.hourAt(UP_START), walker);
   if (game.state !== 'foot') return;
   const p = foot.p.wp, near = stationAt(p);
@@ -1441,6 +1514,6 @@ function debugText() {
   ].join('\n');
 }
 
-if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, teleport, stats, setPaused, setState, pauseGame, setJumpTarget, startJump, play, save, here: () => here, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, rocks: () => rocks, mining, hut: () => hut, crash: () => crash, camp, tutorial, missions, finds, crowd, showCrowd, stations: () => stations, base: baseCtl, openBuild, hutStage: (n) => { if (n != null) { camp.st.stage = n; camp.apply(); } return camp.stage; }, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy(), day, setRings, render, weather, skyBodies, setWaypoint: (w) => setWaypoint(w), photo: (p) => { photo = p; if (!p) { camera.fov = 62; camera.updateProjectionMatrix(); } } };
+if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, teleport, stats, setPaused, setState, pauseGame, setJumpTarget, startJump, play, save, here: () => here, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, rocks: () => rocks, mining, hut: () => hut, crash: () => crash, camp, tutorial, missions, finds, crowd, social, showCrowd, stations: () => stations, base: baseCtl, openBuild, hutStage: (n) => { if (n != null) { camp.st.stage = n; camp.apply(); } return camp.stage; }, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy(), day, setRings, render, weather, skyBodies, setWaypoint: (w) => setWaypoint(w), photo: (p) => { photo = p; if (!p) { camera.fov = 62; camera.updateProjectionMatrix(); } } };
 
 bus.on('saveError', () => hud.toast('Speichern fehlgeschlagen – Browser-Speicher voll?', 4));

@@ -6,7 +6,7 @@
              eines Berufskollegen da und wird beim Näherkommen er selbst.
    Alle Stufen einer Person teilen sich ein Skelett, darum passt die Haltung beim Überblenden genau. Weit entfernte Leute
    werden seltener bewegt. Was sie tun, steht in life.js, wie sie sich bewegen in moves.js; wer wo wohnt und arbeitet in
-   places.js, was wann dran ist in day.js und routine.js (20a). */
+   places.js, was wann dran ist in day.js und routine.js (20a). Stimmung und Reaktionen auf den Spieler: mind.js, react.js (20b). */
 import * as THREE from 'three';
 import { origin, release } from '../core/origin.js';
 import { bus } from '../core/bus.js';
@@ -16,7 +16,10 @@ import { NpcSkeleton } from '../models/npc/skeleton.js';
 import { MID, FAR } from '../models/npc/detail.js';
 import { createMotion } from './motion.js';
 import { createBoneSheet, NpcBatch } from './batch.js';
-import { start, think, behave, strike, alarm } from './life.js';
+import { start, think, behave } from './life.js';
+import { bump, strike, threaten, witness } from './react.js';
+import { cool, openView } from './mind.js';
+import { speechTick } from './speech.js';
 import { castNpc } from './cast.js';
 import { createRoutine } from './routine.js';
 
@@ -32,6 +35,9 @@ const FINE = 0.78,
   COARSE = 0.5; // Feinheit der Netze: nah, Ausgangspunkt für mittel und fern
 const FADE = 1 / 0.35; // Überblenden der Stufen (1/s)
 const BODY = 0.6; // Abstand, den die Spielfigur zu einem NPC hält (m)
+
+const RUNS = 2.6; // ab diesem Tempo ist es kein Vorbeidrücken mehr, sondern ein Rempler (m/s)
+const IDLE = { hands: false, down: false, health: 200, speed: 0 }; // Zustand des Spielers, wenn keiner da ist
 
 const Y = new THREE.Vector3(0, 1, 0),
   qa = new THREE.Quaternion(),
@@ -70,6 +76,7 @@ export function createCrowd(scene, renderer, camera) {
 
   /* Gruppe aufstellen. spots: [{ x, y, z (Welt, Füsse), yaw, job, species?, fem?, seed, do, … }] (places.js)
      o.life: Tagesablauf eines Ortes aus places.js; dann sind spots die Bewohner (o.life.people).
+     o.solids: feste Kästen (versperren die Sicht), o.place/o.label: Name des Ortes im Satz und in Listen,
      o.q: Lage des Bodens (sonst „oben“ = +Y), o.floor(p): Höhe des Bodens über p oder null, o.collide(p): aus Wänden schieben, o.props: Gegenstände */
   function add(name, spots, o = {}) {
     remove(name);
@@ -89,7 +96,15 @@ export function createCrowd(scene, renderer, camera) {
       B,
       floor: o.floor || null,
       collide: o.collide || null,
+      solids: o.solids || null,
+      place: o.place || '',
+      label: o.label || o.place || '',
+      signs: o.life?.signs || [],
+      stalls: o.life?.stalls || [],
+      home: o.life?.home || null,
       player: null,
+      me: IDLE,
+      time: 0,
       pv: [0, 0],
       was: null,
       life: null,
@@ -326,8 +341,9 @@ export function createCrowd(scene, renderer, camera) {
     } else G.pv[0] = G.pv[1] = 0;
     G.was = player && { x: player.x, y: player.y, z: player.z };
   }
-  /* eye: Kamera (Welt), player: Füsse der Spielfigur (Welt) oder null, hour: Uhrzeit am Ort (0..24) */
-  function update(dt, eye, player = null, hour = 12) {
+  /* eye: Kamera (Welt), player: Füsse der Spielfigur (Welt) oder null, hour: Uhrzeit am Ort (0..24),
+     me: Zustand des Spielers { hands (ergeben), down, health, speed } */
+  function update(dt, eye, player = null, hour = 12, me = IDLE) {
     if (!all.length) return;
     const t0 = performance.now();
     frame++;
@@ -336,6 +352,8 @@ export function createCrowd(scene, renderer, camera) {
     fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
     for (const G of groups.values()) {
       track(G, player, dt);
+      G.me = me;
+      G.time = time;
       G.life?.update(dt, time, hour, eye);
     }
     for (const n of all) {
@@ -375,6 +393,8 @@ export function createCrowd(scene, renderer, camera) {
         n.clock = 9;
         n.a = n.b = 0;
       }
+      cool(n, dt);
+      speechTick(n, dt);
       think(n, n.G, dt, time);
       if (n.own && wantMid && n.midId < 0) {
         if (mid.full) {
@@ -454,8 +474,11 @@ export function createCrowd(scene, renderer, camera) {
     build();
   }
 
-  /* Spielfigur nicht durch die Leute laufen lassen: p (Welt, Füsse) wird zur Seite geschoben */
+  /* Spielfigur nicht durch die Leute laufen lassen: p (Welt, Füsse) wird zur Seite geschoben. Wer schnell in jemanden
+     hineinläuft, rempelt ihn an (react.js). Gibt den Angerempelten zurück. */
+  const dir = [0, 0];
   function push(p) {
+    let hit = null;
     for (const n of all) {
       if (!n.model || n.away || n.d > 40) continue;
       up.set(...n.G.B[1]);
@@ -468,26 +491,45 @@ export function createCrowd(scene, renderer, camera) {
       if (d >= BODY) continue;
       if (d < 1e-3) v.set(Math.sin(n.yaw), 0, Math.cos(n.yaw)).applyQuaternion(n.G.q);
       else v.divideScalar(d);
+      // Tempo aufeinander zu (nur der Anteil des Spielers zählt), dann erst auseinanderschieben
+      const [A, , C] = n.G.B;
+      dir[0] = -(v.x * A[0] + v.y * A[1] + v.z * A[2]);
+      dir[1] = -(v.x * C[0] + v.y * C[1] + v.z * C[2]);
+      const speed = n.G.pv[0] * dir[0] + n.G.pv[1] * dir[1];
+      if (!low && speed > RUNS && bump(n, n.G, speed, dir)) hit = n;
       const k = BODY - d;
       p.x += v.x * k;
       p.y += v.y * k;
       p.z += v.z * k;
     }
+    return hit;
   }
 
-  /* Faustschlag des Spielers: p = Füsse (Welt), dir = Richtung (THREE.Vector3). Trifft den Nächsten vor ihm; wer es sieht, erschrickt */
-  function punch(p, dir) {
+  /* der Nächste vor p in Richtung dir (THREE.Vector3), der ok(n) erfüllt; cone = Kosinus des halben Winkels */
+  function ahead(p, dir, reach, cone, ok) {
     let best = null;
     for (const n of all) {
-      if (!n.mo || n.away || n.d > 30) continue;
+      if (!n.mo || n.away || n.d > 60 || !ok(n)) continue;
       v.set(n.pos.x - p.x, n.pos.y - p.y, n.pos.z - p.z);
       const d = v.length();
-      if (d > 1.35 || v.dot(dir) < d * 0.55) continue;
-      if (!best || d < best.d) best = { n, d };
+      if (d > reach || v.dot(dir) < d * cone) continue;
+      const k = d * (1.6 - v.dot(dir) / d);
+      if (!best || k < best.k) best = { n, d, k };
     }
-    if (!best || !strike(best.n, best.n.G, p)) return false;
-    alarm(best.n.G, best.n.pos, best.n);
-    return true;
+    return best;
+  }
+  /* Faustschlag des Spielers: p = Füsse (Welt), dir = Richtung. Trifft den Nächsten vor ihm; wer es sieht, reagiert */
+  function punch(p, dir) {
+    const best = ahead(p, dir, 1.35, 0.55, (n) => n.act?.k !== 'fall');
+    if (!best || !strike(best.n, best.n.G, p)) return null;
+    witness(best.n.G, 'schlag', best.n.pos, best.n);
+    return best.n;
+  }
+  /* Laser im Anschlag: wer im Strahl steht, bekommt Angst; alle andern im Blickfeld merken es auch */
+  function aim(p, dir) {
+    const best = ahead(p, dir, 9, 0.94, (n) => n.s.do !== 'schlafen' && openView(n, n.G, p));
+    if (best) threaten(best.n, best.n.G);
+    return best?.n || null;
   }
 
   return {
@@ -496,6 +538,25 @@ export function createCrowd(scene, renderer, camera) {
     update,
     push,
     punch,
+    aim,
+    ahead,
+    /* Etwas geschieht bei p (Prompt 20b): alle Leute dort nehmen es wahr. deed siehe mind.js.
+       Rückgabe: wie viele es gesehen haben */
+    notice(deed, p, victim = null) {
+      let n = 0;
+      for (const G of groups.values()) if (G.player) n += witness(G, deed, p, victim);
+      return n;
+    },
+    /* Wer sagt gerade etwas? (Sprechblasen) */
+    talking: (out = []) => {
+      out.length = 0;
+      for (const n of all) if (n.words && !n.away && n.row >= 0) out.push(n);
+      return out;
+    },
+    all,
+    /* Person an ihrem Seed finden (Aufträge) */
+    find: (seed) => all.find((n) => n.s.seed === seed) || null,
+    near: (p, r) => all.some((n) => !n.away && n.mo && Math.hypot(n.pos.x - p.x, n.pos.y - p.y, n.pos.z - p.z) < r),
     groups,
     stat,
     clear() {

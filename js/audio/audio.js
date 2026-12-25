@@ -481,6 +481,42 @@ export function radioBlip(who) {
   o.start(now); o.stop(now + 0.18);
 }
 
+/* Fantasiesprache der Leute (Prompt 20b): Silben aus einem Ton und zwei Vokal-Filtern, je Volk mit eigenem Klang.
+   v = Stimme aus js/npc/names.js { f, up, kind, rate }, o = { dur, tone, vol 0..1, pan −1..1, high (weibliche Stimme), seed 0..1 } */
+const VOWELS = [[700, 1150], [480, 1900], [330, 2300], [500, 880], [340, 760], [600, 1500]];
+const TONE = { ruhig: [1, 1, 1], froh: [1.08, 1.05, 1.05], sauer: [1.16, 1.12, 1.5], angst: [1.32, 1.3, 0.95], anruf: [1.12, 1.15, 1], leise: [0.97, 0.92, 0.45] };   // Tonhöhe, Tempo, Lautstärke
+let voices = 0;
+export function npcVoice(v, o) {
+  if (!ctx || !active || voices >= 4 || o.vol < 0.02) return;
+  const [kf, kt, kv] = TONE[o.tone] || TONE.ruhig, now = ctx.currentTime + 0.02, base = (v.f + (o.high ? v.up : 0)) * kf * (0.9 + 0.2 * o.seed);
+  const bell = v.kind === 'glocke', bird = v.kind === 'vogel', water = v.kind === 'wasser', rock = v.kind === 'stein';
+  const osc = ctx.createOscillator(), env = gain(0), out = gain(0.3 * kv * o.vol), pan = ctx.createStereoPanner();
+  osc.type = bell ? 'sine' : bird || water ? 'triangle' : 'sawtooth'; osc.frequency.value = base;
+  pan.pan.value = o.pan || 0;
+  // zwei Resonanzen formen den Vokal, dazu etwas vom rohen Ton
+  const f1 = filter('bandpass', 600, rock ? 3 : 5), f2 = filter('bandpass', 1500, rock ? 4 : 8), g2 = gain(bird ? 0.9 : 0.55), raw = gain(bell ? 0.32 : bird ? 0.16 : water ? 0.22 : 0.035);
+  osc.connect(env); env.connect(f1); env.connect(f2); env.connect(raw); f2.connect(g2);
+  f1.connect(out); g2.connect(out); raw.connect(out); out.connect(pan); pan.connect(master);
+  const more = [];
+  if (bell) { const o2 = ctx.createOscillator(), g = gain(0.35); o2.type = 'sine'; o2.frequency.value = base * 2.76; o2.connect(g); g.connect(env); more.push(o2); }
+  if (water || o.tone === 'angst') { const l = ctx.createOscillator(), g = gain(base * (water ? 0.05 : 0.035)); l.frequency.value = water ? 9 : 13; l.connect(g); g.connect(osc.frequency); more.push(l); }
+  const end = now + o.dur;
+  for (let t = now, i = 0; t < end - 0.05; i++) {
+    const L = (0.7 + Math.random() * 0.7) / (v.rate * kt), [a, b] = VOWELS[Math.floor(Math.random() * VOWELS.length)], k = rock ? 0.72 : bird ? 1.5 : o.high ? 1.14 : 1;
+    // Sprachmelodie: fällt zum Satzende ab, jede Silbe mit eigenem Schwung
+    const f = base * (1.1 - 0.2 * (t - now) / o.dur) * (0.86 + Math.random() * 0.32);
+    osc.frequency.setValueAtTime(f * (bird ? 1.35 : 1.04), t); osc.frequency.linearRampToValueAtTime(f * (bird ? 0.8 : 0.94), t + L * 0.8);
+    f1.frequency.setTargetAtTime(a * k, t, 0.018); f2.frequency.setTargetAtTime(b * k, t, 0.018);
+    const v1 = 0.75 + Math.random() * 0.35;
+    env.gain.setTargetAtTime(v1, t, 0.012); env.gain.setTargetAtTime(bell ? 0.18 : 0.02, t + L * (bell ? 0.4 : 0.62), bell ? 0.09 : 0.022);
+    t += L * (Math.random() < 0.16 ? 1.7 : 1);              // ab und zu eine kleine Pause zwischen zwei Wörtern
+  }
+  env.gain.setTargetAtTime(0, end, 0.03);
+  voices++;
+  for (const x of [osc, ...more]) { x.start(now); x.stop(end + 0.3); }
+  osc.onended = () => { voices--; pan.disconnect(); };
+}
+
 /* ---------- Maschinen (Prompt 17a) ----------
    Brummen der nächsten laufenden Maschine: tiefer Motor (zwei Sägezähne durch einen Tiefpass) und Mahlen
    (braunes Rauschen, im Takt der Bohrschnecke lauter und leiser). level 0..1 (Nähe × Laufen). */

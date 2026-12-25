@@ -75,7 +75,7 @@ const near = []; // [seitlich, vorn, vx, vz, r]
 function look(n, G, want) {
   near.length = 0;
   const p = G.player;
-  if (p && toward(n, G, p) < 3 && Math.abs(rel[1]) < 1.7) near.push([rel[0], rel[2], G.pv?.[0] || 0, G.pv?.[1] || 0, 0.78]);
+  if (p && !n.hunt && toward(n, G, p) < 3 && Math.abs(rel[1]) < 1.7) near.push([rel[0], rel[2], G.pv?.[0] || 0, G.pv?.[1] || 0, 0.78]);
   if (n.ghost > 0) return; // steckt fest: einen Moment lang drängelt sie sich durch
   for (const o of G.list) {
     if (o === n || o.away || !o.pos) continue;
@@ -266,6 +266,27 @@ export function follow(n, G, dt, pts, i, pace, last) {
   if (last) pace = Math.min(pace, 0.22 + d * 1.5);
   if (d > 0.04) steer(n, G, dt, Math.atan2(x, z), pace);
   return d < (last ? 0.1 : ok ? 0.4 : 0.14);
+}
+
+/* Kopflos in Richtung a.yaw rennen; an Wänden wechselt die Richtung. a = Handlung (Zeit dt, a.way zählt die Strecke) */
+export function dash(n, G, a, pace) {
+  a.way ??= 0;
+  a.jam ??= 0;
+  n.v += clamp(pace - n.v, -8 * a.dt, 7 * a.dt);
+  turn(n, a.yaw, a.dt, 8);
+  const o = { ...n.pos };
+  advance(n, G, a.dt);
+  G.collide?.(n.pos);
+  const y = G.floor ? G.floor(n.pos) : 0;
+  if (y == null) Object.assign(n.pos, o);
+  else settleY(n, G, y, a.dt);
+  const w = Math.hypot(n.pos.x - o.x, n.pos.z - o.z);
+  a.way += w;
+  a.jam = w < n.v * a.dt * 0.55 ? a.jam + a.dt : Math.max(0, a.jam - a.dt);
+  if (a.jam > 0.18) {
+    a.jam = 0;
+    a.yaw += (n.h(24 + Math.floor(a.t * 7)) > 0.5 ? 1 : -1) * 1.15;
+  }
 }
 
 /* Neben (oder hinter) jemandem hergehen: side = +1 links, −1 rechts von ihm */

@@ -43,6 +43,14 @@ function story(v) {
 }
 
 /* ---------- Seite 2: Aufträge ---------- */
+/* Auftrag von einer Person (20b), auch als Karte am Gesprächsrad */
+export function folkRow(q) {
+  const own = q.kind === 'bring', k = own ? Math.min(100, q.have / q.n * 100) : 100;
+  return `<div class="lb-row">${own ? resourceIcon(q.id, 38) : '<span class="lb-ico"><svg class="ic"><use href="#i-paket"/></svg></span>'}
+    <span class="lb-mid"><b>${own ? `${num(q.n)} ${RESOURCES[q.id].name}` : `${q.what} für ${q.toName}`}</b><small>${own ? `für ${q.who}` : `von ${q.who}`} · ${q.place}</small>
+      ${own ? `<span class="lb-prog"><i style="width:${k}%"${k >= 100 ? ' class="ok"' : ''}></i></span><small>${num(Math.min(q.have, q.n))} von ${num(q.n)} da</small>` : `<small>Empfänger: ${q.toName}, ${q.toTitle}</small>`}</span>
+    ${pay(q.coins, q.xp)}${q.track == null ? '' : trackBtn(q.track, `data-folk="${q.key}"`)}</div>`;
+}
 /* Eine Lieferung; mode 'board' = am Auftragsbrett mit Knöpfen zum Abgeben, sonst im Logbuch zum Verfolgen */
 function jobRow(j, mode) {
   if (j.wait != null) {
@@ -61,7 +69,8 @@ function jobRow(j, mode) {
 function tasks(v) {
   const side = v.side.map((s) => `<div class="lb-row"><span class="lb-ico"><svg class="ic"><use href="#i-flag"/></svg></span><span class="lb-mid"><b>${s.title}</b><small>${s.text}</small>
       ${s.n > 1 ? `<span class="lb-prog"><i style="width:${s.have / s.n * 100}%"></i></span><small>${num(s.have)} von ${num(s.n)}</small>` : ''}</span>${pay(s.coins, s.xp)}${trackBtn(s.track, `data-side="${s.id}"`)}</div>`).join('');
-  return `<h3>Nebenaufträge</h3>${side || `<p class="lb-none">${v.on ? 'Gerade keine offen. Neue kommen mit höheren Leveln.' : 'Nebenaufträge gibt es nach dem Tutorial.'}</p>`}
+  return `${v.folk.length ? `<h3>Bitten von Leuten</h3>${v.folk.map(folkRow).join('')}` : ''}
+    <h3>Nebenaufträge</h3>${side || `<p class="lb-none">${v.on ? 'Gerade keine offen. Neue kommen mit höheren Leveln.' : 'Nebenaufträge gibt es nach dem Tutorial.'}</p>`}
     ${v.on ? `<h3>Lieferungen</h3><p class="lb-none">Abgeben kannst du sie an der Handelskiste oder am Handelsterminal.</p>${v.jobs.map((j) => jobRow(j)).join('')}` : ''}
     ${v.sideDone.length ? `<h3>Geschafft</h3><div class="lb-done">${v.sideDone.map((t) => `<span><svg class="ic"><use href="#i-check"/></svg>${t}</span>`).join('')}</div>` : ''}
     ${v.jobsDone ? `<p class="lb-none">${num(v.jobsDone)} ${v.jobsDone === 1 ? 'Lieferung' : 'Lieferungen'} abgegeben</p>` : ''}`;
@@ -107,10 +116,11 @@ export function initLogbook() {
   $('btn-jb-close').onclick = () => closeScreen(board);
   log.addEventListener('reshow', () => render());
   log.addEventListener('click', (e) => {
-    const q = (s) => e.target.closest(s), t = q('[data-tab]'), s = q('[data-side]'), j = q('[data-job]');
+    const q = (s) => e.target.closest(s), t = q('[data-tab]'), s = q('[data-side]'), j = q('[data-job]'), p = q('[data-folk]');
     if (t) { tab = t.dataset.tab; render(); $('lb-body').scrollTop = 0; t.focus({ preventScroll: true }); }
     else if (q('[data-main]')) { D.track('main'); render('[data-main]'); }
     else if (s) { D.track('side:' + s.dataset.side); render(`[data-side="${s.dataset.side}"]`); }
+    else if (p) { D.track('folk:' + p.dataset.folk); render(`[data-folk="${p.dataset.folk}"]`); }
     else if (j) { D.trackJob(+j.dataset.job); render(`[data-job="${j.dataset.job}"]`); }
     else if (q('[data-call]')) D.call();
   });

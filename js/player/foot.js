@@ -20,6 +20,7 @@ import { createVitals } from './vitals.js';
 import { createJetFlames } from '../render/jetflame.js';
 import { buildAstronaut, disposeAstronaut, NOZZLES, EYE, normLook } from '../models/astronaut.js';
 import { createAnimator, CLIP_NAMES } from './anim.js';
+import { setFaceLight } from '../models/npc/material.js';
 
 const WALK = 4.4, SPRINT = 8.5, CROUCH = 2.2, ACC = 14, AIR_ACC = 3, GRAV = 18, JUMP = 6.6;
 const JET = 27, JET_MAX_UP = 7.5;        // Jetpack: Schubbeschleunigung, höchste Steiggeschwindigkeit
@@ -77,6 +78,8 @@ export function createFoot(scene, terrainRef, solids = () => [], blockers = () =
     dance: false, phone: false,   // Tanzen, Telefonieren
     landT: 1, landAmp: 0,         // Einfedern nach dem Landen
     board: null,                  // Einsteigen läuft: { t, from, to(), yaw0, done }
+    shove: { x: 0, z: 0 },        // Stoss von aussen (Schubser, Schläge; 20b), klingt schnell ab
+    talk: null, talkK: 0,         // Gespräch: Kopf der anderen Person { x, y, z, h } (Füsse und Kopfhöhe), Kamera-Übergang 0..1
   };
   const ter = () => terrainRef.current;
   const vitals = createVitals();
@@ -97,7 +100,7 @@ export function createFoot(scene, terrainRef, solids = () => [], blockers = () =
     ter().surfacePoint(d[0], d[1], d[2], p.wp);
     frameAt(up.set(d[0], d[1], d[2]), p.frame);
     p.vx = p.vy = p.vz = 0; p.yaw = yaw; p.camYaw = yaw + Math.PI; p.grounded = true;   // Kamera hinter der Figur
-    p.jet = p.jetOn = p.hands = false; p.jetK = 0; p.board = null; p.dance = false; p.camCur = p.camDist;
+    p.jet = p.jetOn = p.hands = false; p.jetK = 0; p.board = p.talk = null; p.talkK = p.shove.x = p.shove.z = 0; p.dance = false; p.camCur = p.camDist;
   }
 
   /* Genau an eine Welt-Position stellen (Deck einer Station, Prompt 08); „oben“ von der Planetenmitte weg */
@@ -106,7 +109,7 @@ export function createFoot(scene, terrainRef, solids = () => [], blockers = () =
     ter().upAt(p.wp, up);
     frameAt(up, p.frame);
     p.vx = p.vy = p.vz = 0; p.yaw = yaw; p.camYaw = yaw + Math.PI; p.grounded = true;
-    p.jet = p.jetOn = p.hands = false; p.jetK = 0; p.board = null; p.dance = false; p.camCur = p.camDist;
+    p.jet = p.jetOn = p.hands = false; p.jetK = 0; p.board = p.talk = null; p.talkK = p.shove.x = p.shove.z = 0; p.dance = false; p.camCur = p.camDist;
   }
 
   /* Höhe der Füsse über dem Boden (m), Bauten am Aussenposten mitgerechnet. Schiebt die Figur aus Kästen. */
@@ -143,7 +146,7 @@ export function createFoot(scene, terrainRef, solids = () => [], blockers = () =
     if (vitals.v.down) { p.vx = p.vz = 0; p.jet = p.jetOn = false; }
     realign();
     let f = axis('moveB', 'moveF'), s = axis('moveL', 'moveR');
-    if (p.hands) f = s = 0;                          // ergeben: stehen bleiben
+    if (p.hands || p.talk) f = s = 0;                // ergeben oder im Gespräch: stehen bleiben
     p.crouch = held('crouch') && p.grounded;
     const sprint = held('sprint') && !p.crouch && vitals.canSprint() && !p.jet;
     let tx = 0, tz = 0;
@@ -170,7 +173,8 @@ export function createFoot(scene, terrainRef, solids = () => [], blockers = () =
       else p.vy += (-GLIDE_FALL - p.vy) * Math.min(1, 4 * dt);
     } else p.vy -= fall;
     p.jetK += ((p.jetOn ? 1 : p.jet && !p.grounded ? 0.28 : 0) - p.jetK) * Math.min(1, dt * (p.jetOn ? 14 : 6));
-    tmp.set(p.vx, p.vy, p.vz).applyQuaternion(p.frame).multiplyScalar(dt);
+    tmp.set(p.vx + p.shove.x, p.vy, p.vz + p.shove.z).applyQuaternion(p.frame).multiplyScalar(dt);
+    const fade = Math.exp(-6 * dt); p.shove.x *= fade; p.shove.z *= fade;
     p.wp.x += tmp.x; p.wp.y += tmp.y; p.wp.z += tmp.z;
     const gap = groundGap();
     ter().upAt(p.wp, up);
@@ -193,6 +197,8 @@ export function createFoot(scene, terrainRef, solids = () => [], blockers = () =
       tmp.set(p.aim.x - p.wp.x, p.aim.y - p.wp.y, p.aim.z - p.wp.z).applyQuaternion(qa.copy(p.frame).invert());
       let d = Math.atan2(tmp.x, tmp.z) - p.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
       p.yaw += d * Math.min(1, dt * 14);
+    } else if (p.talk) {
+      p.yaw += wrap(yawTo(p.talk) - p.yaw) * Math.min(1, dt * 9);
     } else if (p.view === 'first') {
       p.yaw = p.camYaw + Math.PI;                    // Ich-Sicht: Körper schaut immer in Blickrichtung
     } else if (p.speed > 0.3) {
@@ -283,9 +289,9 @@ export function createFoot(scene, terrainRef, solids = () => [], blockers = () =
     }
     const before = p.punchT; p.punchT = Math.max(0, p.punchT - dt);
     if (before > 0.24 && p.punchT <= 0.24) bus.emit('player:punch', { p: p.wp, dir: new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw)).applyQuaternion(p.frame) });   // die Faust ist vorn (19b)
-    const m = look(dt);
-    p.camYaw -= m.dx * 0.0024;
     const fp = p.view === 'first';
+    const m = p.talk ? talkLook(dt, fp) : look(dt);
+    p.camYaw -= m.dx * 0.0024;
     p.camPitch = Math.max(fp ? -1.35 : -0.5, Math.min(fp ? 1.4 : 1.25, p.camPitch + m.dy * 0.0022));
     const z = steps('zoomOut') - steps('zoomIn');
     if (z > 0 && fp) setView('third');
@@ -309,6 +315,55 @@ export function createFoot(scene, terrainRef, solids = () => [], blockers = () =
     flames.update(dt, p.jetK);
     fig.headVis.visible = !fp;
     camFrame(dt, fp);
+  }
+
+  /* Gespräch (20b): Die Maus gehört dem Gesprächsrad, der Blick wandert von selbst zur anderen Person */
+  const yawTo = (q) => { tmp.set(q.x - p.wp.x, q.y - p.wp.y, q.z - p.wp.z).applyQuaternion(qa.copy(p.frame).invert()); return Math.atan2(tmp.x, tmp.z); };
+  const NO_LOOK = { dx: 0, dy: 0 }, talkAt = { x: 0, y: 0, z: 0, h: 1.5 };
+  function talkLook(dt, fp) {
+    const q = p.talk, k = 1 - Math.exp(-dt * 6);
+    p.camYaw += wrap(yawTo(q) + Math.PI - p.camYaw) * k;
+    const d = Math.max(0.8, Math.hypot(tmp.x, tmp.z)), eyeY = EYE[1] + 1.5;
+    p.camPitch += ((fp ? Math.atan2(eyeY - q.h - tmp.y, d) : 0.16) - p.camPitch) * k;
+    return NO_LOOK;
+  }
+  /* Kamera im Gespräch: über die rechte Schulter, die andere Person links der Mitte (rechts ist Platz fürs Rad) */
+  const talkN = new THREE.Vector3(), talkF = new THREE.Vector3(), talkR = new THREE.Vector3(), talkC = new THREE.Vector3();
+  /* Über welche Schulter? Rechts, ausser dort steht etwas zwischen Kamera und der anderen Person und links ist frei */
+  const talkO = { x: 0, y: 0, z: 0 };
+  let talkS = 1, talkTo = 1, talkT = 0;
+  function sideFree(s, feet) {
+    dirW.copy(feet).addScaledVector(up, 1.5).addScaledVector(talkF, -0.62).addScaledVector(talkR, 0.78 * s);
+    talkO.x = talkAt.x + up.x * talkAt.h * 0.92; talkO.y = talkAt.y + up.y * talkAt.h * 0.92; talkO.z = talkAt.z + up.z * talkAt.h * 0.92;
+    dirW.x += origin.x - talkO.x; dirW.y += origin.y - talkO.y; dirW.z += origin.z - talkO.z;
+    const far = dirW.length();
+    if (rayBoxes(talkO, dirW.divideScalar(far || 1), far + 0.2) < far) return false;
+    return !p.talk.clear || p.talk.clear(talkO, dirW, far);
+  }
+  function talkCam(dt, target) {
+    if (p.talk) Object.assign(talkAt, p.talk);
+    p.talkK = Math.max(0, Math.min(1, p.talkK + (p.talk ? dt * 1.9 : -dt * 2.4)));
+    setFaceLight(0.5 * p.talkK);
+    if (p.talkK <= 0) { talkTo = 1; talkT = 0; return; }
+    const k = smooth01(0, 1, p.talkK), feet = fig.g.position;
+    toLocal(talkAt, talkN);
+    talkF.copy(talkN).sub(feet); talkF.addScaledVector(up, -talkF.dot(up));
+    const d = Math.max(0.6, talkF.length());
+    talkF.normalize(); talkR.crossVectors(talkF, up);
+    if (p.talk && (talkT -= dt) <= 0) { talkT = 0.4; if (!sideFree(talkTo, feet) && sideFree(-talkTo, feet)) talkTo = -talkTo; }
+    if (p.talkK < 0.1 && p.talk) talkS = talkTo;
+    talkS += (talkTo - talkS) * (1 - Math.exp(-dt * 5));
+    const wide = camera.aspect > 1.2 ? 1 : 0;               // hochkant: Person in die Mitte, das Rad liegt unten
+    talkC.copy(feet).addScaledVector(up, 1.42 + 0.3 * (talkAt.h - 1.4)).addScaledVector(talkF, -0.62).addScaledVector(talkR, 0.78 * talkS);
+    // nichts zwischen Kopf der Figur und Kamera
+    dirW.copy(talkC).sub(target);
+    const far = dirW.length();
+    dirW.divideScalar(far || 1);
+    const free = rayBoxes(tW, dirW, far + 0.3) - 0.3;
+    if (free < far) talkC.copy(target).addScaledVector(dirW, Math.max(0.25, free));
+    talkN.addScaledVector(up, talkAt.h - (wide ? 0.24 : 0.8)).addScaledVector(talkR, wide * (0.34 + 0.2 * d));
+    camera.position.lerp(talkC, k);
+    target.lerp(talkN, k);
   }
 
   /* Kamera: Ich-Sicht im Helm oder Verfolgerkamera (im Rahmen der Figur, dann in die Welt gedreht) */
@@ -341,6 +396,7 @@ export function createFoot(scene, terrainRef, solids = () => [], blockers = () =
     // schnell heranrücken, langsam wieder zurückgleiten
     p.camCur = allowed < p.camCur ? allowed : p.camCur + (allowed - p.camCur) * (1 - Math.exp(-dt * 2.5));
     camera.position.copy(target).addScaledVector(dirW, p.camCur);
+    talkCam(dt, target);
     // nicht in den Boden: Höhe der Kamera über Grund prüfen und notfalls nach oben schieben
     camW.x = p.wp.x + camera.position.x - fig.g.position.x; camW.y = p.wp.y + camera.position.y - fig.g.position.y; camW.z = p.wp.z + camera.position.z - fig.g.position.z;
     let ga = ter().altitude(camW);
@@ -430,6 +486,14 @@ export function createFoot(scene, terrainRef, solids = () => [], blockers = () =
       fig.headVis.visible = true;
       flames.update(dt, 0);
     },
+    /* Stoss: dir = Richtung in der Welt, force = Tempo (m/s). Die Figur taumelt ein Stück und geht kurz in die Knie. */
+    shove(dir, force) {
+      tmp.set(dir.x, dir.y, dir.z).applyQuaternion(qa.copy(p.frame).invert());
+      p.shove.x += tmp.x * force; p.shove.z += tmp.z * force;
+      p.landT = 0; p.landAmp = Math.min(0.8, force / 8); p.dance = false;
+    },
+    /* Augenhöhe der Figur in der Welt (für Sichtprüfungen) */
+    head(out) { ter().upAt(p.wp, up); out.x = p.wp.x + up.x * 1.5; out.y = p.wp.y + up.y * 1.5; out.z = p.wp.z + up.z * 1.5; return out; },
     /* Nach dem Aussteigen: kurz einfedern */
     hopOut() { p.landT = 0; p.landAmp = 0.7; },
     /* Vorschau im Hauptmenü (Charakter-Editor): Figur steht an pos und schaut in Richtung yaw */

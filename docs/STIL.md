@@ -113,6 +113,13 @@ Stil in `css/style.css`, alle Farben und Masse als Variablen in `:root`.
   dahinter bleibt sichtbar, das Spiel steht still.
 - **Porträts** (`js/ui/portraits.js`): eigenes SVG mit weichen Verläufen und Streiflicht, 96 × 96, bewegter Mund bzw. Welle
   beim Sprechen. Keine Fotos, keine fremden Vorlagen.
+- **Gesprächsrad** (`js/ui/wheel.js`, mit [E] bei Leuten): Ring mit höchstens acht Feldern rechts neben der Person, die Welt
+  bleibt sichtbar und läuft weiter. Jedes Feld hat ein Symbol und ein Wort, die Mitte erklärt es in höchstens einer Zeile.
+  Was gerade nicht geht, bleibt grau an seinem Platz und nennt den Grund. Die Plätze der Felder wechseln nie. Darüber stehen
+  Name, Volk, Beruf und Stimmung (Gesicht, Wort, Farbe, Balken).
+- **Sprechblasen** (`js/ui/bubbles.js`): oben klein und kursiv die Fantasiesprache, darunter die Übersetzung in höchstens zwei
+  kurzen Sätzen. Farbe und Gesicht zeigen die Stimmung, ein leuchtendes D-Phone einen Anruf. Höchstens fünf gleichzeitig,
+  Gemurmel anderer nur als leise fremde Worte.
 
 ## 10. Figuren (NPCs)
 
@@ -144,6 +151,12 @@ Stil in `css/style.css`, alle Farben und Masse als Variablen in `:root`.
 - **Plätze** (`js/npc/places.js`): Alles, was Leute tun, hat einen Platz (Hocker, Tisch, Bank, Stand, Bett …), und jeder Platz
   gehört höchstens einer Person. Neue Orte bekommen mehr Plätze als Leute, Gehwege mit Bodenmarkierung und mindestens
   1,2 m Durchgang, damit sich zwei Leute ausweichen können. Schlafende liegen angezogen unter der Decke, jede Person im eigenen Bett.
+- **Stimmung und Reaktionen** (`js/npc/mind.js`, `react.js`): freundlich, neutral, genervt, sauer, ängstlich, panisch. Man muss
+  sie an der Haltung sehen (verschränkte Arme, Hände in den Hüften, erhobene Hände), nicht nur lesen. Jede Reaktion hat einen
+  Ausweg: entschuldigen, Hände heben oder weggehen. Beleidigungen und Schimpfen sind jugendfrei und eher komisch.
+- **Sprachen** (`js/npc/names.js`): Jedes Volk hat eigene Silben, Namen und eine eigene Stimme. Derselbe Satz klingt in
+  derselben Sprache immer gleich. Neue Sätze kommen in `js/npc/lines.js`: kurz, gesprochen, je Anlass mehrere zur Auswahl.
+- **D-Phone:** helles Gehäuse, leuchtender Rand, hinten ein leuchtender Ring. So erkennt man auch von hinten, wer telefoniert.
 - **Technik:** eine Figur = ein Netz = ein Zeichenaufruf; alle teilen sich ein Material. Teile werden in kleinen Schritten
   gebaut (`Mold.todo`), damit nichts ruckelt. Neue Kleidung und Geräte kommen ins
   gleiche Netz (`Mold`), nie als eigenes Mesh. Aussehen kommt immer aus dem Seed (`js/npc/cast.js`).

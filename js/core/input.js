@@ -13,9 +13,9 @@ import { game } from './state.js';
 import { settings, saveSettings } from './save.js';
 
 /* ---------- Aktionen ---------- */
-const FOOT = ['foot'], SHIP = ['ship'], PLAY = ['foot', 'ship', 'vehicle', 'station', 'build'], ANY = ['*'];
+const FOOT = ['foot'], SHIP = ['ship'], PLAY = ['foot', 'ship', 'vehicle', 'station', 'build', 'dialog'], ANY = ['*'];
 /* Bauen (Prompt 16) ist ein eigener Zustand: laufen und umsehen geht weiter, die übrigen Tasten bauen */
-const WALK = ['foot', 'build'], BUILD = ['build'];
+const WALK = ['foot', 'build'], BUILD = ['build'], TALK = ['dialog'];
 
 /* pad: 'B7' = Knopf 7 (Standard-Belegung), 'A1-' = Achse 1 in Minus-Richtung. Sticks: A0/A1 links, A2/A3 rechts. */
 export const ACTIONS = [
@@ -42,6 +42,11 @@ export const ACTIONS = [
   { id: 'buildGrid', label: 'Raster an / aus', group: 'Bauen', states: BUILD, keys: ['KeyG'], pad: 'B3' },
   { id: 'buildUpgrade', label: 'Gebäude ausbauen', group: 'Bauen', states: BUILD, keys: ['KeyE'], pad: 'B2' },
   { id: 'buildRemove', label: 'Gebäude abreissen (2×)', group: 'Bauen', states: BUILD, keys: ['KeyX'], pad: 'B13' },
+  // Gesprächsrad (Prompt 20b); Maus und Stick zeigen auf ein Feld, die Ziffern 1 bis 8 wählen direkt
+  { id: 'talkPick', label: 'Auswählen', group: 'Gespräch', states: TALK, keys: ['Mouse0', 'KeyE'], pad: 'B0' },
+  { id: 'talkBack', label: 'Zurück / Gespräch beenden', group: 'Gespräch', states: TALK, keys: ['Mouse2', 'KeyQ'], pad: 'B1' },
+  { id: 'talkNext', label: 'Nächstes Feld', group: 'Gespräch', states: TALK, keys: ['KeyD', 'ArrowRight'], pad: 'B15' },
+  { id: 'talkPrev', label: 'Voriges Feld', group: 'Gespräch', states: TALK, keys: ['KeyA', 'ArrowLeft'], pad: 'B14' },
 
   // Schiff
   { id: 'thrust', label: 'Schub', group: 'Schiff', states: SHIP, keys: ['KeyW'], pad: 'B7' },
@@ -243,6 +248,12 @@ export const held = (id) => value(id) > 0.3;
 export function hit(id) {
   const a = byId.get(id);
   return !!a && active(a) && hitRaw(a);
+}
+/* Zifferntaste 1–9 in diesem Bild gedrückt? (Gesprächsrad) 0 = keine */
+export function digitHit() {
+  if (blocked || capture || game.paused) return 0;
+  for (let i = 1; i < 10; i++) if (fresh.has('Digit' + i) || fresh.has('Numpad' + i)) return i;
+  return 0;
 }
 export const axis = (neg, pos) => value(pos) - value(neg);
 

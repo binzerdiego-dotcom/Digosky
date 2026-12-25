@@ -1010,6 +1010,90 @@ export const OVERLAYS = {
       o[LID] = -0.8;
     },
   },
+  /* Schimpfen (20b): vorgebeugt, die flache Hand hackt im Takt der Worte, die andere in der Seite, Brauen tief */
+  scold: {
+    joints: [...ARMS, 'chest', 'spine', 'head', 'neck'],
+    fingers: 'LR',
+    fn(o, c) {
+      const s = 0.25 + 0.75 * c.speak,
+        b = sin(c.t * 8.4) * s,
+        w = wave(c.t * 0.9, c.seed);
+      set(o, 'spine', 0.07 + 0.03 * b * s, 0.05 * w);
+      set(o, 'chest', 0.09 + 0.03 * b, 0.12);
+      armTo(o, 'R', c, 0.13 + 0.05 * w, 1.34 + 0.055 * b, 0.4 + 0.02 * b, -1.75 + 0.2 * b, -0.5, -0.1 + 0.15 * w, 0.6, -1, 0);
+      o[FR] = 0.28;
+      set(o, 'shL', 0.3, 0, 0.72);
+      set(o, 'elL', -0.35, 0, -1.5);
+      set(o, 'haL', 0, 0, -0.3);
+      o[FL] = 0.7;
+      set(o, 'neck', 0.1 + 0.04 * b, 0.05 * w);
+      set(o, 'head', 0.03 + 0.05 * b, 0.12 * wave(c.t * 1.5, c.seed + 4) * s, 0.05 * w);
+      o[MOUTH] = max(0, 0.5 + 0.7 * sin(c.t * 12.5 + 2 * sin(c.t * 4.9))) * c.speak;
+      o[BROW] = 1;
+    },
+  },
+  /* Beschwichtigen und Angst: beide Hände offen vor der Brust, Oberkörper weicht zurück */
+  plead: {
+    joints: [...ARMS, 'chest', 'spine', 'head', 'neck'],
+    fingers: 'LR',
+    fn(o, c) {
+      const t = sin(c.t * 27) * 0.004,
+        b = sin(c.t * 5.2) * 0.02 * (0.3 + c.speak);
+      set(o, 'spine', -0.07);
+      set(o, 'chest', -0.05);
+      armTo(o, 'L', c, 0.17 + t, 1.3 + b, 0.33, -2.85, 0.35, 0.1, 0.55, -1, 0);
+      armTo(o, 'R', c, 0.17 - t, 1.3 + b, 0.33, -2.85, 0.35, 0.1, 0.55, -1, 0);
+      o[FL] = o[FR] = 0.1;
+      set(o, 'neck', -0.03);
+      set(o, 'head', 0.02, 0.1 * wave(c.t * 1.2, c.seed), 0.05);
+      o[MOUTH] = max(0, 0.35 + 0.65 * sin(c.t * 12 + 2 * sin(c.t * 5.3))) * c.speak;
+      o[BROW] = -1;
+      o[LID] = -0.5;
+    },
+  },
+  /* In eine Richtung zeigen: c.point = Winkel zur Seite (links = +), relativ zum Körper */
+  point: {
+    joints: [...ARMS, 'chest', 'head', 'neck'],
+    fingers: 'LR',
+    fn(o, c) {
+      const y = clamp(c.point || 0, -1.5, 1.5),
+        s = y > 0 ? 'L' : 'R',
+        a = abs(y),
+        b = 0.012 * sin(c.t * 3.1);
+      set(o, 'chest', 0, 0.35 * y);
+      // die Schulter dreht mit, der Arm macht den Rest
+      const r = a - 0.35 * a;
+      armTo(o, s, c, c.sw + 0.5 * sin(r), 1.4 + b, 0.5 * cos(r), -1.58, 1.35, -r * 0.6, 0.3, -1, 0);
+      o[s === 'L' ? FL : FR] = 0.12;
+      const q = s === 'L' ? 'R' : 'L';
+      set(o, 'sh' + q, 0.04, 0, q === 'L' ? 0.1 : -0.1);
+      set(o, 'el' + q, -0.28);
+      o[q === 'L' ? FL : FR] = 0.4;
+      set(o, 'neck', 0, 0.2 * y);
+      set(o, 'head', 0, 0.35 * y * (0.5 + 0.5 * sin(c.t * 1.1)));
+      o[MOUTH] = max(0, 0.35 + 0.65 * sin(c.t * 11 + 2 * sin(c.t * 4.3))) * c.speak;
+    },
+  },
+  /* Schubsen: beide Hände stossen nach vorn (c.a von 0 bis 1) */
+  shove: {
+    joints: [...ARMS, 'chest', 'spine', 'head'],
+    fingers: 'LR',
+    fast: true,
+    fn(o, c) {
+      const w = ss(0, 0.22, c.a) * (1 - ss(0.22, 0.4, c.a)),
+        h = ss(0.22, 0.42, c.a) * (1 - ss(0.6, 1, c.a)),
+        z = 0.24 - 0.06 * w + 0.32 * h,
+        y = 1.26 + 0.04 * h;
+      armTo(o, 'L', c, 0.15, y, z, -2.75, 0.3, 0, 0.7, -0.8, 0);
+      armTo(o, 'R', c, 0.15, y, z, -2.75, 0.3, 0, 0.7, -0.8, 0);
+      set(o, 'spine', -0.05 * w + 0.22 * h);
+      set(o, 'chest', -0.04 * w + 0.12 * h);
+      set(o, 'head', 0.02 - 0.1 * h);
+      o[FL] = o[FR] = 0.12;
+      o[BROW] = 1;
+      o[MOUTH] = 0.5 * h;
+    },
+  },
   /* Schläge und Treffer: c.a läuft von 0 bis 1 */
   jab: {
     joints: [...ARM_L, 'chest', 'spine'],

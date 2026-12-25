@@ -169,8 +169,18 @@ export function createMining(scene, { terrainRef, rocks, veg, crash, foot, now }
     if (proxy) { scene.remove(proxy); proxy = null; }
     if (proxyId >= 0) { (proxyId >= CYBER_ID ? crash() : rocks())?.hide(-1); proxyId = -1; }
   }
+  /* Laser heben, ohne etwas abzubauen (Prompt 20b): Die Figur zielt in Blickrichtung. Leute davor bekommen Angst. */
+  let drawn = false;
+  const ahead = { x: 0, y: 0, z: 0 };
+  function draw(p) {
+    fw.set(0, 0, -1).applyQuaternion(camera.quaternion);
+    fw.addScaledVector(up, -fw.dot(up)).normalize();
+    for (const a of ['x', 'y', 'z']) ahead[a] = p[a] + up[a] * 1.35 + fw[a] * 9;
+    foot.p.aim = ahead; drawn = true;
+    tool.g.visible = true;
+  }
   function stop() {
-    mining = false; bar = 0;
+    mining = drawn = false; bar = 0;
     dropProxy();
     tool.g.visible = beam.visible = core.visible = flare.visible = false;
     foot.p.aim = null;
@@ -209,6 +219,8 @@ export function createMining(scene, { terrainRef, rocks, veg, crash, foot, now }
   }
 
   return {
+    /* gezogener Laser: Richtung (Welt) oder null */
+    aiming: () => (drawn || mining ? fw : null),
     /* Pro Bild zu Fuss (nicht in der Pause). Gibt den Hinweis-Text zurück. */
     frame(dt, mineKey) {
       if (!rocks() || !veg()) return '';
@@ -225,7 +237,12 @@ export function createMining(scene, { terrainRef, rocks, veg, crash, foot, now }
         if (v1.length() - target.rad * 0.85 > REACH + 0.6) { stop(); target = null; }
       }
       const info = target ? describe(target) : null;
-      if (!info) { if (mining) stop(); hint = ''; return ''; }
+      if (!info) {
+        if (mining) stop();
+        if (want) draw(p); else if (drawn) stop();
+        hint = ''; return '';
+      }
+      if (drawn) stop();
       if (!info.can) { if (mining) stop(); hint = info.name + ' · ' + info.why; return hint; }
       if (!want) {
         if (mining) stop();
