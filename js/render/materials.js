@@ -146,6 +146,24 @@ export const MAT = {
   vertex: () => get('vertex', () =>
     surface(new THREE.MeshPhysicalMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.42, metalness: 0.3, clearcoat: 0.3, clearcoatRoughness: 0.35 }),
       { wear: 0.5, edgeColor: 0xb9bcc0, edgeMetal: 0.9, variation: 0.05, grime: 0 })),
+  /* Stoff und Keramik mit Ecken-Farben: viele kleine Dinge in vielen Farben brauchen so nur einen Zeichenaufruf */
+  cloth: () => get('cloth', () =>
+    surface(new THREE.MeshPhysicalMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.95, sheen: 0.4, sheenRoughness: 0.6, sheenColor: 0x8a8a90, normalMap: fabricNormal(), normalScale: new THREE.Vector2(0.4, 0.4) }),
+      { wear: 0, variation: 0.06 })),
+  glaze: () => get('glaze', () =>
+    surface(new THREE.MeshPhysicalMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.3, clearcoat: 0.8, clearcoatRoughness: 0.12 }), { wear: 0, variation: 0.03 })),
   /* Leuchtfläche (Lampen, Düsen, Anzeigen) – strahlt selbst */
   glow: (color, strength = 2.5) => get(`glow${hex(color)}${strength}`, () => new THREE.MeshStandardMaterial({ color: 0x000000, emissive: color, emissiveIntensity: strength, roughness: 0.4 })),
 };
+
+/* Material, das nur zu einem Gebäude gehört (z. B. ein Schild mit eigenem Text): kommt nicht aus dem Vorrat MAT und wird mit
+   dem Gebäude weggeräumt. MAT-Materialien teilen sich alle, sie bleiben. */
+export const own = (material) => { material.userData.own = true; return material; };
+/* Ein Gebäude wegräumen: Formen, eigene Materialien und deren Bilder aus dem Speicher der Grafikkarte nehmen */
+export function disposeTree(root) {
+  root.traverse((o) => {
+    o.geometry?.dispose();
+    if (o.isInstancedMesh) o.dispose();
+    for (const m of [].concat(o.material || [])) if (m.userData.own) { m.map?.dispose(); m.emissiveMap?.dispose(); m.dispose(); }
+  });
+}

@@ -35,6 +35,7 @@ export class NpcSkeleton extends THREE.Skeleton {
     });
     this.root = new Float32Array(this.rest.subarray(0, 3));
     this.fx = [1, 1];
+    this.off = new Uint8Array(COUNT); // 1 = Gerät an diesem Gelenk ist weggesteckt
     this.dirty = true;
     this.update();
   }
@@ -122,6 +123,15 @@ export class NpcSkeleton extends THREE.Skeleton {
             W[w + c + 2] = A * r2 + B * r5 + C * r8;
           }
         }
+      }
+      if (this.off[i]) {
+        // alle Ecken in einen Punkt (in der Hand) zusammenziehen: unsichtbar
+        M.fill(0, i * 16, i * 16 + 12);
+        M[i * 16 + 12] = P[p];
+        M[i * 16 + 13] = P[p + 1];
+        M[i * 16 + 14] = P[p + 2];
+        M[i * 16 + 15] = 1;
+        continue;
       }
       const m = i * 16,
         ox = rest[p],

@@ -4,17 +4,17 @@
    n (eine Person, js/npc/crowd.js): s = Platz (places.js), pos = Welt-Lage der Füsse, yaw, v = Tempo, mo = Mischer.
    G (ihre Gruppe): list, B = Achsen des Bodens [rechts, oben, vorn], floor(p) = wie hoch der Boden über p liegt (m, negativ =
    darunter; null = kein Boden), collide(p) = p aus Wänden schieben.
-   Tagesablauf und Wegfindung folgen mit Prompt 20a, Stimmung und Gespräche mit 20b. */
+   Auf Stationen und am Aussenposten bestimmt der Tagesablauf (G.life, routine.js), wo jemand ist und was er tut; hier steht,
+   wie es aussieht. Schau-Gruppen (show.js) haben feste Plätze. Stimmung und Gespräche mit dem Spieler folgen mit 20b. */
 import { hash } from './moves.js';
+import { BONE_ID } from '../models/npc/skeleton.js';
+import { wrap, clamp, rel, toward, turn, turnTo, advance, brake, settleY, follow } from './walk.js';
 
 const NOTICE = 7; // ab hier schauen sie den Spieler an (m)
 const TOUGH = new Set(['polizei', 'wache', 'tuersteher']);
 const TALK = 3.6; // so lange redet jemand am Stück (s)
-const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)),
-  clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const rel = [0, 0, 0],
-  aim = { yaw: 0, pitch: 0 };
+const aim = { yaw: 0, pitch: 0 };
+const SEATED = new Set(['sitzen', 'schlafen']);
 
 /* Neue Person: Anfangszustand */
 export function start(n) {
@@ -46,106 +46,13 @@ export function start(n) {
     n.i = (i + 1) % m;
   }
 }
-/* Richtung und Abstand von n zu einem Welt-Punkt, im Rahmen des Bodens → rel = [seitlich, hoch, vorn] */
-function toward(n, G, p) {
-  const d = [p.x - n.pos.x, p.y - n.pos.y, p.z - n.pos.z];
-  rel[0] = dot(d, G.B[0]);
-  rel[1] = dot(d, G.B[1]);
-  rel[2] = dot(d, G.B[2]);
-  return Math.hypot(rel[0], rel[2]);
-}
-/* weich in eine Richtung drehen (gedämpfte Feder) */
-function turn(n, yaw, dt, y = 9) {
-  const d = -wrap(yaw - n.yaw),
-    j = n.yv + d * y,
-    f = Math.exp(-y * dt),
-    nd = (d + j * dt) * f;
-  n.yv = (n.yv - j * y * dt) * f;
-  n.yaw = wrap(yaw + nd);
-}
-function advance(n, G, dt, dirYaw = n.yaw) {
-  const k = n.v * dt,
-    x = Math.sin(dirYaw) * k,
-    z = Math.cos(dirYaw) * k,
-    [a, , c] = G.B;
-  n.pos.x += a[0] * x + c[0] * z;
-  n.pos.y += a[1] * x + c[1] * z;
-  n.pos.z += a[2] * x + c[2] * z;
-}
-/* ausrollen, wenn etwas dazwischenkommt */
-function brake(n, G, dt) {
-  if (n.v > 0) {
-    n.v = Math.max(0, n.v - 6 * dt);
-    advance(n, G, dt);
-  }
-}
-/* Höhe weich an den Boden angleichen */
-function settleY(n, G, up, dt) {
-  const u = G.B[1],
-    h = up * (1 - Math.exp(-dt * 14));
-  n.pos.x += u[0] * h;
-  n.pos.y += u[1] * h;
-  n.pos.z += u[2] * h;
-}
-
-/* Einem Weg folgen (Punkte in Welt-Lage). Gibt true zurück, wenn der letzte Punkt erreicht ist */
-function follow(n, G, dt, path, i, pace, last) {
-  const t = path[i],
-    d = toward(n, G, t),
-    y = rel[1],
-    want = Math.atan2(rel[0], rel[2]),
-    err = Math.abs(wrap(want - n.yaw));
-  let goal = pace * clamp(1.25 - err * 0.9, 0.12, 1);
-  if (last) goal = Math.min(goal, 0.25 + d * 1.6);
-  goal *= clearance(n, G, dt);
-  n.v += clamp(goal - n.v, -4 * dt, 2.2 * dt);
-  if (n.v < 0.02) n.v = 0;
-  if (d > 0.05) turn(n, want, dt, 7);
-  advance(n, G, dt);
-  if (d > 0.01) {
-    const u = G.B[1],
-      h = y * clamp((n.v * dt) / d, 0, 1);
-    n.pos.x += u[0] * h;
-    n.pos.y += u[1] * h;
-    n.pos.z += u[2] * h;
-  }
-  return d < (last ? 0.12 : 0.45);
-}
-/* Platz voraus? 1 = frei, 0 = jemand steht im Weg (Spieler oder Leute aus der Gruppe) */
-function clearance(n, G, dt) {
-  let free = 1;
-  const test = (p, r, me) => {
-    const d = toward(n, G, p);
-    if (d > r + 0.9 || Math.abs(rel[1]) > 1.6) return;
-    const a = Math.abs(wrap(Math.atan2(rel[0], rel[2]) - n.yaw));
-    if (a < 0.75) {
-      const k = clamp((d - r) / 0.7, 0, 1);
-      if (k < free) {
-        free = k;
-        me.hit = true;
-      }
-    }
-  };
-  const me = { hit: false };
-  if (G.player) test(G.player, 0.75, me);
-  if (n.stuck < 1.6)
-    for (const o of G.list)
-      if (o !== n && o.pos) {
-        const dx = o.pos.x - n.pos.x,
-          dz = o.pos.z - n.pos.z;
-        if (dx * dx + dz * dz < 2.6) test(o.pos, 0.55, me);
-      }
-  n.stuck = free < 0.3 && !(G.player && toward(n, G, G.player) < 1.6) ? n.stuck + dt : Math.max(0, n.stuck - dt * 0.4);
-  return free;
-}
-
 /* ---------- Handlungen, die alles andere unterbrechen ---------- */
 const ACTS = {
   /* Zusammenzucken, danach: flüchten, ducken oder Fäuste hoch */
   startle(n, a, G) {
     brake(n, G, a.dt);
     if (a.t === 0) n.mo.play('startle', { dur: 1.05, again: true });
-    if (n.s.do !== 'sitzen') turnTo(n, G, a.from, a.dt, 5);
+    if (!SEATED.has(n.s.do)) turnTo(n, G, a.from, a.dt, 5);
     if (a.t < 0.85) return;
     if (a.then) act(n, a.then, a.from);
     else done(n);
@@ -199,11 +106,14 @@ const ACTS = {
   /* denselben Weg zurück an den alten Platz */
   back(n, a, G) {
     const l = n.trail;
+    n.v = 0;
     if (a.t < 0.7) {
       n.mo.play('idle');
       n.mo.layer();
       return;
     }
+    // mit Wegenetz sucht der Alltag selbst den Weg zurück (routine.js)
+    if (G.life) l.length = 0;
     if (!l.length) {
       done(n);
       return;
@@ -227,7 +137,7 @@ const ACTS = {
   guard(n, a, G) {
     brake(n, G, a.dt);
     n.mo.play('guard');
-    n.mo.layer(n.model.item === 'staff' ? 'staff' : null);
+    n.mo.layer(itemOf(n) === 'staff' ? 'staff' : null);
     turnTo(n, G, a.from, a.dt, 7);
     if (a.t > 4 + 2 * n.h(26)) done(n);
   },
@@ -253,15 +163,25 @@ function act(n, k, from, then = null) {
 function done(n) {
   n.act = null;
   n.tag = '';
+  n.lost = true; // steht vielleicht nicht mehr an seinem Platz
 }
-function turnTo(n, G, p, dt, y) {
-  if (p && toward(n, G, p) > 0.15) turn(n, Math.atan2(rel[0], rel[2]), dt, y);
+/* Was hält sie gerade? undefined in n.item = was zur Person gehört */
+const itemOf = (n) => (n.item === undefined ? n.model.item : n.item);
+/* nur dieses Gerät zeigen, alle andern wegstecken */
+function gear(n) {
+  const it = itemOf(n);
+  if (n.held === it && n.heldBy === n.skeleton) return it;
+  n.held = it;
+  n.heldBy = n.skeleton;
+  for (const [k, b] of Object.entries(n.model.gear)) n.skeleton.off[BONE_ID[b]] = k === it ? 0 : 1;
+  n.skeleton.dirty = true;
+  return it;
 }
 
 /* Jemand wird geschlagen: Wachen stecken zwei Schläge ein und nehmen die Fäuste hoch, alle andern gehen zu Boden */
 export function strike(n, G, from) {
   if (n.act?.k === 'fall') return false;
-  if (n.s.do === 'sitzen') {
+  if (SEATED.has(n.s.do)) {
     n.mo.hit('hit', 0.6);
     return true;
   }
@@ -274,7 +194,7 @@ export function strike(n, G, from) {
 /* Lärm oder Gewalt bei p: wer es mitbekommt, erschrickt */
 export function alarm(G, p, victim, radius = 8) {
   for (const n of G.list) {
-    if (n === victim || n.act || !n.mo) continue;
+    if (n === victim || n.act || !n.mo || n.away || n.s.do === 'schlafen') continue;
     const d = toward(n, G, p);
     if (d > radius * 1.6 || Math.abs(rel[1]) > 3) continue;
     n.gaze = { p: { x: p.x, y: p.y, z: p.z }, wait: 0.15 + 0.5 * n.h(33), t: 3 + 3 * n.h(34) }; // wer weiter weg ist oder sitzt, schaut nur hin
@@ -299,6 +219,7 @@ export function think(n, G, dt, T) {
     a.t += dt;
     return;
   }
+  if (G.life) return; // den Rest macht der Tagesablauf (routine.js)
   const s = n.s;
   if (s.path) {
     if (n.wait > 0) {
@@ -360,24 +281,36 @@ function duel(n, G, dt, T) {
 }
 
 /* ---------- beim Bewegen: Haltung, Teil-Bewegungen, Blick ---------- */
-const HELD = { phone: null, bag: 'carry', glass: 'serve', staff: 'staff', tablet: 'tablet', clipboard: 'tablet', wrench: null };
+const HELD = { box: 'haul', phone: null, bag: 'carry', glass: 'serve', staff: 'staff', tablet: 'tablet', clipboard: 'tablet', wrench: null };
 /* Ruhehaltung im Stehen: wechselt alle paar Sekunden */
 function stance(n, T, near) {
-  const it = n.model.item,
+  const it = itemOf(n),
     r = hash(Math.floor(T / 9.5 + n.h(11) * 10) * 1.3 + n.h(12) * 70);
   if (it === 'phone') return r < 0.75 && !near ? 'read' : null;
   if (it === 'tablet' || it === 'clipboard') return r < 0.8 ? 'tablet' : null;
   if (it === 'glass') return n.s.job === 'barkeeper' ? 'serve' : 'drink';
   if (it) return HELD[it];
-  if (n.model.pose) return r < 0.72 ? n.model.pose : null;
+  if (n.model.pose && n.item === undefined) return r < 0.72 ? n.model.pose : null;
   return r < 0.2 ? 'crossed' : r < 0.36 ? 'akimbo' : null;
+}
+/* Arbeit am Platz (s.work): Grund-Haltung und Handgriffe, die alle paar Sekunden wechseln */
+function labour(n, w, T, m) {
+  m.play(w.clip || (n.turning ? 'turn' : 'idle'));
+  if (!w.layers) return null;
+  return w.layers[Math.floor(hash(Math.floor(T / 6.5 + n.h(28) * 9) * 1.9 + n.h(29) * 60) * w.layers.length)];
+}
+/* Wer redet gerade in der Gruppe g? Reihum nach der gemeinsamen Uhr */
+function speaker(g, T) {
+  const k = g[0].s.seed;
+  return g[Math.floor(hash(Math.floor(T / TALK + (k % 7)) * 1.9 + (k % 89)) * g.length)];
 }
 export function behave(n, G, dt, T) {
   const m = n.mo,
     c = m.ctx,
     s = n.s,
     near = G.player ? toward(n, G, G.player) : 99,
-    high = Math.abs(rel[1]) < 4;
+    high = Math.abs(rel[1]) < 4,
+    it = gear(n);
   let speak = 0,
     eyes = null,
     limit = 1.9;
@@ -390,19 +323,34 @@ export function behave(n, G, dt, T) {
   if (!n.act) {
     if (n.v > 0.12) {
       m.play(s.do === 'rennen' ? 'run' : 'walk');
-      m.layer(
-        s.do === 'rennen'
-          ? 'panic'
-          : n.model.item === 'phone' && n.h(13) < 0.45
-            ? n.h(14) < 0.5
-              ? 'tel'
-              : 'read'
-            : n.model.item === 'phone'
-              ? null
-              : HELD[n.model.item],
-      );
       limit = 0.9;
-      if (n.model.item === 'phone') speak = 1;
+      const tel = it === 'phone' && !n.gang && n.h(13) < 0.45 ? (n.h(14) < 0.5 ? 'tel' : 'read') : null;
+      let top = s.do === 'rennen' ? 'panic' : tel || HELD[it];
+      if (tel === 'tel') speak = 1;
+      // zu zweit oder zu dritt unterwegs: reden beim Gehen
+      const g = n.gang;
+      if (g && !tel) {
+        const o = speaker(g, T),
+          q = o === n ? g[(g.indexOf(n) + 1) % g.length] : o;
+        if (!q.away && toward(n, G, q.pos) < 2.4 && hash(Math.floor(T / 17 + n.h(20)) * 1.3) < 0.75) {
+          eyes = q;
+          limit = 1.25;
+          if (o === n) {
+            speak = 1;
+            if (!it) top = 'talk';
+          }
+        }
+      }
+      m.layer(top);
+    } else if (s.do === 'schlafen') {
+      c.seat = s.seat / n.model.scale;
+      m.play('sleep');
+      m.layer();
+      limit = 0;
+    } else if (s.do === 'heben') {
+      if (n.t > 0 && m.clip !== 'stoop') m.play('stoop', { dur: 1.9 });
+      m.layer(it === 'box' ? 'haul' : null);
+      limit = 0.6;
     } else if (s.do === 'tanzen') {
       c.beat = T * 2;
       m.play('dance' + (1 + Math.floor(hash(Math.floor(T / 8 + n.h(15) * 7) + n.h(16) * 40) * 3.99)));
@@ -410,40 +358,38 @@ export function behave(n, G, dt, T) {
       limit = 0;
     } else if (s.do === 'kampf') limit = 0;
     else {
+      let hold = null;
       if (s.do === 'sitzen') {
         c.seat = s.seat / n.model.scale;
         c.prop = (s.prop || 0) / n.model.scale;
-        c.sitVar = n.model.item ? 0 : Math.floor(n.h(17) * 2.99);
+        c.up = n.up || 0;
+        c.sitVar = it ? 0 : Math.floor(n.h(17) * 2.99);
         m.play('sit');
-      } else m.play(n.turning ? 'turn' : 'idle');
-      let hold = s.do === 'sitzen' ? { glass: 'drink', phone: 'read', tablet: 'tablet', clipboard: 'tablet' }[n.model.item] : stance(n, T, near < 3);
+        hold = { glass: 'drink', phone: 'read', tablet: 'tablet', clipboard: 'tablet' }[it];
+      } else if (s.work) hold = labour(n, s.work, T, m);
+      else {
+        m.play(n.turning ? 'turn' : 'idle');
+        hold = stance(n, T, near < 3);
+      }
       if (s.do === 'telefonieren') {
         hold = 'tel';
         speak = hash(Math.floor(T / 2.7 + n.h(18) * 5) * 2.1 + n.h(19) * 60) < 0.62 ? 1 : 0;
-      } else if (s.do === 'winken') hold = 'wave';
+      } else if (s.do === 'winken' || n.wave > T) hold = 'wave';
       const g = n.mates,
-        talk = g && !g.some((q) => q.act) ? Math.floor(hash(Math.floor(T / TALK + (g[0].s.seed % 7)) * 1.9 + (g[0].s.seed % 89)) * g.length) : -1;
-      if (talk >= 0 && s.do !== 'telefonieren') {
-        const me = g[talk] === n,
-          o = me ? g[(talk + 1 + (Math.floor(T / 2.3 + n.h(20) * 4) % (g.length - 1 || 1))) % g.length] : g[talk];
-        if (o !== n && o.pos) {
-          eyes = o;
+        o = g && g.length > 1 && !g.some((q) => q.act || !q.pos) ? speaker(g, T) : null;
+      if (o && s.do !== 'telefonieren' && hold !== 'wave') {
+        const me = o === n,
+          i = g.indexOf(o),
+          q = me ? g[(i + 1 + (Math.floor(T / 2.3 + n.h(20) * 4) % (g.length - 1))) % g.length] : o;
+        if (q !== n && toward(n, G, q.pos) < 5) {
+          eyes = q;
           limit = 1.4;
+          speak = me ? 1 : 0;
         }
-        speak = me ? 1 : 0;
-        const it = n.model.item,
-          busy =
-            hold === 'drink' || hold === 'read'
-              ? it === 'glass'
-                ? 'serve'
-                : null
-              : it === 'tablet' || it === 'clipboard'
-                ? null
-                : it
-                  ? HELD[it]
-                  : hold;
-        if (!me) m.layer('listen', busy);
-        else if (it === 'tablet' || it === 'clipboard') m.layer('say', 'tablet');
+        const pad = it === 'tablet' || it === 'clipboard',
+          busy = hold === 'drink' || hold === 'read' ? (it === 'glass' ? 'serve' : null) : pad ? null : it ? HELD[it] : hold;
+        if (!me) m.layer('listen', s.work && !it ? hold : busy);
+        else if (pad) m.layer('say', 'tablet');
         else if (it) m.layer('talkL', busy);
         else m.layer('talk');
       } else m.layer(hold);
@@ -484,4 +430,8 @@ export function behave(n, G, dt, T) {
     }
   }
   m.update(dt, n.v, a);
+  if (n.snap) {
+    n.snap = false;
+    m.settle();
+  }
 }

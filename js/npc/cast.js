@@ -18,7 +18,7 @@ export function castNpc(seed, opt = {}) {
   const job = opt.job || pick(JOB_IDS), q = r(), other = SPECIES_IDS.slice(1), species = opt.species || (q < 0.48 ? 'mensch' : q < 0.62 && FAVOUR[job] ? FAVOUR[job] : pick(other));
   const sp = SPECIES[species], f0 = r(), fem = opt.fem ?? (f0 < 0.5 ? 1 : 0), human = species === 'mensch', age = r() < 0.25 ? r() : r() * 0.3, J = JOBS[job];
   const face = { wide: n(), long: n(), jaw: n(), chin: n(), cheek: n(), brow: n(), noseL: n(), noseW: n(), noseB: n(), eye: n(), eyeGap: n(), tilt: n(), lip: n(), mouthW: n(), smile: 0.6 + 0.8 * r(), age, full: n() * 0.8 };
-  const tone = Math.floor(r() * sp.skins.length), look = { skin: sp.skins[tone] }, dna = { seed: seed >>> 0, job, species, fem, face, look, hold: opt.hold };
+  const tone = Math.floor(r() * sp.skins.length), look = { skin: sp.skins[tone] }, dna = { seed: seed >>> 0, job, species, fem, face, look, hold: opt.hold, extra: opt.extra };
   const [s0, s1] = sp.size, t = Math.min(1, Math.max(0, 0.5 + 0.5 * n())); dna.size = human ? (fem ? 1.6 + 0.16 * t : 1.71 + 0.19 * t) : s0 + (s1 - s0) * t; if (job === 'tuersteher') dna.size += human ? 0.07 : 0.03;
   dna.fat = human ? Math.max(0, n()) * 0.9 : Math.max(0, n()) * 0.3; dna.muscle = J.muscle || Math.max(0, n()) * 0.6; if (J.show || job === 'wache' || job === 'polizei') dna.fat *= 0.25;
   if (human) {
@@ -29,7 +29,7 @@ export function castNpc(seed, opt = {}) {
     dna.hair = { style, color: hc, long: 0.8 + 0.22 * r(), beard: fem ? null : pick([null, null, null, null, 'voll', 'voll', 'kurz', 'kurz', 'kinn', 'schnauz', 'lang']), tie: pick([0xc8502a, 0x2a2c32, 0x3a6a8a]) };
     if (job === 'polizei' && dna.hair.beard === 'lang') dna.hair.beard = 'kurz';
   } else Object.assign(look, { mark: Math.floor(r() * 3), crest: 0.8 + 0.5 * r(), long: 0.85 + 0.3 * r(), frill: 0.85 + 0.35 * r(), ear: 0.85 + 0.35 * r(), iris: pick([0xb06a1c, 0x6a8a2a, 0x3a7a9a, 0x7a4a22]) });
-  dna.hat = J.hats.length ? pick(J.hats) : null;
+  dna.hat = J.hats.length ? pick(J.hats) : null; if (opt.hat === null) dna.hat = null;
   if (species === 'aviren' && dna.hat === 'earpiece') dna.hat = null;
   return dna;
 }

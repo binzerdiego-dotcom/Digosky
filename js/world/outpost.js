@@ -8,9 +8,13 @@ import * as THREE from 'three';
 import { rng, mixSeed } from '../core/rng.js';
 import { anchor, release } from '../core/origin.js';
 import { bake } from '../render/shapes.js';
-import { buildHabitat, buildFoundation, buildCrate, buildTerminal, buildTank, buildSolar, buildLamp, buildDrillRig, buildLandingPad } from '../models/outpost.js';
+import { disposeTree } from '../render/materials.js';
+import { buildHabitat, buildFoundation, buildCrate, buildTerminal, buildTank, buildSolar, buildLamp, buildDrillRig, buildLandingPad, buildAirlock, AIRLOCK } from '../models/outpost.js';
+import { buildBench } from '../models/stationlife.js';
+import { createDoor, atCabin } from './door.js';
 import { createPadLights, squareLamps } from './padlights.js';
 
+const PORCH = 6.8;                // so weit reicht der Sockel nach vorn und hinten (m), vorn als Vorplatz mit Bänken (20a)
 const CLEAR_RADIUS = 15;          // Freifläche um die Mitte (m)
 export const PAD_HALF = 6.5;      // Landefeld (09b): halbe Seite der Betonplatte (m)
 const sites = new WeakMap();      // Gelände → Platz (einmal berechnet)
@@ -87,15 +91,30 @@ export function createOutpost(scene, terrain, opts = {}) {
 
   // Sockel: oben waagrecht, knapp über dem höchsten Bodenpunkt
   let hi = -1e9, lo = 1e9;
-  for (const [lx, lz] of [[-3.3, -5.2], [3.3, -5.2], [-3.3, 5.2], [3.3, 5.2], [0, 0], [0, 6.2]]) { const h = hAt(lx, lz); hi = Math.max(hi, h); lo = Math.min(lo, h); }
+  for (const [lx, lz] of [[-3.3, -PORCH], [3.3, -PORCH], [-3.3, PORCH], [3.3, PORCH], [0, 0], [0, PORCH + 1]]) { const h = hAt(lx, lz); hi = Math.max(hi, h); lo = Math.min(lo, h); }
   const floor = hi + 0.3, fh = floor - lo + 0.6;
   // Stufen vor der Tür, je nach Höhenunterschied zum Boden
-  const rise = floor - hAt(0, 6.2), n = Math.max(0, Math.ceil(rise / 0.22) - 1), steps = [];
+  const rise = floor - hAt(0, PORCH + 1), n = Math.max(0, Math.ceil(rise / 0.22) - 1), steps = [];
   for (let i = 1; i <= n; i++) steps.push(-rise * i / (n + 1));
-  place(buildFoundation(fh, steps), 0, 0, 0, floor, [3.3, 5.2, 0]);
-  solids.at(-1).bottom = floor - fh;
-  steps.forEach((top, i) => { place(new THREE.Group(), 0, 5.45 + i * 0.5, 0, floor + top, [0.9, 0.25, 0]); solids.at(-1).bottom = floor - fh; });
+  place(buildFoundation(fh, steps, PORCH * 2), 0, 0, 0, floor, [3.3, PORCH, 0]);
+  Object.assign(solids.at(-1), { bottom: floor - fh, walk: true });
+  steps.forEach((top, i) => { place(new THREE.Group(), 0, PORCH + 0.25 + i * 0.5, 0, floor + top, [0.9, 0.25, 0]); Object.assign(solids.at(-1), { bottom: floor - fh, walk: true }); });
   place(buildHabitat(), 0, 0, 0, floor, [2.95, 4.6, 3.75]);
+  // Schleuse mit Schiebetür (20a): hier gehen die Leute hinein und kommen heraus
+  const lockAt = 4.55, lock = buildAirlock(), A = AIRLOCK, jamb = (A.w - A.door) / 4;
+  place(lock.group, 0, lockAt, 0, floor);
+  const leaves = new THREE.Group(); leaves.add(...lock.leaves);
+  // Ein warmes Licht über dem Vorplatz, brennt von der Dämmerung bis zum Morgen
+  const lamp = new THREE.PointLight(0xffdfb4, 0, 19, 2); lamp.position.set(0.9, 3.1, 3.2); leaves.add(lamp);
+  const doorAt = toW(0, lockAt); leaves.rotation.y = s.rot; scene.add(leaves); anchor(leaves, doorAt.x, floor, doorAt.z); parts.push(leaves);
+  const wall = (lx, lz, hw, hd, bottom, top) => { const w = toW(lx, lz), b = { x: w.x, z: w.z, c, s: sn, hw, hd, bottom: floor + bottom, top: floor + top }; solids.push(b); return b; };
+  for (const k of [-1, 1]) { wall(k * (A.w / 2 - 0.07), lockAt + A.d / 2, 0.08, A.d / 2, 0, A.h); wall(k * (A.door / 2 + jamb), lockAt + A.d - 0.06, jamb, 0.09, 0, A.h); }
+  wall(0, lockAt + A.d / 2, A.w / 2 + 0.1, A.d / 2 + 0.1, A.h - 0.22, A.h + 0.05);
+  const leaf = wall(0, lockAt + A.d - 0.06, A.door / 2, 0.06, 0, 2.1); leaf.door = true;
+  const door = createDoor({ solid: leaf, low: floor, high: floor + 2.1, move: lock.open, near: atCabin(leaf, A.d) });
+  // Zwei Bänke links und rechts der Schleuse
+  const benches = [{ x: -2.16, z: 4.98 }, { x: 2.16, z: 4.98 }];
+  for (const b of benches) { const g = new THREE.Group(); buildBench(g, { x: 0, z: 0, yaw: 0 }); place(g, b.x, b.z, 0, floor, [1.0, 0.33, 0.85]); }
 
   // Kisten neben der Tür, eine gestapelt
   place(buildCrate(0x4f6b5a), 3.9, 3.6, 0.15, null, [0.65, 0.5, 0.9]);
@@ -110,14 +129,14 @@ export function createOutpost(scene, terrain, opts = {}) {
   place(buildTank(), -5.3, 2.0, Math.PI / 2, null, [0.8, 2.6, 1.8]);
   place(buildSolar(), 5.6, -2.0, 0.1, null, [0.2, 0.2, 1.4]);
   place(buildSolar(), 5.8, -5.2, 0.1, null, [0.2, 0.2, 1.4]);
-  place(buildLamp(), 3.4, 6.6, Math.PI, null, [0.15, 0.15, 3]);
+  place(buildLamp(), 3.8, 7.0, Math.PI, null, [0.15, 0.15, 3]);
   place(buildLamp(), -4.6, -5.8, 0, null, [0.15, 0.15, 3]);
 
   // Landefeld (09b) mit Leitlichtern und Anflug-Linie nach -Z (weg vom Posten)
   const pd = s.pad;
   const padObj = buildLandingPad(pd.top - pd.bottom, PAD_HALF);
   scene.add(padObj); anchor(padObj, pd.x, pd.top, pd.z); parts.push(padObj);
-  const padSolid = { x: pd.x, z: pd.z, c: 1, s: 0, hw: PAD_HALF, hd: PAD_HALF, bottom: pd.bottom, top: pd.top, pad: true };
+  const padSolid = { x: pd.x, z: pd.z, c: 1, s: 0, hw: PAD_HALF, hd: PAD_HALF, bottom: pd.bottom, top: pd.top, pad: true, walk: true };
   solids.push(padSolid);
   const approach = [];
   for (let i = 0; i < 6; i++) approach.push([0, -PAD_HALF - 2.5 - i * 3.2]);
@@ -154,21 +173,42 @@ export function createOutpost(scene, terrain, opts = {}) {
     place(buildCrate(0x5a6470, 1.1, 0.8, 0.9), 9.0, -11.2, -0.3, null, [0.6, 0.5, 0.8]);
   }
 
+  /* Liegt (x, z) in der Grundfläche des Kastens b, um r vergrössert? */
+  const within = (b, x, z, r) => { const dx = x - b.x, dz = z - b.z; return Math.abs(dx * b.c - dz * b.s) < b.hw + r && Math.abs(dx * b.s + dz * b.c) < b.hd + r; };
+  const walks = solids.filter((b) => b.walk), blocks = solids.filter((b) => !b.walk && !b.door);
+  /* Boden, auf dem man geht: Gelände, Sockel, Stufen oder Landefeld */
+  const groundAt = (x, z) => { let y = terrain.heightAt(x, z); for (const b of walks) if (b.top > y && within(b, x, z, 0)) y = b.top; return y; };
+
   return {
-    site: s, solids, pad: pd,
-    /* Platz im Rahmen des Postens → Welt (für die Leute, npc/places.js) */
-    place(lx, lz, yaw) {
-      const w = toW(lx, lz), onPad = Math.abs(w.x - pd.x) < PAD_HALF && Math.abs(w.z - pd.z) < PAD_HALF;
-      return { x: w.x, y: onPad ? pd.top : terrain.heightAt(w.x, w.z), z: w.z, yaw: s.rot + yaw };
+    site: s, solids, pad: pd, benches,
+    /* Schleuse für die Leute (npc/places.js): Tür, Stehplätze innen, Warteplätze davor, Bereich, der die Tür offen hält */
+    lock: {
+      door,
+      slots: [[-0.36, lockAt + 0.62], [0.36, lockAt + 0.72]],
+      wait: [[1.25, PORCH + n * 0.5 + 0.75], [-0.95, PORCH + n * 0.5 + 1.0], [0.6, PORCH + n * 0.5 + 1.9]],
+      zone: { x0: -A.w / 2, x1: A.w / 2, z0: lockAt, z1: PORCH + n * 0.5 + 0.2 },
     },
-    /* Ist der Platz (Rahmen des Postens) frei, also weder Hindernis noch Landefeld? */
-    free(lx, lz) {
-      const w = toW(lx, lz), r = PAD_HALF + 0.6; if (Math.abs(w.x - pd.x) < r && Math.abs(w.z - pd.z) < r) return false;
-      const p = { x: w.x, y: terrain.heightAt(w.x, w.z), z: w.z }; collideSolids(solids, p, 0.4, 0.1); return Math.hypot(p.x - w.x, p.z - w.z) < 0.01;
+    update(dt, player, hour = 12) {
+      door.update(dt, player);
+      const dusk = Math.max(0, Math.min(1, Math.max(hour - 17, 7.8 - hour)));
+      lamp.intensity += (44 * dusk - lamp.intensity) * (1 - Math.exp(-dt * 3));
     },
+    /* Für das Wegenetz: Höhe des Bodens, und ob hier jemand gehen kann (weder Hindernis noch Kante noch Landefeld) */
+    height(lx, lz) { const w = toW(lx, lz); return groundAt(w.x, w.z); },
+    walkable(lx, lz) {
+      const w = toW(lx, lz), y = groundAt(w.x, w.z);
+      if (within(padSolid, w.x, w.z, 0.4)) return false;
+      for (const b of blocks) if (b.top > y + 0.45 && b.bottom < y + 1.9 && within(b, w.x, w.z, 0.3)) return false;
+      for (const b of walks) if (b.top > y + 0.45 && within(b, w.x, w.z, 0.28)) return false;
+      // auf Sockel und Stufen: nicht bis an die Kante
+      if (y > terrain.heightAt(w.x, w.z)) for (const [ex, ez] of [[0.24, 0], [-0.24, 0], [0, 0.24], [0, -0.24]]) if (groundAt(w.x + ex, w.z + ez) < y - 0.45) return false;
+      return true;
+    },
+    /* Platz im Rahmen des Postens → Welt */
+    place(lx, lz, yaw) { const w = toW(lx, lz); return { x: w.x, y: groundAt(w.x, w.z), z: w.z, yaw: s.rot + yaw }; },
     /* Für die Leute (19b): wie hoch der Boden über p liegt (mit Landefeld); aus Wänden schieben */
     collide(p) { collideSolids(solids, p); },
-    floor(p) { const y = terrain.heightAt(p.x, p.z), g = collideSolids(solids, { x: p.x, y: y + 0.3, z: p.z }, 0.1, 0.8); return Math.max(y, g) - p.y; },
+    floor: (p) => groundAt(p.x, p.z) - p.y,
     /* Oberkante des Landefelds unter p (für das Schiff) oder -Infinity */
     floorBelow(p) {
       if (p.y < pd.top - 3) return -Infinity;
@@ -180,7 +220,7 @@ export function createOutpost(scene, terrain, opts = {}) {
     padLights: lights,
     dispose() {
       lights.dispose();
-      for (const o of parts) { scene.remove(o); release(o); o.traverse((m) => m.geometry?.dispose()); }
+      for (const o of parts) { scene.remove(o); release(o); disposeTree(o); }
       parts.length = 0; solids.length = 0;
     },
   };

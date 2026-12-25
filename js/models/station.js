@@ -4,11 +4,12 @@
    Deckenlichtern, Terminal, Bänken und Kisten; auf dem Dach ein Antennenmast mit Blinklicht.
    kind 'orbital': unter dem Deck Kern, Speichenring und zwei lange Solarflügel.
    kind 'plattform': unter dem Deck vier Hubtriebwerke mit leuchtenden Düsen und ein Gas-Sammeltrichter.
-   Rückgabe: { group, blink } – blink sind Leuchten, die der Aufrufer blinken lassen kann.
+   Rückgabe: { group, blink, disco } – blink sind Leuchten, die der Aufrufer blinken lassen kann, disco die Materialien der
+   Tanzfläche. Was die Leute für ihren Alltag brauchen (Wohntrakt, Aufzug, Markt, Tische), steht in stationlife.js.
    Die festen Körper (für Figur und Schiff) beschreibt STATION_SOLIDS im selben Rahmen. */
 import * as THREE from 'three';
 import { roundedBox, softCylinder, tube, ring, lathe, extrude, roundRect } from '../render/shapes.js';
-import { MAT } from '../render/materials.js';
+import { MAT, own } from '../render/materials.js';
 import { buildTerminal, buildCrate } from './outpost.js';
 
 const WHITE = 0xdfe2e0, ACCENT = 0xff7a2f, TRIM = 0x343c45;
@@ -73,7 +74,7 @@ function solarMat() {
 /* Bar und Tanzfläche in der Halle (Prompt 19a): Tresen mit Holzplatte und Lichtkante, Regal mit Flaschen an der +X-Wand,
    Hocker davor; gegenüber eine kleine Tanzfläche aus leuchtenden Feldern */
 export const BAR = { x: 6.9, z: -14.8, len: 4.4 }, FLOOR = { x: -5.5, z: -14.4, half: 2 };
-function buildBar(add, metal, accent) {
+function buildBar(add, metal, accent, disco) {
   const { x, z, len } = BAR, dark = MAT.dark(0x2b3138), wood = MAT.wood(0xb98a5c);
   add(roundedBox(0.46, 1.0, len, 0.05), dark, x, 0.54, z);
   for (let i = 0; i < 5; i++) add(roundedBox(0.05, 0.74, len / 5 - 0.12, 0.03), MAT.wood(0x8a6040), x - 0.24, 0.58, z + (i - 2) * len / 5);
@@ -94,19 +95,21 @@ function buildBar(add, metal, accent) {
   // Hocker
   for (const dz of [-1.9, 0.15, 1.95]) { add(softCylinder(0.19, 0.07, 0.03, 20), accent, x - 0.85, 0.76, z + dz); add(softCylinder(0.03, 0.72, 0.01, 10), metal, x - 0.85, 0.38, z + dz); add(softCylinder(0.2, 0.03, 0.012, 24), metal, x - 0.85, 0.055, z + dz); add(ring(0.13, 0.012, 24), metal, x - 0.85, 0.3, z + dz); }
   // Tanzfläche: 4 × 4 Felder, sanft leuchtend
-  const f = FLOOR, tiles = [0x2f6fd0, 0xb03f9a, 0x2fa89a, 0xd08a2f];
+  const f = FLOOR, tiles = [0x2f6fd0, 0xb03f9a, 0x2fa89a, 0xd08a2f].map((c) => { const m = own(MAT.glow(c, 0.75).clone()); disco.push(m); return m; });
   add(roundedBox(f.half * 2 + 0.24, 0.05, f.half * 2 + 0.24, 0.02), dark, f.x, 0.055, f.z);
-  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) add(roundedBox(0.94, 0.02, 0.94, 0.01), MAT.glow(tiles[(i * 2 + j * 3 + (i * j) % 3) % 4], 0.75), f.x - 1.5 + i, 0.085, f.z - 1.5 + j).castShadow = false;
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) add(roundedBox(0.94, 0.02, 0.94, 0.01), tiles[(i * 2 + j * 3 + (i * j) % 3) % 4], f.x - 1.5 + i, 0.085, f.z - 1.5 + j).castShadow = false;
 }
 
 export function buildStation(kind = 'orbital', name = 'Station') {
-  const g = new THREE.Group(), add = adder(g), blink = [];
+  const g = new THREE.Group(), add = adder(g), blink = [], disco = [];
   const hull = MAT.paint(WHITE, { wear: 0.8 }), accent = MAT.paint(ACCENT, { rough: 0.4 }), trim = MAT.dark(TRIM), metal = MAT.metal();
   const deckMat = MAT.paint(0x8d949a, { rough: 0.7, wear: 1.3 });
 
   /* ---------- Deck ---------- */
   add(extrude(roundRect(DECK * 2, DECK * 2, 5, 8), 1.4, 0.25).rotateX(-Math.PI / 2), hull, 0, -0.75, 0);
   add(roundedBox(DECK * 2 - 1.2, 0.12, DECK * 2 - 1.2, 0.05), deckMat, 0, -0.06, 0);
+  // Schattenplatte im Deck: Nachts scheint die Sonne von unten, ohne sie dringt Licht an den Sockeln durch den Boden
+  add(new THREE.PlaneGeometry(DECK * 2 - 3, DECK * 2 - 3).rotateX(-Math.PI / 2), own(new THREE.MeshBasicMaterial({ color: 0x20242a, shadowSide: THREE.DoubleSide })), 0, -0.3, 0);
   // Plattenfugen als feine dunkle Linien
   for (let i = -3; i <= 3; i++) {
     add(roundedBox(0.06, 0.02, DECK * 2 - 2, 0.01), trim, i * 6, 0.005, 0).receiveShadow = true;
@@ -114,7 +117,7 @@ export function buildStation(kind = 'orbital', name = 'Station') {
   }
   // Landefeld
   const pad = new THREE.Mesh(new THREE.CircleGeometry(PAD.r, 64).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ map: padTexture(kind === 'orbital' ? 'O1' : 'W1'), transparent: true, roughness: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    own(new THREE.MeshStandardMaterial({ map: padTexture(kind === 'orbital' ? 'O1' : 'W1'), transparent: true, roughness: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })));
   pad.position.set(PAD.x, 0.02, PAD.z); pad.receiveShadow = true; g.add(pad);
   // Randleiste mit Lichtband und Geländer (Lücke von 8 m an der +X-Seite)
   const glowEdge = MAT.glow(0x8fd0ff, 2.2);
@@ -155,7 +158,7 @@ export function buildStation(kind = 'orbital', name = 'Station') {
   wall(H.door, 0.3, 0, H.z1, 1.6, H.h - 1.6);
   for (const s of [-1, 1]) add(roundedBox(0.22, H.h - 1.6, 0.42, 0.06), accent, s * (H.door / 2 + 0.11), (H.h - 1.6) / 2, H.z1);
   add(roundedBox(H.door + 0.44, 0.22, 0.42, 0.06), accent, 0, H.h - 1.6, H.z1);
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 1.0), new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: signTexture(name), emissiveIntensity: 1.4, roughness: 0.3 }));
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 1.0), own(new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: signTexture(name), emissiveIntensity: 1.4, roughness: 0.3 })));
   sign.position.set(0, H.h - 0.75, H.z1 + 0.17); g.add(sign);
   // Eckpfeiler in Dunkelgrau und Lichtleiste unter dem Dachrand (vorn und an den Seiten)
   for (const [x, z] of [[-hw, H.z0], [hw, H.z0], [-hw, H.z1], [hw, H.z1]]) add(roundedBox(0.75, H.h + 0.1, 0.75, 0.12), trim, x, (H.h + 0.1) / 2, z);
@@ -179,12 +182,12 @@ export function buildStation(kind = 'orbital', name = 'Station') {
     for (const dx of [-1.3, 1.3]) add(roundedBox(0.1, 0.45, 0.6, 0.03), metal, x + dx, 0.24, H.z0 + 2.2);
   }
   const c1 = buildCrate(0x4f6b5a, 1.4, 1.0, 1.0); c1.position.set(hw - 1.4, 0.04, H.z1 - 1.6); g.add(c1);
-  const c2 = buildCrate(0xb8572a, 1.0, 0.8, 0.9); c2.position.set(hw - 1.5, 0.04, H.z1 - 3.1); c2.rotation.y = 0.3; g.add(c2);
+  const c2 = buildCrate(0xb8572a, 1.0, 0.8, 0.9); c2.position.set(hw - 2.75, 0.04, H.z1 - 1.3); c2.rotation.y = 0.1; g.add(c2);
   for (const x of [-hw + 1.2, hw - 1.2]) {
     add(softCylinder(0.45, 0.8, 0.08, 20), MAT.paint(0x5a636b, { wear: 1 }), x, 0.42, H.z0 + 1.2);
     add(new THREE.SphereGeometry(0.55, 14, 10).scale(1, 0.8, 1), MAT.plant(0x3f6b2a), x, 1.05, H.z0 + 1.2);
   }
-  buildBar(add, metal, accent);
+  buildBar(add, metal, accent, disco);
   // Kisten und Tank draussen am Rand des Decks
   const c3 = buildCrate(0x5a6470, 1.2, 0.9, 0.9); c3.position.set(-DECK + 3, 0.02, 2); g.add(c3);
   const c4 = buildCrate(0x4f6b5a, 1.2, 0.9, 0.9); c4.position.set(-DECK + 3.2, 0.02, 3.4); c4.rotation.y = 0.25; g.add(c4);
@@ -250,7 +253,7 @@ export function buildStation(kind = 'orbital', name = 'Station') {
       lt.castShadow = false; blink.push(lt);
     }
   }
-  return { group: g, blink };
+  return { group: g, blink, disco };
 }
 
 /* Feste Körper im Rahmen des Modells (x, z, halbe Breiten, Unter- und Oberkante). Wände der Halle einzeln, damit
@@ -275,6 +278,7 @@ export function stationSolids() {
     // Terminal, Bänke, Kisten
     { x: -hw + 1.4, z: H.z1 - 2.2, hw: 0.4, hd: 0.4, bottom: 0, top: 1.4 },
     { x: hw - 1.4, z: H.z1 - 1.6, hw: 0.75, hd: 0.55, bottom: 0, top: 1.0 },
+    { x: hw - 2.75, z: H.z1 - 1.3, hw: 0.55, hd: 0.5, bottom: 0, top: 0.84 },
     { x: -DECK + 3, z: 2.7, hw: 0.7, hd: 1.3, bottom: 0, top: 0.9 },
     ...[-4, 4].map((x) => ({ x, z: H.z0 + 2.2, hw: 1.6, hd: 0.4, bottom: 0, top: 0.56 })),
     // Bar, Regal, Tanzfläche (19a)

@@ -5,7 +5,8 @@
    - FERN:   sehr einfaches Netz, alle zusammen ein Zeichenaufruf. Wer noch nicht gebaut ist, steht hier schon mit dem Netz
              eines Berufskollegen da und wird beim Näherkommen er selbst.
    Alle Stufen einer Person teilen sich ein Skelett, darum passt die Haltung beim Überblenden genau. Weit entfernte Leute
-   werden seltener bewegt. Was sie tun, steht in life.js, wie sie sich bewegen in moves.js, wer wo steht in places.js. */
+   werden seltener bewegt. Was sie tun, steht in life.js, wie sie sich bewegen in moves.js; wer wo wohnt und arbeitet in
+   places.js, was wann dran ist in day.js und routine.js (20a). */
 import * as THREE from 'three';
 import { origin, release } from '../core/origin.js';
 import { bus } from '../core/bus.js';
@@ -17,6 +18,7 @@ import { createMotion } from './motion.js';
 import { createBoneSheet, NpcBatch } from './batch.js';
 import { start, think, behave, strike, alarm } from './life.js';
 import { castNpc } from './cast.js';
+import { createRoutine } from './routine.js';
 
 const MAX = 160; // so viele Leute können gleichzeitig zu sehen sein
 const NEAR = 13,
@@ -67,6 +69,7 @@ export function createCrowd(scene, renderer, camera) {
   }
 
   /* Gruppe aufstellen. spots: [{ x, y, z (Welt, Füsse), yaw, job, species?, fem?, seed, do, … }] (places.js)
+     o.life: Tagesablauf eines Ortes aus places.js; dann sind spots die Bewohner (o.life.people).
      o.q: Lage des Bodens (sonst „oben“ = +Y), o.floor(p): Höhe des Bodens über p oder null, o.collide(p): aus Wänden schieben, o.props: Gegenstände */
   function add(name, spots, o = {}) {
     remove(name);
@@ -80,7 +83,18 @@ export function createCrowd(scene, renderer, camera) {
         const w = new THREE.Vector3(...a).applyQuaternion(q);
         return [w.x, w.y, w.z];
       });
-    const G = { name, q, B, floor: o.floor || null, collide: o.collide || null, player: null, props: o.props || [] };
+    const G = {
+      name,
+      q,
+      B,
+      floor: o.floor || null,
+      collide: o.collide || null,
+      player: null,
+      pv: [0, 0],
+      was: null,
+      life: null,
+      props: o.props || [],
+    };
     G.list = spots.map((s) => ({
       s,
       G,
@@ -109,6 +123,7 @@ export function createCrowd(scene, renderer, camera) {
       if (n.s.mates != null) n.mates = G.list.filter((k) => k.s.mates === n.s.mates);
       all.push(n);
     }
+    if (o.life) G.life = createRoutine(G, o.life);
     groups.set(name, G);
     for (const p of G.props) scene.add(p.obj);
   }
@@ -152,7 +167,7 @@ export function createCrowd(scene, renderer, camera) {
       n.own.far.dispose();
       n.own.skeleton.dispose();
     }
-    n.own = n.model = n.skeleton = n.mo = null;
+    n.own = n.model = n.skeleton = n.mo = n.act = null;
     n.libId = null;
   }
   function remove(name) {
@@ -185,6 +200,7 @@ export function createCrowd(scene, renderer, camera) {
       n.mo.settle();
     }
     n.clock = 9;
+    n.heldBy = null;
     n.eye = (n.model.eyeY * n.model.scale) / model.scale;
   }
   function ghost(n) {
@@ -296,15 +312,32 @@ export function createCrowd(scene, renderer, camera) {
   });
 
   const order = [];
-  /* eye: Kamera (Welt), player: Füsse der Spielfigur (Welt) oder null */
-  function update(dt, eye, player = null) {
+  /* Tempo der Spielfigur im Rahmen des Bodens (die Leute weichen voraus aus) */
+  function track(G, player, dt) {
+    G.player = player;
+    if (player && G.was && dt > 0) {
+      const d = [player.x - G.was.x, player.y - G.was.y, player.z - G.was.z],
+        [a, , c] = G.B,
+        k = 1 - Math.exp(-dt * 10);
+      if (Math.hypot(...d) / dt < 15) {
+        G.pv[0] += ((d[0] * a[0] + d[1] * a[1] + d[2] * a[2]) / dt - G.pv[0]) * k;
+        G.pv[1] += ((d[0] * c[0] + d[1] * c[1] + d[2] * c[2]) / dt - G.pv[1]) * k;
+      }
+    } else G.pv[0] = G.pv[1] = 0;
+    G.was = player && { x: player.x, y: player.y, z: player.z };
+  }
+  /* eye: Kamera (Welt), player: Füsse der Spielfigur (Welt) oder null, hour: Uhrzeit am Ort (0..24) */
+  function update(dt, eye, player = null, hour = 12) {
     if (!all.length) return;
     const t0 = performance.now();
     frame++;
     time += dt;
     order.length = 0;
     fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
-    for (const G of groups.values()) G.player = player;
+    for (const G of groups.values()) {
+      track(G, player, dt);
+      G.life?.update(dt, time, hour, eye);
+    }
     for (const n of all) {
       const dx = n.pos.x - eye.x,
         dy = n.pos.y - eye.y,
@@ -315,8 +348,9 @@ export function createCrowd(scene, renderer, camera) {
         if (n.own || n.model) drop(n);
         continue;
       }
-      if (n.d > SHOW_AT) {
+      if (n.d > SHOW_AT || n.away) {
         if (n.row >= 0) hide(n);
+        if (n.away) n.d = Infinity; // zu Hause oder hinter der Tür
         continue;
       }
       n.rank = n.d * (n.behind ? 1.5 : 1) - (n.a > 0 ? 1.2 : n.b > 0 ? 2 : 0);
@@ -423,7 +457,7 @@ export function createCrowd(scene, renderer, camera) {
   /* Spielfigur nicht durch die Leute laufen lassen: p (Welt, Füsse) wird zur Seite geschoben */
   function push(p) {
     for (const n of all) {
-      if (!n.model || n.d > 40) continue;
+      if (!n.model || n.away || n.d > 40) continue;
       up.set(...n.G.B[1]);
       v.set(p.x - n.pos.x, p.y - n.pos.y, p.z - n.pos.z);
       const low = n.act?.k === 'fall',
@@ -445,7 +479,7 @@ export function createCrowd(scene, renderer, camera) {
   function punch(p, dir) {
     let best = null;
     for (const n of all) {
-      if (!n.mo || n.d > 30) continue;
+      if (!n.mo || n.away || n.d > 30) continue;
       v.set(n.pos.x - p.x, n.pos.y - p.y, n.pos.z - p.z);
       const d = v.length();
       if (d > 1.35 || v.dot(dir) < d * 0.55) continue;
@@ -470,7 +504,9 @@ export function createCrowd(scene, renderer, camera) {
     count() {
       let built = 0;
       for (const n of all) if (n.own) built++;
-      return { built, all: all.length, ...stat };
+      const day = { da: 0, weg: 0, unterwegs: 0, schlafen: 0 };
+      for (const G of groups.values()) if (G.life) for (const [k, v] of Object.entries(G.life.count())) day[k] += v;
+      return { built, all: all.length, ...stat, day };
     },
     /* Noch offene Arbeit in der Nähe? (Tests, Vorschaubilder) */
     busy: () => !!work || (all.length > 0 && ready !== 2) || all.some((n) => (!n.own && n.d < BUILD_AT) || (n.wantNear && n.own && !n.fig)),

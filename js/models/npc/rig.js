@@ -56,10 +56,12 @@ export const M = {
 
 /* ---------- Gelenke ---------- */
 export const BONES = ['hips', 'spine', 'chest', 'neck', 'head', 'jaw', 'browL', 'browR', 'eyeL', 'eyeR', 'lidL', 'lidR',
-  'shL', 'elL', 'haL', 'fiL', 'tiL', 'shR', 'elR', 'haR', 'fiR', 'tiR', 'hipL', 'knL', 'anL', 'hipR', 'knR', 'anR'];
+  'shL', 'elL', 'haL', 'fiL', 'tiL', 'shR', 'elR', 'haR', 'fiR', 'tiR', 'hipL', 'knL', 'anL', 'hipR', 'knR', 'anR',
+  'geL', 'geR', 'geX', 'geP', 'geC'];                             // Geräte (ausblendbar, 20a): links, rechts, Glas, D-Phone, Kiste vor der Brust
 export const PARENT = { spine: 'hips', chest: 'spine', neck: 'chest', head: 'neck', jaw: 'head', browL: 'head', browR: 'head', eyeL: 'head', eyeR: 'head', lidL: 'head', lidR: 'head',
   shL: 'chest', elL: 'shL', haL: 'elL', fiL: 'haL', tiL: 'fiL', shR: 'chest', elR: 'shR', haR: 'elR', fiR: 'haR', tiR: 'fiR',
-  hipL: 'hips', knL: 'hipL', anL: 'knL', hipR: 'hips', knR: 'hipR', anR: 'knR' };
+  hipL: 'hips', knL: 'hipL', anL: 'knL', hipR: 'hips', knR: 'hipR', anR: 'knR',
+  geL: 'haL', geR: 'haR', geX: 'haR', geP: 'haR', geC: 'chest' };
 
 /* Lage aller Gelenke in Ruhe. o: Schulterbreite (Mitte bis Gelenk), Hals- und Kopf-Massstab, Gesicht (Augen, Kiefer) */
 export function joints(o = {}) {
@@ -79,6 +81,7 @@ export function joints(o = {}) {
     R['kn' + s] = [k * 0.092, 0.505, 0.004];
     R['an' + s] = [k * 0.092, 0.085, -0.008];
   }
+  R.geL = R.haL; R.geR = R.geX = R.geP = R.haR; R.geC = R.chest;
   return R;
 }
 /* ---------- Gewichte: aus der Lage in Ruhehaltung ---------- */

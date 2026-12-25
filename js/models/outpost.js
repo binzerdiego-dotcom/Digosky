@@ -3,7 +3,7 @@
    Jedes Modell steht mit dem Boden bei y = 0, vorn ist +Z. */
 import * as THREE from 'three';
 import { roundedBox, softCylinder, tube, ring, extrude, roundRect, capsule, lathe, dome } from '../render/shapes.js';
-import { MAT } from '../render/materials.js';
+import { MAT, own } from '../render/materials.js';
 import { padTexture } from './station.js';        // gleiche Markierung wie auf den Stationen
 
 const WHITE = 0xe4e6e3, ACCENT = 0xff7a2f, TRIM = 0x3a434d, WARM = 0xffd49a;
@@ -74,6 +74,46 @@ export function buildHabitat() {
   return g;
 }
 
+/* Schleuse vor der Tür des Wohnmoduls (Prompt 20a). Ursprung: Mitte der Rückseite am Boden, sie ragt AIRLOCK.d nach +Z heraus.
+   Rückgabe { group, leaves, open(k) }: zwei Türblätter, k = 0 zu, 1 offen. */
+export const AIRLOCK = { w: 2.0, d: 1.45, h: 2.6, door: 1.06 };
+export function buildAirlock() {
+  const g = new THREE.Group(), add = adder(g), A = AIRLOCK, side = (A.w - A.door) / 2, high = 2.1;
+  const hull = MAT.paint(WHITE, { wear: 0.9 }), accent = MAT.paint(ACCENT, { rough: 0.4 }), trim = MAT.dark(TRIM), metal = MAT.metal();
+  for (const s of [-1, 1]) {
+    // Seitenwand mit Fenster, Pfosten neben der Tür
+    add(roundedBox(0.14, 1.15, A.d, 0.04), hull, s * (A.w / 2 - 0.07), 0.58, A.d / 2);
+    add(roundedBox(0.14, 0.5, A.d, 0.04), hull, s * (A.w / 2 - 0.07), A.h - 0.35, A.d / 2);
+    for (const z of [0.12, A.d - 0.14]) add(roundedBox(0.15, A.h - 0.2, 0.26, 0.04), hull, s * (A.w / 2 - 0.07), (A.h - 0.2) / 2, z);
+    add(roundedBox(0.04, 1.0, A.d - 0.4, 0.015), MAT.glass(0xbfe2ff, 0.35), s * (A.w / 2 - 0.07), 1.6, A.d / 2).castShadow = false;
+    add(roundedBox(0.03, 0.14, A.d - 0.2, 0.01), accent, s * (A.w / 2 + 0.005), 0.55, A.d / 2);
+    add(roundedBox(side, A.h - 0.2, 0.16, 0.05), hull, s * (A.door + side) / 2, (A.h - 0.2) / 2, A.d - 0.06);
+    add(roundedBox(0.09, high + 0.08, 0.24, 0.03), accent, s * (A.door / 2 + 0.03), (high + 0.08) / 2, A.d - 0.05);
+  }
+  add(roundedBox(A.door + 0.24, 0.12, 0.24, 0.04), accent, 0, high + 0.06, A.d - 0.05);
+  add(roundedBox(A.door + 0.1, A.h - 0.2 - high, 0.16, 0.04), hull, 0, (A.h - 0.2 + high) / 2, A.d - 0.06);
+  add(roundedBox(A.w + 0.3, 0.26, A.d + 0.35, 0.11), hull, 0, A.h - 0.1, A.d / 2 + 0.05);
+  add(roundedBox(0.9, 0.16, 0.6, 0.05), trim, 0, A.h + 0.08, A.d / 2);
+  add(roundedBox(A.w - 0.2, 0.03, A.d - 0.1, 0.01), MAT.dark(0x4a525a), 0, 0.012, A.d / 2);
+  add(roundedBox(0.8, 0.04, 0.5, 0.015), MAT.glow(0xfff1d6, 3), 0, A.h - 0.25, A.d / 2).castShadow = false;
+  // Lampe über der Tür, Bedienfeld, Handlauf innen
+  add(capsule(0.05, 0.5).rotateZ(Math.PI / 2), MAT.glow(0xfff1d6, 3), 0, high + 0.24, A.d + 0.09).castShadow = false;
+  add(roundedBox(0.7, 0.08, 0.16, 0.03), trim, 0, high + 0.31, A.d + 0.06);
+  add(roundedBox(0.2, 0.3, 0.05, 0.03), trim, A.door / 2 + 0.26, 1.25, A.d + 0.03);
+  add(roundedBox(0.11, 0.07, 0.02, 0.01), MAT.glow(0x5dff9a, 2), A.door / 2 + 0.26, 1.33, A.d + 0.06).castShadow = false;
+  for (const s of [-1, 1]) add(tube([[s * 0.8, 1.0, 0.25], [s * 0.8, 1.0, A.d - 0.3]], 0.02, 8), metal);
+  const leaves = [-1, 1].map((k) => {
+    const leaf = new THREE.Group(), put = adder(leaf), w = A.door / 2;
+    put(roundedBox(w - 0.008, high - 0.02, 0.06, 0.02), MAT.paint(0x8a96a2, { wear: 0.6 }), k * w / 2, high / 2 + 0.01, 0);
+    put(roundedBox(0.28, 0.7, 0.07, 0.05), MAT.glass(0xbfe4ff, 0.45), k * w / 2, 1.5, 0);
+    put(roundedBox(w - 0.06, 0.09, 0.072, 0.02), accent, k * w / 2, 0.45, 0);
+    put(roundedBox(0.04, 0.5, 0.1, 0.015), metal, k * 0.07, 1.1, 0);
+    leaf.position.z = A.d - 0.06;
+    return leaf;
+  });
+  return { group: g, leaves, open: (k) => leaves.forEach((l, i) => { l.position.x = (i ? 1 : -1) * k * (A.door / 2 - 0.04); }) };
+}
+
 /* Betonsockel; h = Höhe über dem tiefsten Bodenpunkt. steps = Oberkanten der Stufen vor der Tür
    (relativ zur Sockel-Oberkante, z. B. [-0.15, -0.3]), jede 0.5 m tief. */
 export function buildFoundation(h, steps = [], len = 10.4, wid = 6.6) {
@@ -97,7 +137,7 @@ export function buildLandingPad(h, half = 6.5, label = 'H1') {
     m.castShadow = false;
   }
   const mark = new THREE.Mesh(new THREE.PlaneGeometry(half * 1.75, half * 1.75).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ map: padTexture(label), transparent: true, roughness: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    own(new THREE.MeshStandardMaterial({ map: padTexture(label), transparent: true, roughness: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })));
   mark.position.y = 0.012; mark.receiveShadow = true;
   g.add(mark);
   return g;
@@ -141,7 +181,7 @@ let screenMat = null;
 export function buildTerminal() {
   const g = new THREE.Group(), add = adder(g), body = MAT.paint(0xd9dcd8, { wear: 1 }), trim = MAT.dark(TRIM);
   screenMat ??= new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: screenTexture(), emissiveIntensity: 1.6, roughness: 0.15 });
-  add(softCylinder(0.42, 0.14, 0.05, 28), trim, 0, 0.07, 0);
+  add(softCylinder(0.42, 0.4, 0.05, 28), trim, 0, -0.06, 0); // reicht in den Boden, falls er schief ist
   add(roundedBox(0.36, 1.0, 0.28, 0.08), body, 0, 0.62, 0);
   add(roundedBox(0.4, 0.06, 0.32, 0.02), MAT.paint(ACCENT, { rough: 0.4 }), 0, 0.35, 0);
   const head = new THREE.Group(); head.position.set(0, 1.18, 0.05); head.rotation.x = -0.55; g.add(head);

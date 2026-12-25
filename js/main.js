@@ -1,6 +1,6 @@
 /* DigoSky – Einstieg. Verbindet Kern (Zustände, Schleife, Spielstand), Grafik, Welt, Spieler und Oberfläche. */
 import * as THREE from 'three';
-import { VERSION } from './core/version.js?v=4.36';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
+import { VERSION } from './core/version.js?v=4.37';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
 import { bus } from './core/bus.js';
 import { game, defineState, setState, setPaused, inGame, stateFixed, stateFrame } from './core/state.js';
 import { startLoop } from './core/loop.js';
@@ -46,7 +46,7 @@ import { createStation } from './world/station.js';
 import { createFoot, frameAt } from './player/foot.js';
 import { createCrowd } from './npc/crowd.js';
 import { show20, show100 } from './npc/show.js';
-import { stationSpots, outpostSpots } from './npc/places.js';
+import { stationLife, outpostLife } from './npc/places.js';
 import { PLANET_AXIS } from './world/planetshape.js';
 import { createShip } from './player/ship.js';
 import { createReentry } from './render/reentry.js';
@@ -138,8 +138,10 @@ function useTerrain(seed, planet = null, ref = HOME) {
   crash = startHere ? createCrash(scene, terrainRef.current, rocks, missions.crashState()) : null;
   stations = (planet?.stations || []).map((d) => createStation(scene, terrainRef.current, d));
   // Leute auf den Stationen und am Aussenposten (Prompt 19a), aus dem Seed des Ortes
-  for (const st of stations) crowd.add(st.def.name, stationSpots(st.place, mixSeed(seed, hashSeed(st.def.name))), { floor: st.floor, collide: st.collide });
-  if (outpost) crowd.add('aussenposten', outpostSpots(outpost.place, mixSeed(seed, 19), outpost.free), { floor: outpost.floor, collide: outpost.collide });
+  // und mit Tagesablauf, Betten und Wegenetz (Prompt 20a)
+  const live = (name, at, life) => crowd.add(name, life.people, { floor: at.floor, collide: at.collide, life: { ...life, obstacles: (nav) => shipInWay(nav, at) } });
+  for (const st of stations) live(st.def.name, st, stationLife(st, mixSeed(seed, hashSeed(st.def.name))));
+  if (outpost) live('aussenposten', outpost, outpostLife(outpost, mixSeed(seed, 19)));
   grass.setQuality(QUALITY[gfxName()].grass);
   baseReady = true;
   baseCtl.attach(planet ? planetKey(ref) : null, startHere);          // Gebäude der Basis dieses Planeten (Prompt 16)
@@ -171,7 +173,17 @@ function crowdTick(dt) {
   if (game.state === 'map' || game.state === 'hyper') return;
   crowdEye.x = camera.position.x + origin.x; crowdEye.y = camera.position.y + origin.y; crowdEye.z = camera.position.z + origin.z;
   const on = game.state === 'foot', p = foot.p.wp;
-  crowd.update(dt, crowdEye, on ? p : null);
+  outpost?.update(dt, on ? p : null, day.hourAt(UP_START));          // Schiebetür der Schleuse
+  crowd.update(dt, crowdEye, on ? p : null, day.hourAt(UP_START));
+}
+/* Steht das Schiff nicht auf dem Landefeld, gehen die Leute darum herum (nav.block) */
+const shipSeen = new WeakMap();
+function shipInWay(nav, at) {
+  const w = ship.s.wp, on = shipOwned && Math.abs(w.y - (at.deck?.y ?? at.pad.top)) < 6;
+  const l = on ? nav.local(w) : [0, 0], key = on && Math.max(Math.abs(l[0]), Math.abs(l[1])) < 30 ? l.map((v) => Math.round(v * 2)).join() : '';
+  if ((shipSeen.get(nav) ?? '') === key) return;
+  shipSeen.set(nav, key);
+  nav.block(key ? [[l[0], l[1], 4.6]] : []);
 }
 
 /* Tag und Nacht (Prompt 06a): Uhrzeit der Welt, Sonne, Sterne; Monde, Planeten, Kometen aus den Bahnen (Prompt 08) */
@@ -1324,7 +1336,8 @@ function updateWaypoint() {
    Station war (sonst würde jeder am Boden darunter hinaufgeholt). */
 let deckOf = null;
 function stationTick(dt) {
-  for (const st of stations) st.update(dt);
+  const walker = game.state === 'foot' ? foot.p.wp : null;
+  for (const st of stations) st.update(dt, day.hourAt(UP_START), walker);
   if (game.state !== 'foot') return;
   const p = foot.p.wp, near = stationAt(p);
   if (near) deckOf = near;
@@ -1365,7 +1378,7 @@ function showCrowd() {
   return shown;
 }
 /* Leute für die F3-Anzeige: gebaut/alle, gezeichnet nah + mittel + fern, Rechenzeit je Bild */
-function crowdText() { const c = crowd.count(); return `Leute ${c.built}/${c.all} (${c.near}+${c.mid}+${c.far}) ${c.cpu.toFixed(1)} ms`; }
+function crowdText() { const c = crowd.count(); return `Leute ${c.built}/${c.all} (${c.near}+${c.mid}+${c.far}) ${c.cpu.toFixed(1)} ms · unterwegs ${c.day.unterwegs}, schlafen ${c.day.schlafen}, weg ${c.day.weg}`; }
 /* Faustschlag der Spielfigur (19b): trifft, wer vor ihr steht */
 bus.on('player:punch', ({ p, dir }) => { if (crowd.punch(p, dir)) { punchSound(); rumble(0.7, 0.5, 120); } });
 /* Test: dist Meter in Blickrichtung über die Kugel springen (F4: 10 km) */

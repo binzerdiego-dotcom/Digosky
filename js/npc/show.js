@@ -9,7 +9,18 @@ import { mixSeed, rng } from '../core/rng.js';
 import { anchor } from '../core/origin.js';
 import { bake } from '../render/shapes.js';
 import { buildCrate } from '../models/outpost.js';
-import { steps } from './places.js';
+
+/* Weg in Schritte von höchstens 1,2 m teilen (damit er dem Boden folgt) */
+function steps(path) {
+  const out = [path[0]];
+  for (let i = 1; i < path.length; i++) {
+    const [ax, az] = path[i - 1],
+      [bx, bz] = path[i],
+      n = Math.ceil(Math.hypot(bx - ax, bz - az) / 1.2);
+    for (let k = 1; k <= n; k++) out.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]);
+  }
+  return out;
+}
 
 const back = Math.PI,
   rect = (x0, z0, x1, z1) => [

@@ -83,12 +83,14 @@ function* moldSteps(dna) {
   const hatRand = rng((dna.seed ^ 0x1f3d) >>> 0); const q = []; q.run = false; const wrap = (o) => { const h = { get(t, n) { const f = t[n]; if (n === 'm' && !q.run) return mq; if (typeof f !== 'function' || q.run || n === 'onBelt' || n === 'grip') return f; return (...a) => { q.push(() => f.apply(t, a)); return p; }; } }, p = new Proxy(o, h); return p; }, mq = wrap(m);
   job.wear(wrap(g), wrap(T), c); q.run = true; for (const f of q) { f(); yield* m.drain(); }
   if (dna.hat && HATS[dna.hat]) HATS[dna.hat](g, { ...c, r: hatRand(), pick: (l) => pick(l, hatRand()) });
+  // Geräte für den Tagesablauf (20a): erst sichtbar, wenn sie gebraucht werden
+  for (const x of dna.extra || []) if (!g.held.gear[x]) { if (x === 'glass') g.glass('R', { extra: true, col: pick([0xff8a3a, 0x4ad0ff, 0xc86aff, 0x8aff6a], hatRand()) }); else if (x === 'phone') g.phone('R', { extra: true }); else if (x === 'box') g.cargo(pick([0x4f6b5a, 0x5a6470, 0x8a5a34], hatRand())); }
   if (sp.tail && dna.job !== 'wache') tendril(m, [[0, 0.99, -0.1], [0, 0.93, -0.2], [0, 0.78, -0.3], [0, 0.66, -0.42], [0.02, 0.7, -0.54], [0.05, 0.8, -0.58]], (v) => 0.02 + 0.062 * Math.sin(Math.min(1, v * 0.9 + 0.12) * Math.PI) ** 0.8 * (v > 0.98 ? 0.2 : 1), { w: 'hips', m: M.fur, col: (p, u, v) => (v > 0.8 ? light : v > 0.7 ? rgb(look.skin[2]) : base), seg: 14, k: 4 });
   yield* m.drain();
 
   const top = at[1] + (S.top + 0.004) * k, scale = (dna.size || 1.75) / top;
   return { m, R, info: {
-    dna, scale, height: dna.size, eyeY: (at[1] + S.eye[1] * k) * scale, name: sp.name, job: job.name, item: g.held.item || null,
+    dna, scale, height: dna.size, eyeY: (at[1] + S.eye[1] * k) * scale, name: sp.name, job: job.name, item: g.held.item || null, gear: g.held.gear,
     /* Haltung der Arme (Teil-Bewegung in js/npc/moves.js), passend zum Gerät in der Hand */
     pose: HOLD[g.held.item] || job.pose || (!g.held.item && c.r3 > 0.6 && dna.job !== 'wache' ? (c.r3 > 0.8 ? 'crossed' : 'akimbo') : null),
     /* Masse für die Bewegungen: Schultern, Bauch, wo Ohr und Mund sind, wie weit die Arme abstehen */

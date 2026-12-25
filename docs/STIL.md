@@ -138,6 +138,12 @@ Stil in `css/style.css`, alle Farben und Masse als Variablen in `:root`.
   Grund-Bewegungen (`CLIPS`, ganzer Körper) oder Teil-Bewegungen (`OVERLAYS`, z. B. nur Arme) und nutzen `legTo`/`armTo`.
 - **Detailstufen:** nah volles Modell, mittel und fern je ein gemeinsamer Zeichenaufruf (`detail.js`, `js/npc/batch.js`). Beim
   Überblenden dürfen sich Umriss, Farben und Haltung nicht sichtbar ändern.
+- **Tagesablauf** (`js/npc/day.js`): Morgens, tagsüber, abends und nachts sieht ein Ort anders aus. Jede Person hat einen
+  Lebenslauf (Pläne mit Uhrzeiten), ein eigenes Bett oder ein Zuhause hinter einer Tür. Niemand taucht aus dem Nichts auf:
+  Leute kommen und gehen durch Aufzug, Schleuse oder Wohntrakt.
+- **Plätze** (`js/npc/places.js`): Alles, was Leute tun, hat einen Platz (Hocker, Tisch, Bank, Stand, Bett …), und jeder Platz
+  gehört höchstens einer Person. Neue Orte bekommen mehr Plätze als Leute, Gehwege mit Bodenmarkierung und mindestens
+  1,2 m Durchgang, damit sich zwei Leute ausweichen können. Schlafende liegen angezogen unter der Decke, jede Person im eigenen Bett.
 - **Technik:** eine Figur = ein Netz = ein Zeichenaufruf; alle teilen sich ein Material. Teile werden in kleinen Schritten
   gebaut (`Mold.todo`), damit nichts ruckelt. Neue Kleidung und Geräte kommen ins
   gleiche Netz (`Mold`), nie als eigenes Mesh. Aussehen kommt immer aus dem Seed (`js/npc/cast.js`).

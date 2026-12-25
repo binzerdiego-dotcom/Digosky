@@ -366,24 +366,28 @@ export const CLIPS = {
     set(o, 'neck');
     set(o, 'head');
   },
-  /* Sitzen: c.seat = Höhe der Sitzfläche, Füsse am Boden oder auf der Fussstütze (c.prop). Drei Haltungen nach Person */
+  /* Sitzen: c.seat = Höhe der Sitzfläche, Füsse am Boden oder auf der Fussstütze (c.prop). Drei Haltungen nach Person.
+     c.up führt durch das Hinsetzen und Aufstehen (1 = steht, 0 = sitzt): Oberkörper neigt sich vor, Knie beugen sich */
   sit(o, c) {
     const b = sin(c.t * 1.4 + c.seed),
       v = c.sitVar,
       lean = v === 1 ? 0.34 : v === 2 ? -0.16 : 0.03,
       w = wave(c.t * 0.2, c.seed) * 0.02,
-      high = c.prop > 0.05;
+      high = c.prop > 0.05,
+      u = c.up,
+      bow = sin(PI * u) * (high ? 0.12 : 0.42);
     o[HX] = w * 0.3;
-    o[HY] = c.seat + 0.1 - 0.94;
-    o[HZ] = 0;
-    set(o, 'hips', v === 2 ? -0.18 : -0.05, 0, w);
-    set(o, 'spine', lean * 0.55 + 0.06 + b * 0.008, 0, -w);
+    o[HY] = mix(c.seat + 0.1 - 0.94, -0.02, u);
+    o[HZ] = -0.1 * bow;
+    set(o, 'hips', (v === 2 ? -0.18 : -0.05) * (1 - u) + bow, 0, w);
+    set(o, 'spine', lean * 0.55 + 0.06 + b * 0.008 + bow * 0.5, 0, -w);
     set(o, 'chest', lean * 0.5 + 0.04 - b * 0.012, wave(c.t * 0.1, c.seed + 2) * 0.05);
     const out = c.fem > 0.5 ? 0 : 0.05,
-      z = high ? 0.3 : v === 2 ? 0.52 : 0.4,
-      y = max(c.prop, c.seat - 0.52);
-    legTo(o, 'L', 0.09 + out, y, z, v === 1 ? 0.15 : 0, 0.1 + out);
-    legTo(o, 'R', -0.09 - out, y, z - (v === 0 ? 0.09 : 0), v === 0 ? 0.3 : 0, 0.1 + out);
+      z = mix(high ? 0.3 : v === 2 ? 0.52 : 0.4, 0.03, ss(0.1, 1, u)),
+      y = max(c.prop, c.seat - 0.52) * (1 - ss(0, 0.6, u)),
+      q = 1 - u;
+    legTo(o, 'L', 0.09 + out, y, z, v === 1 ? 0.15 * q : 0, 0.1 + out);
+    legTo(o, 'R', -0.09 - out, y, z - (v === 0 ? 0.09 * q : 0), v === 0 ? 0.3 * q : 0, 0.1 + out);
     if (v === 1) {
       armTo(o, 'L', c, 0.1, 1.05, 0.36, -1.2, -0.5, -0.5);
       armTo(o, 'R', c, 0.1, 1.05, 0.36, -1.2, -0.5, -0.5);
@@ -393,7 +397,60 @@ export const CLIPS = {
     }
     o[FL] = o[FR] = 0.4;
     gaze(o, c);
-    add(o, 'head', -lean * 0.8);
+    add(o, 'head', -lean * 0.8 - bow * 0.8);
+  },
+  /* Schlafen auf dem Rücken: Becken auf der Matratze (c.seat), Kopf leicht zur Seite, Hände auf dem Bauch, ruhiger Atem */
+  sleep(o, c) {
+    const b = sin(c.t * 1.05 + c.seed),
+      side = c.sitVar === 1 ? 1 : c.sitVar === 2 ? -1 : 0.4;
+    o[HY] = c.seat + 0.115 - 1;
+    set(o, 'hips', -PI / 2, 0, 0);
+    set(o, 'spine', 0.03 + b * 0.012);
+    set(o, 'chest', 0.05 + b * 0.022);
+    set(o, 'neck', 0.12, 0.15 * side);
+    set(o, 'head', 0.12, 0.38 * side, 0.05 * side);
+    const y = c.seat + 0.085;
+    legTo(o, 'L', 0.12, y - 0.05, 1.06, -0.95, 0.4);
+    legTo(o, 'R', -0.12, y - 0.05, 1.045, -0.95, 0.5);
+    armTo(o, 'L', c, -0.02, 1.13 + b * 0.004, 0.16 + c.belly + b * 0.006, -0.7, 0.2, -1.2, 1, -0.3, -0.15);
+    armTo(o, 'R', c, 0.3, 0.98, 0.0, -0.1, 0.3, 0.1, 1, -0.2, -0.4);
+    o[FL] = 0.35;
+    o[FR] = 0.5;
+    o[LID] = 1;
+    o[MOUTH] = 0.1 + 0.08 * b;
+  },
+  /* Etwas vom Boden aufheben oder abstellen: c.k 0..1, tiefster Punkt in der Mitte; Rücken gerade, Kraft aus den Beinen */
+  stoop(o, c) {
+    const k = sin(PI * ss(0, 1, c.k));
+    o[HY] = -0.014 - 0.36 * k;
+    o[HZ] = -0.17 * k;
+    set(o, 'hips', 0.5 * k);
+    set(o, 'spine', 0.3 * k);
+    set(o, 'chest', 0.16 * k);
+    set(o, 'neck', -0.12 * k);
+    set(o, 'head', -0.18 * k);
+    legTo(o, 'L', 0.13 + 0.05 * k, 0, 0.04, 0, 0.25);
+    legTo(o, 'R', -0.13 - 0.05 * k, 0, -0.05 * k, 0.25 * k, 0.25);
+    armTo(o, 'L', c, 0.235, mix(1.0, 1.02, k), mix(0.12, 0.38, k), -1.25, 0, 0.05);
+    armTo(o, 'R', c, 0.235, mix(1.0, 1.02, k), mix(0.12, 0.38, k), -1.25, 0, 0.05);
+    o[FL] = o[FR] = 0.45;
+  },
+  /* In die Hocke gehen und unten etwas reparieren */
+  crouch(o, c) {
+    const b = sin(c.t * 1.3 + c.seed) * 0.01;
+    o[HY] = -0.5 + b;
+    o[HZ] = -0.12;
+    set(o, 'hips', 0.22);
+    set(o, 'spine', 0.26);
+    set(o, 'chest', 0.16, 0.08 * wave(c.t * 0.3, c.seed));
+    set(o, 'neck', 0.06);
+    set(o, 'head', 0.1, 0.14 * wave(c.t * 0.35, c.seed + 2));
+    legTo(o, 'L', 0.14, 0, 0.14, 0, 0.2);
+    legTo(o, 'R', -0.13, 0, -0.24, 0.85, 0.15);
+    armTo(o, 'L', c, 0.12, 1.0, 0.4, -1.4, -0.4, -0.2);
+    armTo(o, 'R', c, 0.1, 1.05, 0.36, -1.5, 0, 0);
+    o[FL] = 0.7;
+    o[FR] = 1;
   },
   /* ---- Tänze: c.beat zählt Schläge, alle Tänzer im selben Takt ---- */
   dance1(o, c) {
@@ -840,6 +897,99 @@ export const OVERLAYS = {
       armTo(o, 'R', c, 0.34 + 0.05 * w, 1.62, 0.16, -2.9, 1.2, 0.35 * w, 1, -0.6, 0);
       o[FR] = 0.05;
       set(o, 'head', -0.02, 0, 0.06);
+    },
+  },
+  /* Kiste vor der Brust tragen */
+  haul: {
+    joints: ARMS,
+    fingers: 'LR',
+    fn(o, c) {
+      const b = 0.006 * sin(c.ph * 2);
+      armTo(o, 'L', c, 0.243, 1.07 + b, 0.38, -1.5, 0, 0.02);
+      armTo(o, 'R', c, 0.243, 1.07 + b, 0.38, -1.5, 0, 0.02);
+      o[FL] = o[FR] = 0.3;
+    },
+  },
+  /* An einem Pult tippen */
+  type: {
+    joints: [...ARMS, 'head', 'neck'],
+    fingers: 'LR',
+    fn(o, c) {
+      const on = ss(-0.3, 0.1, wave(c.t * 0.35, c.seed)),
+        a = sin(c.t * 8.7) * on,
+        b = sin(c.t * 7.3 + 1) * on,
+        w = wave(c.t * 0.5, c.seed + 4) * 0.05;
+      armTo(o, 'L', c, 0.09 + w, 1.16 + 0.012 * a, 0.36, -1.45 + 0.12 * a, -0.95, -0.1);
+      armTo(o, 'R', c, 0.09 - w, 1.16 + 0.012 * b, 0.36, -1.45 + 0.12 * b, -0.95, -0.1);
+      o[FL] = 0.45 + 0.2 * a;
+      o[FR] = 0.45 + 0.2 * b;
+      set(o, 'neck', 0.08);
+      set(o, 'head', 0.16 + 0.05 * wave(c.t * 0.3, c.seed), 0.14 * wave(c.t * 0.25, c.seed + 7));
+      o[LID] = 0.2;
+    },
+  },
+  /* Schrauben: die linke Hand hält, die rechte dreht in Schüben, dazwischen nachschauen */
+  fix: {
+    joints: [...ARMS, 'chest', 'head', 'neck'],
+    fingers: 'LR',
+    fn(o, c) {
+      const T = 5.2,
+        t = (c.t + c.seed) % T,
+        on = ss(0, 0.4, t) * (1 - ss(3.6, 4.1, t)),
+        r = sin(c.t * 5.2) * on;
+      set(o, 'chest', 0.07, 0.05 * r);
+      armTo(o, 'L', c, 0.13, 1.2, 0.33, -1.6, -0.3, -0.25);
+      armTo(o, 'R', c, 0.13 + 0.03 * r, 1.24 + 0.035 * sin(c.t * 5.2 + 1) * on, 0.35 - 0.04 * (1 - on), -1.6 + 0.3 * r, 0.15, 0.5 * r);
+      o[FL] = 0.75;
+      o[FR] = 1.05;
+      set(o, 'neck', 0.06);
+      set(o, 'head', 0.12, 0.2 * (1 - on) - 0.05);
+      o[LID] = 0.15;
+    },
+  },
+  /* Theke oder Stand abwischen */
+  wipe: {
+    joints: [...ARM_R, 'chest', 'head'],
+    fingers: 'R',
+    fn(o, c) {
+      const a = c.t * 3.1,
+        m = 0.12 * wave(c.t * 0.25, c.seed);
+      set(o, 'chest', 0.12, -0.08 + 0.05 * sin(a));
+      armTo(o, 'R', c, 0.1 + m + 0.07 * cos(a), 1.0, 0.36 + 0.05 * sin(a), -1.35, -1.2, 0);
+      o[FR] = 0.2;
+      set(o, 'head', 0.18, -0.1 + m);
+    },
+  },
+  /* Waren zurechtrücken: beide Hände mal hier, mal dort */
+  tidy: {
+    joints: [...ARMS, 'chest', 'head'],
+    fingers: 'LR',
+    fn(o, c) {
+      const a = rest(c.t * 0.42, c.seed + 3),
+        b = rest(c.t * 0.38, c.seed + 8);
+      set(o, 'chest', 0.1, 0.12 * a);
+      armTo(o, 'L', c, 0.16 + 0.12 * a, 1.08 + 0.05 * b, 0.33, -1.4, -0.7, 0);
+      armTo(o, 'R', c, 0.16 - 0.12 * a, 1.08 - 0.05 * b, 0.33, -1.4, -0.7, 0);
+      o[FL] = 0.5 + 0.3 * b;
+      o[FR] = 0.5 - 0.3 * b;
+      set(o, 'head', 0.2, 0.25 * a);
+    },
+  },
+  /* Sich strecken und gähnen (nach dem Aufstehen) */
+  stretch: {
+    joints: [...ARMS, 'spine', 'chest', 'head', 'neck'],
+    fingers: 'LR',
+    fn(o, c) {
+      const k = sin(PI * ss(0, 1, c.a));
+      armTo(o, 'L', c, mix(0.2, 0.2, k), mix(0.95, 1.9, k), 0.05 + 0.16 * sin(PI * k), -2.9 * k, 0.2, 0.2 * k, 1, -0.2, 0.2);
+      armTo(o, 'R', c, mix(0.2, 0.26, k), mix(0.95, 1.86, k), 0.05 + 0.16 * sin(PI * k), -2.9 * k, 0.2, 0.2 * k, 1, -0.2, 0.2);
+      set(o, 'spine', -0.1 * k, 0, 0.05 * k);
+      set(o, 'chest', -0.16 * k);
+      set(o, 'neck', -0.12 * k);
+      set(o, 'head', -0.2 * k);
+      o[FL] = o[FR] = 1.2 * k;
+      o[MOUTH] = 0.9 * ss(0.25, 0.5, c.a) * (1 - ss(0.6, 0.8, c.a));
+      o[LID] = 0.9 * k;
     },
   },
   /* Panik beim Flüchten: Arme hoch, Kopf schaut zwischendurch zurück */
