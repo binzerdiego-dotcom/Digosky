@@ -16,8 +16,8 @@ function scalp(S, fem, high = 0) {
   const line = curve((fem ? LINE_F : LINE).map(([a, y]) => [a, y + high * ss(40, 80, a)])), C = [0, 0.072, -0.01], N = 48, th = [];
   const dir = (az, t) => [Math.sin(t) * Math.sin(az), Math.cos(t), Math.sin(t) * Math.cos(az)];
   const hit = (d) => { const e = [Math.abs(d[0]), d[1], d[2]], r = castOut(S.f, C, e, S.bottom); return [d[0] * r, C[1] + d[1] * r, C[2] + d[2] * r]; };
-  for (let i = 0; i <= N; i++) { const az = i / N * Math.PI, y = line(i / N * 180); let a = 0.2, b = 2.7; for (let k = 0; k < 11; k++) { const m = (a + b) / 2; if (hit(dir(az, m))[1] > y) a = m; else b = m; } th.push((a + b) / 2); }
-  const lim = (az) => { const q = Math.abs(az) / Math.PI * N, i = Math.min(N - 1, Math.floor(q)); return mix(th[i], th[i + 1], q - i); };
+  const edge = (i) => { const az = i / N * Math.PI, y = line(i / N * 180); let a = 0.2, b = 2.7; for (let k = 0; k < 11; k++) { const m = (a + b) / 2; if (hit(dir(az, m))[1] > y) a = m; else b = m; } return (a + b) / 2; };
+  const lim = (az) => { const q = Math.abs(az) / Math.PI * N, i = Math.min(N - 1, Math.floor(q)); return mix(th[i] ??= edge(i), th[i + 1] ??= edge(i + 1), q - i); };
   return { hit, dir, lim, line, C, point: (az, v) => hit(dir(az, v * lim(az))) };
 }
 const nrm = (S, p) => { const n = normalOf(S.f, Math.abs(p[0]), p[1], p[2]); return p[0] < 0 ? [-n[0], n[1], n[2]] : n; };
@@ -31,7 +31,7 @@ function shell(mold, S, sk, put, w, col, o = {}) {
   const nu = Math.round((o.nu ?? 44) * mold.fine), nv = Math.round((o.nv ?? 15) * mold.fine), t = o.thick ?? (() => 0.006), ax = norm(o.pole || [0, 1, 0]);
   const e1 = [1, 0, 0], e2 = norm([ax[1] * 0 - ax[2] * 0, ax[2], -ax[1]]), inside = (p) => p[1] > sk.line(Math.atan2(Math.abs(p[0]), p[2]) / D);
   const dir = (u, th) => { const a = u * 2 * Math.PI, c = Math.cos(a) * Math.sin(th), s = Math.sin(a) * Math.sin(th), k = Math.cos(th); return [e1[0] * c + e2[0] * s + ax[0] * k, e1[1] * c + e2[1] * s + ax[1] * k, e1[2] * c + e2[2] * s + ax[2] * k]; };
-  const lim = []; for (let i = 0; i <= nu; i++) { let a0 = 0, a1 = 0.15; while (a1 < 3.05 && inside(sk.hit(dir(i / nu, a1)))) { a0 = a1; a1 += 0.15; } for (let k = 0; k < 8; k++) { const m = (a0 + a1) / 2; if (inside(sk.hit(dir(i / nu, m)))) a0 = m; else a1 = m; } lim.push(a0); }
+  const lim = []; mold.prepare((function* () { for (let i = 0; i <= nu; i++) { if (i % 5 === 4) yield; let a0 = 0, a1 = 0.15; while (a1 < 3.05 && inside(sk.hit(dir(i / nu, a1)))) { a0 = a1; a1 += 0.15; } for (let k = 0; k < 8; k++) { const m = (a0 + a1) / 2; if (inside(sk.hit(dir(i / nu, m)))) a0 = m; else a1 = m; } lim.push(a0); } })());
   mold.grid(nu, nv, (u, v, i) => {
     const p = sk.hit(dir(u, Math.max(0.001, v * 1.03 * lim[i]))), n = nrm(S, p), g = o.groove ? o.groove * (noise(u * 34, v * 1.3, 2) + 0.5 * noise(u * 80, v * 2, 7)) * ss(0, 0.25, v) : 0;
     const e = (t(p, v) + g) * ss(1.0, o.soft ?? 0.86, v) - 0.0022 * ss(0.955, 1, v) + (o.bump ? o.bump * noise(p[0] * o.freq + 5, p[1] * o.freq, p[2] * o.freq) * ss(1, 0.8, v) : 0);
@@ -42,7 +42,8 @@ function shell(mold, S, sk, put, w, col, o = {}) {
    verbunden (aussen und innen). Wege schmiegen sich an Kopf, Hals und Schultern. Darüber lose Strähnen, die über die
    Kante hinausreichen: Sie lösen Fläche und Spitzen auf. */
 const bodyN = (q) => { const e = 0.003, f = (x, y, z) => body(Math.abs(x), y, z); return norm([f(q[0] + e, q[1], q[2]) - f(q[0] - e, q[1], q[2]), f(q[0], q[1] + e, q[2]) - f(q[0], q[1] - e, q[2]), f(q[0], q[1], q[2] + e) - f(q[0], q[1], q[2] - e)]); };
-function curtain(mold, S, put, w, col, rand, o) {
+const curtain = (mold, ...a) => mold.prepare(curtainSteps(mold, ...a)), strands = (mold, ...a) => mold.prepare(strandSteps(mold, ...a));
+function* curtainSteps(mold, S, put, w, col, rand, o) {
   const N = Math.round(44 * mold.fine), K = o.len > 0.33 ? 18 : 13, open = (o.open ?? 58) * D, paths = [], V = o.vol ?? 0.014;
   for (let i = 0; i <= N; i++) {
     const s = i / N * 2 - 1, k = 1 - Math.abs(s), az = mix(open, Math.PI, k) * (s < 0 ? 1 : -1), sg = s < 0 ? 1 : -1;           // s: von der linken Wange hinten herum zur rechten
@@ -56,7 +57,7 @@ function curtain(mold, S, put, w, col, rand, o) {
       if (o.wave) { const a = j * 1.5 + noise(i * 0.35, 1, 4) * 2.2, e = o.wave * ss(0.2, 0.55, t); q = add(add(q, [out[2], 0, -out[0]], Math.sin(a) * e), out, Math.cos(a) * e * 0.6); }
       p = q;
     }
-    paths.push(P);
+    paths.push(P); if (i % 3 === 2) yield;
   }
   const cl = (i) => clamp(i, 0, N), dirN = (c, j) => {
     const p = paths[c][j], a = paths[cl(c - 1)][j], b = paths[cl(c + 1)][j], q = paths[c][Math.min(K - 1, j + 1)], r = paths[c][Math.max(0, j - 1)], x = add(b, a, -1), y = add(q, r, -1);
@@ -78,8 +79,10 @@ function curtain(mold, S, put, w, col, rand, o) {
 }
 
 /* Strähnen setzen: roots = [[az, v], …]; flow(p, n, az, v) → Richtung; Rest siehe STYLES */
-function strands(mold, S, sk, put, w, col, rand, o) {
+function* strandSteps(mold, S, sk, put, w, col, rand, o) {
+  let i = 0;
   for (const [az, v] of o.roots) {
+    if (++i % 6 === 0) yield;
     const p0 = sk.point(az, v), n0 = nrm(S, p0), L = (typeof o.len === 'function' ? o.len(az, v, p0) : o.len) * (0.85 + 0.3 * rand()); if (L <= 0.002) continue;
     const steps = o.steps ?? 5, h = L / steps, off = o.off ?? 0.006, tint = shade(col, 0.9 + 0.22 * rand());
     let p = add(p0, n0, (o.root ?? 0.003)), d = norm(add(tangent(o.flow(p0, n0, az, v, rand), n0), n0, o.lift ?? 0.2));

@@ -157,7 +157,18 @@ export function createOutpost(scene, terrain, opts = {}) {
   return {
     site: s, solids, pad: pd,
     /* Platz im Rahmen des Postens → Welt (für die Leute, npc/places.js) */
-    place(lx, lz, yaw) { const w = toW(lx, lz); return { x: w.x, y: terrain.heightAt(w.x, w.z), z: w.z, yaw: s.rot + yaw }; },
+    place(lx, lz, yaw) {
+      const w = toW(lx, lz), onPad = Math.abs(w.x - pd.x) < PAD_HALF && Math.abs(w.z - pd.z) < PAD_HALF;
+      return { x: w.x, y: onPad ? pd.top : terrain.heightAt(w.x, w.z), z: w.z, yaw: s.rot + yaw };
+    },
+    /* Ist der Platz (Rahmen des Postens) frei, also weder Hindernis noch Landefeld? */
+    free(lx, lz) {
+      const w = toW(lx, lz), r = PAD_HALF + 0.6; if (Math.abs(w.x - pd.x) < r && Math.abs(w.z - pd.z) < r) return false;
+      const p = { x: w.x, y: terrain.heightAt(w.x, w.z), z: w.z }; collideSolids(solids, p, 0.4, 0.1); return Math.hypot(p.x - w.x, p.z - w.z) < 0.01;
+    },
+    /* Für die Leute (19b): wie hoch der Boden über p liegt (mit Landefeld); aus Wänden schieben */
+    collide(p) { collideSolids(solids, p); },
+    floor(p) { const y = terrain.heightAt(p.x, p.z), g = collideSolids(solids, { x: p.x, y: y + 0.3, z: p.z }, 0.1, 0.8); return Math.max(y, g) - p.y; },
     /* Oberkante des Landefelds unter p (für das Schiff) oder -Infinity */
     floorBelow(p) {
       if (p.y < pd.top - 3) return -Infinity;

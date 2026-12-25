@@ -6,7 +6,8 @@
 import * as THREE from 'three';
 import { anchor, release } from '../core/origin.js';
 import { bake } from '../render/shapes.js';
-import { buildStation, stationSolids, PAD, HALL, FLOOR } from '../models/station.js';
+import { buildStation, stationSolids, DECK, PAD, HALL, FLOOR } from '../models/station.js';
+import { collideSolids } from './outpost.js';
 import { createPadLights, circleLamps } from './padlights.js';
 
 export function createStation(scene, terrain, def) {
@@ -74,6 +75,14 @@ export function createStation(scene, terrain, def) {
       const w = toW(lx, lz), dance = Math.max(Math.abs(lx - FLOOR.x), Math.abs(lz - FLOOR.z)) < FLOOR.half;
       return { x: w.x, y: deck.y + (dance ? 0.095 : inside ? 0.04 : 0.005), z: w.z, yaw: rot + yaw };
     },
+    /* Für die Leute (19b): wie hoch der Boden über p liegt; null neben dem Deck. Aus Wänden schieben. */
+    floor(p) {
+      const dx = p.x - deck.x, dz = p.z - deck.z, lx = dx * c - dz * s, lz = dx * s + dz * c;
+      if (Math.max(Math.abs(lx), Math.abs(lz)) > DECK - 1.2) return null;
+      const dance = Math.max(Math.abs(lx - FLOOR.x), Math.abs(lz - FLOOR.z)) < FLOOR.half, hall = Math.abs(lx) < HALL.x1 && lz > HALL.z0 && lz < HALL.z1;
+      return deck.y + (dance ? 0.095 : hall ? 0.04 : 0.005) - p.y;
+    },
+    collide(p) { collideSolids(solids, p); },
     footSpot: () => ({ x: door.x, y: deck.y + 0.02, z: door.z, yaw: rot + Math.PI }),
     shipSpot: () => ({ x: pad.x, y: deck.y, z: pad.z, heading: rot + Math.PI / 2 }),
     /* Steht p (Schiff) auf dem Landefeld? Abstand zur Mitte des Feldes */

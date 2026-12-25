@@ -64,7 +64,7 @@ const nerai = {
     headMesh(mold, S, at, k, { w: jawBlend(W), m: (p) => { const s = spot(p); return [0.34, 0, s * 0.9, PAT.wet]; }, col: (p, n, occ) => { const s = spot(p), c = blend(skin(p), gl, s); return c.map((x) => x * mix(1, occ, 0.8)); } });
     mold.both(() => {
       eye(mold, { ...S.E, skin: blend(c1, c2, 0.3), iris: blend(gl, 0x101820, 0.35), lidMat: M.wet, glow: 0.12 }, { put });
-      for (let i = 0; i < 3; i++) {                                                                      // Kiemenfächer hinter dem Kiefer
+      if (!look.helm) for (let i = 0; i < 3; i++) {                                                      // Kiemenfächer hinter dem Kiefer (unter einem Helm angelegt)
         const p = [0.064, 0.064 - i * 0.021, -0.02 - i * 0.004], d = [1, 0.62 - i * 0.55, -0.55], L = (0.075 - i * 0.008) * (look.frill ?? 1);
         blade(mold, put(p), d, [0.2, 0.7, 0.6], L * k, 0.0125 * k, { m: [0.4, 0, 0.12, PAT.wet], col: (q, u, v) => blend(c1, gl, 0.25 + 0.65 * v), droop: 0.18, thk: 0.0032 });
         for (let j = 0; j < 6; j++) { const t = 0.22 + j * 0.13, b = put(add(p, norm(d), L * t)); b[1] -= 0.18 * t * t * L * k; for (const s of [-1, 1]) blade(mold, b, [0.5, s * 0.9 + 0.1, -0.35], [0.4, 0, 0.9], 0.02 * k * (1 - 0.45 * t), 0.0028 * k, { m: [0.4, 0, 0.35, PAT.wet], col: (q, u, v) => blend(c1, gl, 0.45 + 0.55 * v), thk: 0.0014 }); }

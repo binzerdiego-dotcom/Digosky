@@ -276,6 +276,7 @@ export function stationSolids() {
     { x: -hw + 1.4, z: H.z1 - 2.2, hw: 0.4, hd: 0.4, bottom: 0, top: 1.4 },
     { x: hw - 1.4, z: H.z1 - 1.6, hw: 0.75, hd: 0.55, bottom: 0, top: 1.0 },
     { x: -DECK + 3, z: 2.7, hw: 0.7, hd: 1.3, bottom: 0, top: 0.9 },
+    ...[-4, 4].map((x) => ({ x, z: H.z0 + 2.2, hw: 1.6, hd: 0.4, bottom: 0, top: 0.56 })),
     // Bar, Regal, Tanzfläche (19a)
     { x: BAR.x, z: BAR.z, hw: 0.36, hd: BAR.len / 2 + 0.1, bottom: 0, top: 1.12 },
     { x: H.x1 - 0.42, z: BAR.z, hw: 0.2, hd: BAR.len / 2 + 0.05, bottom: 0, top: 2.05 },

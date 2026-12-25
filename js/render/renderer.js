@@ -100,12 +100,13 @@ export function setAir(profile) {
 /* Ringe des Planeten (Radien in m); 0 = keine */
 export function setRings(inner, outer, opacity = 0.8) { ATMO.ring.set(inner, outer, opacity, inner > 0 ? 1 : 0); }
 
-/* ---------- Qualitätsstufen ---------- */
+/* ---------- Qualitätsstufen ----------
+   npc: [volle Figuren, Figuren mit vollem oder mittlerem Modell], der Rest ist fern (js/npc/crowd.js) */
 export const QUALITY = {
-  niedrig: { clouds: 0.25, label: 'Niedrig', pr: 1, shadow: 1024, shadowArea: 70, post: false, ao: false, grass: 0.35, terrainK: 1.6, terrainLevels: 14, terrainTiles: 150 },
-  mittel: { clouds: 0.33, label: 'Mittel', pr: 1, shadow: 2048, shadowArea: 90, post: false, ao: false, grass: 0.6, terrainK: 1.8, terrainLevels: 15, terrainTiles: 200 },
-  hoch: { clouds: 0.42, label: 'Hoch', pr: 1, shadow: 2048, shadowArea: 110, post: false, ao: false, grass: 0.85, terrainK: 2.0, terrainLevels: 16, terrainTiles: 260 },
-  ultra: { clouds: 0.5, label: 'Ultra', pr: 2, shadow: 4096, shadowArea: 130, post: true, ao: true, grass: 1, terrainK: 2.4, terrainLevels: 16, terrainTiles: 380 },
+  niedrig: { clouds: 0.25, label: 'Niedrig', pr: 1, shadow: 1024, shadowArea: 70, post: false, ao: false, grass: 0.35, terrainK: 1.6, terrainLevels: 14, terrainTiles: 150, npc: [3, 14] },
+  mittel: { clouds: 0.33, label: 'Mittel', pr: 1, shadow: 2048, shadowArea: 90, post: false, ao: false, grass: 0.6, terrainK: 1.8, terrainLevels: 15, terrainTiles: 200, npc: [6, 22] },
+  hoch: { clouds: 0.42, label: 'Hoch', pr: 1, shadow: 2048, shadowArea: 110, post: false, ao: false, grass: 0.85, terrainK: 2.0, terrainLevels: 16, terrainTiles: 260, npc: [9, 34] },
+  ultra: { clouds: 0.5, label: 'Ultra', pr: 2, shadow: 4096, shadowArea: 130, post: true, ao: true, grass: 1, terrainK: 2.4, terrainLevels: 16, terrainTiles: 380, npc: [14, 52] },
 };
 export const QUALITY_ORDER = ['niedrig', 'mittel', 'hoch', 'ultra'];
 export let quality = QUALITY.hoch;

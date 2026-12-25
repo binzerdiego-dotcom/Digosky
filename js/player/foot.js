@@ -10,6 +10,7 @@
    Geschwindigkeit, Blickrichtung und Kamera rechnen in diesem Rahmen – so läuft man einmal um den Planeten,
    ohne dass sich an den Polen oder auf der Unterseite etwas verdreht. */
 import * as THREE from 'three';
+import { bus } from '../core/bus.js';
 import { held, hit, twice, axis, look, steps, rumble } from '../core/input.js';
 import { toLocal, wpos, origin } from '../core/origin.js';
 import { camera } from '../render/renderer.js';
@@ -280,7 +281,8 @@ export function createFoot(scene, terrainRef, solids = () => [], blockers = () =
       if (moving) { p.hands = false; p.dance = false; }
       if (!p.grounded || p.crouch) p.dance = false;
     }
-    p.punchT = Math.max(0, p.punchT - dt);
+    const before = p.punchT; p.punchT = Math.max(0, p.punchT - dt);
+    if (before > 0.24 && p.punchT <= 0.24) bus.emit('player:punch', { p: p.wp, dir: new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw)).applyQuaternion(p.frame) });   // die Faust ist vorn (19b)
     const m = look(dt);
     p.camYaw -= m.dx * 0.0024;
     const fp = p.view === 'first';

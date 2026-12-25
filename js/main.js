@@ -1,20 +1,20 @@
 /* DigoSky – Einstieg. Verbindet Kern (Zustände, Schleife, Spielstand), Grafik, Welt, Spieler und Oberfläche. */
 import * as THREE from 'three';
-import { VERSION } from './core/version.js?v=4.35';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
+import { VERSION } from './core/version.js?v=4.36';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
 import { bus } from './core/bus.js';
 import { game, defineState, setState, setPaused, inGame, stateFixed, stateFrame } from './core/state.js';
 import { startLoop } from './core/loop.js';
 import { hashSeed, mixSeed } from './core/rng.js';
 import { origin, updateOrigin, setOrigin, toLocal } from './core/origin.js';
 import * as input from './core/input.js';
-import { initInput, pollInput, hit, label, endFrame, lockPointer, unlockPointer, locked, device, findConflicts, padDebug } from './core/input.js';
+import { initInput, pollInput, hit, label, endFrame, lockPointer, unlockPointer, locked, device, findConflicts, padDebug, rumble } from './core/input.js';
 import * as save from './core/save.js';
 import { renderer, scene, camera, canvas, followCamera, render, setQuality, setViewShift, setAltitude, setLocalUp, QUALITY, updateSky, setPlanet, setRings, setAir, setSunVisible, setIndoor } from './render/renderer.js';
 import { createDayCycle } from './world/daycycle.js';
 import { createTerrain, RADIUS } from './world/terrain.js';
 import { terrainProfile } from './world/planettypes.js';
 import { createWeather } from './world/weather.js';
-import { initAudio, updateAudio, thunder, setFlight, touchdown, gearSound, warnBeep, setJetpack, hammer, pickupSound, levelUp, coinSound, stepDone, missionSound, findSound, setMachineHum } from './audio/audio.js';
+import { initAudio, updateAudio, thunder, setFlight, touchdown, gearSound, warnBeep, setJetpack, hammer, punchSound, pickupSound, levelUp, coinSound, stepDone, missionSound, findSound, setMachineHum } from './audio/audio.js';
 import { createVegetation, vegetationTime } from './world/vegetation.js';
 import { createRocks, rocksTick } from './world/rocks.js';
 import { createMining } from './player/mining.js';
@@ -45,6 +45,7 @@ import { createHut, hutSpawn, HUT_LAST } from './world/hut.js';
 import { createStation } from './world/station.js';
 import { createFoot, frameAt } from './player/foot.js';
 import { createCrowd } from './npc/crowd.js';
+import { show20, show100 } from './npc/show.js';
 import { stationSpots, outpostSpots } from './npc/places.js';
 import { PLANET_AXIS } from './world/planetshape.js';
 import { createShip } from './player/ship.js';
@@ -137,8 +138,8 @@ function useTerrain(seed, planet = null, ref = HOME) {
   crash = startHere ? createCrash(scene, terrainRef.current, rocks, missions.crashState()) : null;
   stations = (planet?.stations || []).map((d) => createStation(scene, terrainRef.current, d));
   // Leute auf den Stationen und am Aussenposten (Prompt 19a), aus dem Seed des Ortes
-  for (const st of stations) crowd.add(st.def.name, stationSpots(st.place, mixSeed(seed, hashSeed(st.def.name))));
-  if (outpost) crowd.add('aussenposten', outpostSpots(outpost.place, mixSeed(seed, 19)));
+  for (const st of stations) crowd.add(st.def.name, stationSpots(st.place, mixSeed(seed, hashSeed(st.def.name))), { floor: st.floor, collide: st.collide });
+  if (outpost) crowd.add('aussenposten', outpostSpots(outpost.place, mixSeed(seed, 19), outpost.free), { floor: outpost.floor, collide: outpost.collide });
   grass.setQuality(QUALITY[gfxName()].grass);
   baseReady = true;
   baseCtl.attach(planet ? planetKey(ref) : null, startHere);          // Gebäude der Basis dieses Planeten (Prompt 16)
@@ -165,13 +166,12 @@ function applyGfx(name) {
 setQuality(gfxName());
 
 /* Leute (Prompt 19a): Gruppen auf Stationen und Aussenposten; gebaut wird, was in der Nähe ist */
-const crowd = createCrowd(scene, renderer, camera), crowdEye = { x: 0, y: 0, z: 0 }, crowdYou = { x: 0, y: 0, z: 0 }, crowdUp = new THREE.Vector3();
+const crowd = createCrowd(scene, renderer, camera), crowdEye = { x: 0, y: 0, z: 0 };
 function crowdTick(dt) {
   if (game.state === 'map' || game.state === 'hyper') return;
   crowdEye.x = camera.position.x + origin.x; crowdEye.y = camera.position.y + origin.y; crowdEye.z = camera.position.z + origin.z;
   const on = game.state === 'foot', p = foot.p.wp;
-  if (on) { const h = crowdUp.set(0, 1.62, 0).applyQuaternion(foot.p.frame); crowdYou.x = p.x + h.x; crowdYou.y = p.y + h.y; crowdYou.z = p.z + h.z; }
-  crowd.update(dt, crowdEye, on ? crowdYou : null);
+  crowd.update(dt, crowdEye, on ? p : null);
 }
 
 /* Tag und Nacht (Prompt 06a): Uhrzeit der Welt, Sonne, Sterne; Monde, Planeten, Kometen aus den Bahnen (Prompt 08) */
@@ -1236,7 +1236,7 @@ const stats = startLoop({
     if (hit('orbit') && hud.debugOn() && game.state === 'ship') toOrbit();
     if (hit('timeskip') && hud.debugOn()) { day.day += 1 / 24; day.update(); hud.toast('Test: Uhrzeit ' + day.clockAt(lastUp), 1.2); }
     if (hit('weather') && hud.debugOn()) hud.toast('Test: Wetter ' + weather.cycle(), 1.5);
-    if (hit('crowd') && hud.debugOn()) hud.toast(showCrowd() ? 'Test: 20 Leute · nochmals [F9] räumt sie weg' : 'Test: Leute weg', 2);
+    if (hit('crowd') && hud.debugOn()) { const n = showCrowd(); hud.toast(n ? `Test: ${n} Leute · nochmals [F9] ${n === 20 ? 'zeigt 100' : 'räumt sie weg'}` : 'Test: Leute weg', 2); }
     const t = performance.now() / 1000;
     grassTime(t); vegetationTime(t); rocksTick();
     stateFrame(dt, alpha);
@@ -1345,17 +1345,29 @@ function aimPhoto() {
   camera.lookAt(t);
   if (photo.fov && camera.fov !== photo.fov) { camera.fov = photo.fov; camera.updateProjectionMatrix(); }
 }
-/* Test (F9): 20 Leute vor der Figur aufstellen, am Boden oder auf dem Deck einer Station */
+/* Test (F9): Schau-Gruppe vor der Figur aufstellen, am Boden oder auf dem Deck einer Station: 20 Leute mit allen
+   Bewegungen → 100 Leute → wieder wegräumen. Gibt die Anzahl zurück. */
+let shown = 0;
 function showCrowd() {
-  const p = foot.p, t = terrainRef.current, st = stationAt(p.wp), yaw = p.camYaw + Math.PI, a = new THREE.Vector3(), d = [0, 0, 0];
-  return crowd.show((side, ahead) => {
-    a.set(Math.sin(yaw) * ahead + Math.cos(yaw) * side, 0, Math.cos(yaw) * ahead - Math.sin(yaw) * side).applyQuaternion(p.frame);
-    const w = { x: p.wp.x + a.x, y: p.wp.y + a.y, z: p.wp.z + a.z };
-    if (st) { w.y = st.deck.y + 0.01; return w; }
-    t.dirOf(w, d); t.surfacePoint(d[0], d[1], d[2], w, 0);
+  const p = foot.p, t = terrainRef.current, st = stationAt(p.wp), yaw = p.camYaw + Math.PI, a = new THREE.Vector3(), d = [0, 0, 0], q = p.frame.clone(), from = { ...p.wp };
+  shown = !crowd.groups.has('schau') ? 20 : shown === 20 ? 100 : 0;
+  if (!shown) { crowd.remove('schau'); return 0; }
+  const ground = (w, out) => { t.dirOf(w, d); return t.surfacePoint(d[0], d[1], d[2], out, 0); };
+  const at = (side, ahead) => {
+    a.set(Math.sin(yaw) * ahead + Math.cos(yaw) * side, 0, Math.cos(yaw) * ahead - Math.sin(yaw) * side).applyQuaternion(q);
+    const w = { x: from.x + a.x, y: from.y + a.y, z: from.z + a.z };
+    if (st) w.y += st.floor(w) ?? 0; else ground(w, w);
     return w;
-  }, p.frame, yaw, mixSeed(save.currentWorld()?.seed ?? 1, 1919));
+  };
+  const m = (shown === 20 ? show20 : show100)(at, yaw, q, mixSeed(save.currentWorld()?.seed ?? 1, 1919));
+  const g = {}, up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+  crowd.add('schau', m.spots, { q, props: m.props, collide: st?.collide, floor: st ? st.floor : (w) => { ground(w, g); return (g.x - w.x) * up.x + (g.y - w.y) * up.y + (g.z - w.z) * up.z; } });
+  return shown;
 }
+/* Leute für die F3-Anzeige: gebaut/alle, gezeichnet nah + mittel + fern, Rechenzeit je Bild */
+function crowdText() { const c = crowd.count(); return `Leute ${c.built}/${c.all} (${c.near}+${c.mid}+${c.far}) ${c.cpu.toFixed(1)} ms`; }
+/* Faustschlag der Spielfigur (19b): trifft, wer vor ihr steht */
+bus.on('player:punch', ({ p, dir }) => { if (crowd.punch(p, dir)) { punchSound(); rumble(0.7, 0.5, 120); } });
 /* Test: dist Meter in Blickrichtung über die Kugel springen (F4: 10 km) */
 function teleport(dist) {
   const isShip = game.state === 'ship', p = isShip ? ship.s.wp : foot.p.wp, t = terrainRef.current;
@@ -1401,7 +1413,7 @@ function debugText() {
     `FPS ${stats.fps.toFixed(0)} · Bild ${stats.frameMs.toFixed(1)} ms · Physik-Schritte ${stats.steps}`,
     `Zeichenaufrufe ${i.calls} · Dreiecke ${(i.triangles / 1000).toFixed(0)}k · Kacheln ${terrainRef.current.chunkCount()}/${terrainRef.current.tileTotal()} · Gelände ${(terrainRef.current.tileTris() / 1000).toFixed(0)}k · Gras ${grass.count()} · Blumen ${grass.flowers()}`,
     `Felsen ${rocks.count()} · Gesteine: ${rocks.kinds().join(', ')}`,
-    `Grafik ${QUALITY[gfxName()].label} · Leute ${crowd.count().built}/${crowd.count().all}`,
+    `Grafik ${QUALITY[gfxName()].label} · ${crowdText()}`,
     padDebug(),
     `Zustand ${game.state}${game.paused ? ' (Pause)' : ''}` + (game.state === 'ship' ? ` · Flugzone ${ship.s.zone} · Luft ${(ship.s.air * 100).toFixed(0)} % · Schweben ${(ship.s.hover * 100).toFixed(0)} % · Hitze ${(ship.s.heat * 100).toFixed(0)} % · Sinkrate ${ship.sink().toFixed(1)} m/s · Kamera ${ship.s.camMode}` : ''),
     `Welt-Position  x ${f.x.toFixed(2)}  y ${f.y.toFixed(2)}  z ${f.z.toFixed(2)}`,

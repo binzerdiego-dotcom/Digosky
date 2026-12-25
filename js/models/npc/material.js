@@ -1,4 +1,4 @@
-/* Das eine Material aller NPCs (Prompt 19a): Haut, Augen, Haare, Stoffe, Leder, Metall, Fell, Federn … in einem Shader.
+/* Das eine Material aller NPCs (Prompt 19a, Detailstufen 19b): Haut, Augen, Haare, Stoffe, Leder, Metall, Fell, Federn … in einem Shader.
    Welche Oberfläche ein Punkt hat, steht in der Ecke (aMat: Rauheit, Metall, Leuchten, Muster-Nummer), die Farbe
    ebenso. So ist jede Figur ein einziger Zeichenaufruf, und alle teilen sich einen Shader.
    Feine Muster (Gewebe, Poren, Strähnen, Pailletten) rechnet der Shader aus der Lage in Ruhehaltung – sie kleben am
@@ -6,6 +6,7 @@
    grenze), Haare glänzen quer zur Strähne, Stoffe haben einen weichen Rand. */
 import * as THREE from 'three';
 import { atlas } from './atlas.js';
+import { BONES } from './rig.js';
 
 const PARS = `
   varying vec4 vNpM; varying vec3 vNpP; varying vec2 vNpUv; varying vec3 vNpT;
@@ -126,21 +127,79 @@ const LIGHT = `
   #undef RE_Direct
   #define RE_Direct RE_Direct_Npc`;
 
-let mat = null;
-export function npcMaterial() {
-  if (mat) return mat;
-  mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 1, metalness: 0 });
+/* ---------- Detailstufen (Prompt 19b) ----------
+   Nahe Figuren sind einzelne SkinnedMesh, mittlere und ferne stehen zu Dutzenden in einem BatchedMesh (js/npc/batch.js).
+   Dort liest der Shader die Gelenke aus einer gemeinsamen Textur: eine Zeile je Person, drei Bildpunkte je Gelenk.
+   Überblendet wird mit einem Punktmuster: Jede Stufe zeichnet nur die Punkte zwischen vNpFade.x und vNpFade.y, zusammen
+   ergeben sie immer genau eine ganze Figur. */
+const N_BONES = BONES.length, FADE_V = 'varying vec2 vNpFade;\n';
+const FADE_F = `
+  { float npD = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (npD < vNpFade.x || npD >= vNpFade.y) discard; }`;
+const BATCH_PARS = `
+  uniform highp sampler2D uNpBones; attribute vec4 skinIndex; attribute vec4 skinWeight;
+  mat4 npBone(int row, float i) {
+    int x = int(i + 0.5) * 3;
+    vec4 a = texelFetch(uNpBones, ivec2(x, row), 0), b = texelFetch(uNpBones, ivec2(x + 1, row), 0), c = texelFetch(uNpBones, ivec2(x + 2, row), 0);
+    return mat4(a.x, b.x, c.x, 0.0, a.y, b.y, c.y, 0.0, a.z, b.z, c.z, 0.0, a.w, b.w, c.w, 1.0);
+  }`;
+const BATCH_MAIN = `#include <batching_vertex>
+  int npRow = int(getIndirectIndex(gl_DrawID) + 0.5);
+  mat4 npSkinM = skinWeight.x * npBone(npRow, skinIndex.x);
+  if (skinWeight.y > 0.0) npSkinM += skinWeight.y * npBone(npRow, skinIndex.y);
+  if (skinWeight.z > 0.0) npSkinM += skinWeight.z * npBone(npRow, skinIndex.z);
+  if (skinWeight.w > 0.0) npSkinM += skinWeight.w * npBone(npRow, skinIndex.w);`;
+const skinned = (v) => v.replace('#include <skinnormal_vertex>', 'objectNormal = mat3(npSkinM) * objectNormal;').replace('#include <skinning_vertex>', 'transformed = (npSkinM * vec4(transformed, 1.0)).xyz;');
+/* Oberfläche in der Ferne: Muster sind kleiner als ein Bildpunkt, es bleiben Farbe, Glanz und Leuchten */
+const BODY_FAR = `
+  {
+    int pat = int(floor(vNpM.w + 0.01)); vec3 col = diffuseColor.rgb;
+    roughnessFactor = clamp(vNpM.x, 0.05, 1.0); metalnessFactor = vNpM.y; float glow = vNpM.z;
+    if (pat == 1) { col *= 0.99; npSheen = 0.2; } else if (pat == 2 || pat == 13) { col *= 0.86; npSheen = 0.5; } else if (pat == 3 || pat == 10) npSkin = 1.0;
+    else if (pat == 4) { col *= 1.0; npHair = 1.0; npT = normalize(vNpT + 0.0001); } else if (pat == 6) { col *= 1.02; npSheen = 0.9; }
+    else if (pat == 7) { col *= 0.85; roughnessFactor += 0.12; } else if (pat == 8) { col = vec3(0.12); roughnessFactor = 0.12; metalnessFactor = 0.0; glow *= 0.2; }
+    else if (pat == 9) { vec4 t = texture2D(uNpAtlas, vNpUv); col = mix(col, t.rgb, t.a); glow *= t.a; } else if (pat == 11) col *= 0.98;
+    diffuseColor.rgb = col; totalEmissiveRadiance += col * glow;
+  }`;
+
+let near = null;
+function surface(kind, bones) {
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 1, metalness: 0 }), batch = kind !== 'nah';
   mat.emissive.set(0x000000);
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uNpAtlas = { value: atlas() };
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aMat; attribute vec4 aTan; varying vec4 vNpM; varying vec3 vNpP; varying vec2 vNpUv; varying vec3 vNpT;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvNpM = aMat; vNpP = position; vNpUv = uv; vec4 npTan = vec4(aTan.xyz, 0.0);\n#ifdef USE_SKINNING\nnpTan = skinMatrix * bindMatrix * npTan;\n#endif\nvNpT = normalMatrix * npTan.xyz;');
+    sh.uniforms.uNpAtlas = { value: atlas() }; if (batch) sh.uniforms.uNpBones = { value: bones };
+    let v = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 aMat; attribute vec4 aTan; varying vec4 vNpM; varying vec3 vNpP; varying vec2 vNpUv; varying vec3 vNpT;' + FADE_V)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vNpM = aMat; vNpP = position; vNpUv = uv; vec4 npTan = vec4(aTan.xyz, 0.0);
+        ${batch ? `npTan = batchingMatrix * npSkinM * npTan; vec4 npF = texelFetch(uNpBones, ivec2(${N_BONES * 3}, npRow), 0); vNpFade = ${kind === 'mittel' ? 'npF.xy' : 'vec2(npF.y, 2.0)'};` : `
+        #ifdef USE_SKINNING
+          npTan = skinMatrix * npTan; vNpFade = vec2(-1.0, getBoneMatrix(${N_BONES}.0)[0].x);
+        #else
+          vNpFade = vec2(-1.0, 2.0);
+        #endif`}
+        vNpT = normalMatrix * npTan.xyz;`);
+    if (batch) v = skinned(v.replace('#include <batching_pars_vertex>', '#include <batching_pars_vertex>' + BATCH_PARS).replace('#include <batching_vertex>', BATCH_MAIN));
+    sh.vertexShader = v;
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>')
       .replace('#include <lights_physical_pars_fragment>', PARS + '\n#include <lights_physical_pars_fragment>\n' + LIGHT)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + BODY);
+      .replace('#include <common>', '#include <common>\n' + FADE_V)
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + FADE_F)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + (kind === 'fern' ? BODY_FAR : BODY));
   };
-  mat.customProgramCacheKey = () => 'npc6';
+  mat.customProgramCacheKey = () => 'npc7' + kind;
   return mat;
+}
+/* Das Material der nahen Figuren (für alle dasselbe) */
+export const npcMaterial = () => (near ??= surface('nah'));
+/* Material für eine Sammelfigur: kind 'mittel' oder 'fern', bones = gemeinsame Gelenk-Textur */
+export const batchMaterial = (kind, bones) => surface(kind, bones);
+/* Schatten der Sammelfiguren */
+export function batchDepth(bones) {
+  const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uNpBones = { value: bones };
+    sh.vertexShader = skinned(sh.vertexShader.replace('#include <batching_pars_vertex>', '#include <batching_pars_vertex>' + BATCH_PARS).replace('#include <batching_vertex>', BATCH_MAIN));
+  };
+  m.customProgramCacheKey = () => 'npc7schatten';
+  return m;
 }

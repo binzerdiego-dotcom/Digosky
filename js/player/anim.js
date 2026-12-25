@@ -4,9 +4,7 @@
    gemischt, die weich zu ihrem Ziel laufen – so gehen alle Bewegungen fliessend ineinander über.
    Darüber liegen Teil-Bewegungen nur für einzelne Gelenke (Schlagen, Zielen mit dem Abbau-Laser, Telefonieren,
    Ergeben) und ein kurzes Einfedern beim Landen. Gehen, Rennen und Ducken teilen sich einen Schritt-Takt,
-   damit beim Mischen die Füsse im Gleichschritt bleiben. Gelenk-Regeln stehen in models/astronaut.js.
-   Die NPCs (models/npc/npc.js, ab Prompt 19a) haben dieselben Gelenke und benutzen denselben Mischer; eigene
-   Becken-Höhe, Finger und Lider bringen sie als hipY, setFingers() und setBlink() mit. */
+   damit beim Mischen die Füsse im Gleichschritt bleiben. Gelenk-Regeln stehen in models/astronaut.js. */
 import { HIP_Y } from '../models/astronaut.js';
 
 export const JOINTS = ['hips', 'spine', 'chest', 'neck', 'head', 'shL', 'elL', 'haL', 'shR', 'elR', 'haR', 'hipL', 'knL', 'anL', 'hipR', 'knR', 'anR'];
@@ -39,7 +37,7 @@ const CLIPS = {
     const shift = Math.sin(c.t * 0.37) * 0.035;          // Gewicht leicht verlagern
     set(o, 'hips', 0, Math.sin(c.t * 0.23) * 0.05, shift);
     leg(o, 'L', 0.02, 0.06, 0, 0.04 - shift); leg(o, 'R', 0.02, 0.06 + Math.max(0, shift) * 2, 0, 0.04 + shift);
-    set(o, 'neck', 0.02); set(o, 'head', Math.sin(c.t * 0.29) * 0.05, Math.sin(c.t * 0.31) * Math.sin(c.t * 0.13) * 0.45 * (1 - c.calm));
+    set(o, 'neck', 0.02); set(o, 'head', Math.sin(c.t * 0.29) * 0.05, Math.sin(c.t * 0.31) * Math.sin(c.t * 0.13) * 0.45);
     o[HY] = -0.008 + b * 0.004;
   },
   walk(o, c) {
@@ -203,39 +201,7 @@ const OVERLAYS = {
     set(o, 'shR', -0.15, 0, -1.45 - w); set(o, 'elR', 0, 0, -1.45); set(o, 'haR');
     o[FL] = o[FR] = 0;
   } },
-  /* Haltungen der NPCs mit Gerät in der Hand (Prompt 19a) */
-  staff: { joints: ARM_R, fingers: 'R', fn(o) {                      // Stab senkrecht neben sich
-    set(o, 'shR', -0.42, 0, -0.16); set(o, 'elR', -1.12); set(o, 'haR', -0.03, 0, 0.16);
-    o[FR] = 1.15;
-  } },
-  serve: { joints: ARM_R, fingers: 'R', fn(o, c) {                   // Glas vor sich halten
-    set(o, 'shR', -0.3 + Math.sin(c.t * 0.8) * 0.03, 0, -0.12); set(o, 'elR', -1.27, 0, 0.1); set(o, 'haR', 0, 0, 0.02);
-    o[FR] = 0.95;
-  } },
-  read: { joints: [...ARM_R, 'head'], fingers: 'R', fn(o, c) {       // aufs D-Phone schauen
-    set(o, 'shR', -0.5, 0.25, -0.02); set(o, 'elR', -1.62, 0, 0.35); set(o, 'haR', -0.1, -1.25, 0.1);
-    set(o, 'head', 0.36 + Math.sin(c.t * 0.7) * 0.03, -0.14 + Math.sin(c.t * 0.43) * 0.05, 0.03);
-    o[FR] = 0.7;
-  } },
-  tablet: { joints: [...ARMS, 'head'], fingers: 'LR', fn(o, c) {     // Tablet oder Klemmbrett lesen, rechte Hand tippt
-    const tap = Math.max(0, Math.sin(c.t * 2.3)) * Math.max(0, Math.sin(c.t * 0.5));
-    set(o, 'shL', -0.42, -0.2, 0.06); set(o, 'elL', -1.42, 0, -0.4); set(o, 'haL', -0.1, 1.2, 0);
-    set(o, 'shR', -0.4, 0.2, -0.08); set(o, 'elR', -1.5 + tap * 0.08, 0, 0.55); set(o, 'haR', 0.1 + tap * 0.15, -0.6, 0);
-    set(o, 'head', 0.3 + Math.sin(c.t * 0.6) * 0.03, 0.1 + Math.sin(c.t * 0.37) * 0.05);
-    o[FL] = 0.6; o[FR] = 0.55;
-  } },
-  clasp: { joints: ARMS, fingers: 'LR', fn(o) {                      // Hände vor dem Körper übereinander (Türsteher)
-    set(o, 'shL', -0.32, 0, 0.16); set(o, 'elL', -0.42, 0, -0.86); set(o, 'haL', 0, 0.3, 0);
-    set(o, 'shR', -0.4, 0, -0.16); set(o, 'elR', -0.42, 0, 0.86); set(o, 'haR', 0, -0.3, 0);
-    o[FL] = 0.5; o[FR] = 0.7;
-  } },
-  akimbo: { joints: ARMS, fingers: 'LR', fn(o) {                     // Hände in die Seiten
-    set(o, 'shL', 0.3, 0, 0.72); set(o, 'elL', -0.35, 0, -1.5); set(o, 'haL', 0, 0, -0.3);
-    set(o, 'shR', 0.3, 0, -0.72); set(o, 'elR', -0.35, 0, 1.5); set(o, 'haR', 0, 0, 0.3);
-    o[FL] = o[FR] = 0.55;
-  } },
 };
-export const OVERLAY_NAMES = Object.keys(OVERLAYS);
 
 /* ---------- Mischer ---------- */
 export function createAnimator(fig) {
@@ -244,7 +210,7 @@ export function createAnimator(fig) {
   const w = Object.fromEntries(CLIP_NAMES.map((n) => [n, n === 'idle' ? 1 : 0]));
   const ow = Object.fromEntries(Object.keys(OVERLAYS).map((n) => [n, 0]));
   const out = new Float32Array(SIZE), land = new Float32Array(SIZE);
-  const ctx = { t: 0, ph: 0, lean: 0, side: 0, punch: 0, aimPitch: 0, board: 0, calm: 0 };
+  const ctx = { t: 0, ph: 0, lean: 0, side: 0, punch: 0, aimPitch: 0, board: 0 };
   let blinkT = 2, blink = 0;
   // Landen: in die Knie federn
   leg(land, 'L', -0.35, 0.7, 0, 0); leg(land, 'R', -0.35, 0.7, 0, 0);
@@ -286,13 +252,12 @@ export function createAnimator(fig) {
     if ((blinkT -= dt) <= 0) { blink = 0.16; blinkT = 2 + Math.random() * 4; }
     blink = Math.max(0, blink - dt);
     const closed = blink > 0 ? Math.sin(blink / 0.16 * Math.PI) : 0;
-    if (fig.setBlink) fig.setBlink(closed); else for (const l of fig.lids) { l.scale.set(1, 0.28 + 0.72 * closed, 1); l.position.y = 0.095 + 0.0105 * (1 - closed); }
+    for (const l of fig.lids) { l.scale.set(1, 0.28 + 0.72 * closed, 1); l.position.y = 0.095 + 0.0105 * (1 - closed); }
   }
   function apply() {
     const B = fig.J;
     for (let j = 0; j < JOINTS.length; j++) B[JOINTS[j]].rotation.set(out[j * 3], out[j * 3 + 1], out[j * 3 + 2]);
-    B.hips.position.y = (fig.hipY ?? HIP_Y) + out[HY];
-    if (fig.setFingers) { fig.setFingers(out[FL], out[FR]); return; }
+    B.hips.position.y = HIP_Y + out[HY];
     fig.fingers.L.rotation.set(0, 0, -out[FL] * 1.3);
     fig.fingers.R.rotation.set(0, 0, out[FR] * 1.3);
   }

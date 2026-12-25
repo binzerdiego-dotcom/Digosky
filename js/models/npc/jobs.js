@@ -110,6 +110,7 @@ export const JOBS = {
       c.skin(); T.top({ y0: 1.0, off: 0.009, col: a, tight: true, loose: 0.6, neck: V(0.05, 0.5) }).collar({ type: 'rippe', col: shade(a, 0.8), off: 0.009, neck: V(0.05, 0.5) }).sleeves({ to: 1.17, off: 0.012, col: a, flare: 0.02, loose: 0.8 }).skirt({ y0: 0.4, y1: 1.05, off: 0.012, col: a, trim: b, hem: 0.07, flare: 0.1, folds: 10, fold: 0.014 }).belt({ col: 0x5a3820, h: 0.03, off: 0.021 });
       T.pants({ col: 0x2a2630, off: 0.003, loose: 0.1, to: 0.12, tuck: true }).shoes({ col: 0x5a3820, shaft: 0.24 }); g.necklace({ y: 1.38, off: 0.011, r: 0.003 }); if (!T.small) g.earrings(0xe6b84e);
     }
-    if (c.r2 > 0.62) g.phone('R'); else if (c.r2 > 0.4) g.bag('R', c.pick([0x7a4a2a, 0x2e4a4c, 0x8a3a3a])); if (c.r3 < 0.18) g.glasses({ round: true, lens: false, frame: c.pick([0x2a1c14, 0x8a2a2a, 0xc8a050]) });
+    const hold = c.dna.hold !== undefined ? c.dna.hold : c.r2 > 0.62 ? 'phone' : c.r2 > 0.4 ? 'bag' : null;
+    if (hold === 'phone') g.phone('R'); else if (hold === 'glass') g.glass('R', { col: c.pick([0xff8a3a, 0x4ad0ff, 0xc86aff, 0x8aff6a]) }); else if (hold === 'bag') g.bag('R', c.pick([0x7a4a2a, 0x2e4a4c, 0x8a3a3a])); if (c.r3 < 0.18) g.glasses({ round: true, lens: false, frame: c.pick([0x2a1c14, 0x8a2a2a, 0xc8a050]) });
   } },
 };

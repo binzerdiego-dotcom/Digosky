@@ -71,7 +71,7 @@ export const ACTIONS = [
   { id: 'orbit', label: 'Test: in den Orbit (mit F3, im Schiff)', group: 'Allgemein', states: SHIP, keys: ['F6'], pad: null },
   { id: 'timeskip', label: 'Test: Uhrzeit +1 Stunde (mit F3)', group: 'Allgemein', states: PLAY, keys: ['F7'], pad: null },
   { id: 'weather', label: 'Test: nächstes Wetter (mit F3)', group: 'Allgemein', states: PLAY, keys: ['F8'], pad: null },
-  { id: 'crowd', label: 'Test: 20 Leute aufstellen (mit F3, zu Fuss)', group: 'Allgemein', states: ['foot'], keys: ['F9'], pad: null },
+  { id: 'crowd', label: 'Test: Leute aufstellen (mit F3, zu Fuss)', group: 'Allgemein', states: ['foot'], keys: ['F9'], pad: null },
 ];
 const byId = new Map(ACTIONS.map((a) => [a.id, a]));
 const DEFAULTS = new Map(ACTIONS.map((a) => [a.id, { keys: [...a.keys], pad: a.pad }]));

@@ -156,6 +156,19 @@ export function rustle() {
   g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(0.22, now + 0.06); g.gain.setTargetAtTime(0, now + 0.25, 0.18);
   src.start(now, 0.7); src.stop(now + 1.2);
 }
+/* Faustschlag, der trifft: dumpfer Schlag und Rascheln von Stoff (19b) */
+export function punchSound() {
+  if (!ctx || !active) return;
+  const t = ctx.currentTime, o = ctx.createOscillator(), og = gain(0);
+  o.type = 'sine'; o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(52, t + 0.1);
+  o.connect(og); og.connect(master);
+  og.gain.setValueAtTime(0, t); og.gain.linearRampToValueAtTime(0.42, t + 0.004); og.gain.setTargetAtTime(0, t + 0.012, 0.04);
+  o.start(t); o.stop(t + 0.35);
+  const c = ctx.createBufferSource(), bp = filter('bandpass', 900, 0.9), cg = gain(0);
+  c.buffer = beds.white; c.connect(bp); bp.connect(cg); cg.connect(master);
+  cg.gain.setValueAtTime(0, t); cg.gain.linearRampToValueAtTime(0.2, t + 0.003); cg.gain.setTargetAtTime(0, t + 0.01, 0.035);
+  c.start(t, 0.7); c.stop(t + 0.3);
+}
 /* Hütte repariert (Prompt 14): ein paar dumpfe Hammerschläge auf Holz, danach ein heller Abschluss-Ton */
 export function hammer(n = 5) {
   if (!ctx || !active) return;

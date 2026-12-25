@@ -133,6 +133,13 @@ Stil in `css/style.css`, alle Farben und Masse als Variablen in `:root`.
   - Wache: Brustpanzer, Umhang, Leuchtstab, Helm mit Lichtband
   - Zivil: Pullover, Jacke, Kleid, Mantel und mehr in vielen Farben, mit Tasche, Kopfhörer oder D-Phone
 - **Kleidung** ist immer jugendfrei und passt zum Beruf. Alle NPCs sind erwachsen.
-- **Technik:** eine Figur = ein Netz = ein Zeichenaufruf; alle teilen sich ein Material. Neue Kleidung und Geräte kommen ins
+- **Bewegungen** (`js/npc/moves.js`): Jede Person hat ihre eigene Art (Haltung, Schrittlänge, Schwung) aus dem Seed. Füsse
+  bleiben beim Stehen und Gehen am Boden, Übergänge sind immer weich (`motion.js`), nichts springt. Neue Bewegungen sind
+  Grund-Bewegungen (`CLIPS`, ganzer Körper) oder Teil-Bewegungen (`OVERLAYS`, z. B. nur Arme) und nutzen `legTo`/`armTo`.
+- **Detailstufen:** nah volles Modell, mittel und fern je ein gemeinsamer Zeichenaufruf (`detail.js`, `js/npc/batch.js`). Beim
+  Überblenden dürfen sich Umriss, Farben und Haltung nicht sichtbar ändern.
+- **Technik:** eine Figur = ein Netz = ein Zeichenaufruf; alle teilen sich ein Material. Teile werden in kleinen Schritten
+  gebaut (`Mold.todo`), damit nichts ruckelt. Neue Kleidung und Geräte kommen ins
   gleiche Netz (`Mold`), nie als eigenes Mesh. Aussehen kommt immer aus dem Seed (`js/npc/cast.js`).
 - **Prüfen:** F3, dann F9: Aus 10 m Entfernung müssen alle Berufe erkennbar sein, und keine zwei Leute dürfen gleich aussehen.
+  Nochmals F9 zeigt 100 Leute; die F3-Anzeige nennt nah + mittel + fern und die Rechenzeit je Bild.

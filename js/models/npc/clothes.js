@@ -23,7 +23,8 @@ export class Tailor {
       return loose * (0.006 * noise(x * 2.6 + seed, y * 9, z * 2.6) + waist * 0.011 * ridge(x * 1.5 + y * 4 * x, y * 26 + seed, z * 1.5) + pit * 0.012 * ridge(x * 3 + y * 16, y * 17, z * 5 + seed) + 0.007 * noise(x * 4.4, y * 2.5, z * 4.4 + seed) * ss(1.2, 0.95, y));
     };
     const pt = (a, v, inner) => {
-      const y = mix(y0, y1 - neck(a), v < 0 ? 0 : v > 1 ? 1 : v), rim = inner ? -0.004 : 0, d = off + fold(a, y) + (flare ? flare(y, a) : 0) + rim + hang * ss(1.01, 0.93, y);
+      const y = mix(y0, y1 - neck(a), v < 0 ? 0 : v > 1 ? 1 : v), rim = inner ? -0.004 : 0; let d = off + fold(a, y) + (flare ? flare(y, a) : 0) + rim + hang * ss(1.01, 0.93, y);
+      if (hang && !o.tight) d = Math.max(d, 0.0185 * ss(1.09, 1.05, y));                 // lose Hemden liegen über dem Hosenbund
       const p = B.torso(a, y, Math.max(0.002, d)); if (v < 0) p[1] += 0.004; return p;
     };
     const c = (p, u, v) => { const q = typeof col === 'function' ? col(p, u, v) : col; return shade(q, 0.94 + 0.06 * v); };

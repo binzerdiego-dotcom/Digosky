@@ -57,7 +57,7 @@ export const M = {
 /* ---------- Gelenke ---------- */
 export const BONES = ['hips', 'spine', 'chest', 'neck', 'head', 'jaw', 'browL', 'browR', 'eyeL', 'eyeR', 'lidL', 'lidR',
   'shL', 'elL', 'haL', 'fiL', 'tiL', 'shR', 'elR', 'haR', 'fiR', 'tiR', 'hipL', 'knL', 'anL', 'hipR', 'knR', 'anR'];
-const PARENT = { spine: 'hips', chest: 'spine', neck: 'chest', head: 'neck', jaw: 'head', browL: 'head', browR: 'head', eyeL: 'head', eyeR: 'head', lidL: 'head', lidR: 'head',
+export const PARENT = { spine: 'hips', chest: 'spine', neck: 'chest', head: 'neck', jaw: 'head', browL: 'head', browR: 'head', eyeL: 'head', eyeR: 'head', lidL: 'head', lidR: 'head',
   shL: 'chest', elL: 'shL', haL: 'elL', fiL: 'haL', tiL: 'fiL', shR: 'chest', elR: 'shR', haR: 'elR', fiR: 'haR', tiR: 'fiR',
   hipL: 'hips', knL: 'hipL', anL: 'knL', hipR: 'hips', knR: 'hipR', anR: 'knR' };
 
@@ -81,18 +81,6 @@ export function joints(o = {}) {
   }
   return R;
 }
-/* Gelenk-Baum bauen */
-export function makeBones(R) {
-  const B = {};
-  for (const n of BONES) { const b = new THREE.Bone(); b.name = n; B[n] = b; }
-  for (const n of BONES) {
-    const p = PARENT[n], a = R[n], o = p ? R[p] : [0, 0, 0];
-    B[n].position.set(a[0] - o[0], a[1] - o[1], a[2] - o[2]);
-    if (p) B[p].add(B[n]);
-  }
-  return B;
-}
-
 /* ---------- Gewichte: aus der Lage in Ruhehaltung ---------- */
 export function weights(R) {
   const hipY = R.hipL[1], knY = R.knL[1], anY = R.anL[1], elY = R.elL[1], haY = R.haL[1], shX = R.shL[0];
@@ -110,11 +98,11 @@ export function weights(R) {
     const y = p[1], a = ss(hipY + 0.07, hipY - 0.07, y), k = ss(knY + 0.06, knY - 0.06, y), f = ss(anY + 0.05, anY - 0.01, y);
     return [['hips', 1 - a], ['hip' + s, a * (1 - k)], ['kn' + s, a * k * (1 - f)], ['an' + s, a * k * f]];
   };
-  /* Röcke, Mäntel, Schürzen: oben Becken, unten folgen sie beiden Beinen */
+  /* Röcke, Mäntel, Schürzen: oben Becken, darunter liegen sie auf den Oberschenkeln (auch im Sitzen), ab dem Knie hängen sie */
   const skirt = (p) => {
     const y = p[1]; if (y > hipY + 0.06) return torso(p);
-    const a = ss(hipY + 0.06, hipY - 0.3, y) * 0.72, l = ss(-0.1, 0.1, p[0]), k = ss(knY + 0.1, knY - 0.2, y) * 0.3;
-    return [['hips', 1 - a], ['hipL', a * l * (1 - k)], ['hipR', a * (1 - l) * (1 - k)], [l > 0.5 ? 'knL' : 'knR', a * k]];
+    const d = 0.13 * ss(0.01, -0.07, p[2]), a = ss(hipY + 0.07 - d, hipY - 0.1 - d, y) * 0.97, l = ss(-0.085, 0.085, p[0]), k = ss(knY + 0.08, knY - 0.1, y) * 0.6;
+    return [['hips', 1 - a], ['hipL', a * l * (1 - k)], ['hipR', a * (1 - l) * (1 - k)], ['knL', a * l * k], ['knR', a * (1 - l) * k]];
   };
   /* Haare: am Kopf fest, lange Strähnen legen sich auf Hals und Schultern */
   const hair = (p) => {
@@ -130,9 +118,18 @@ export function weights(R) {
 export class Mold {
   constructor() {
     this.pos = []; this.nor = []; this.col = []; this.mat = []; this.uv = []; this.tan = []; this.si = []; this.sw = []; this.idx = [];
+    this.parts = [];                                            // Verzeichnis der Teile, für die einfacheren Detailstufen (detail.js)
     this.id = Object.fromEntries(BONES.map((n, i) => [n, i]));
     this.fine = 1;                                              // Feinheit der Netze (Detailstufen ab Prompt 19b)
+    this.todo = null;                                           // Liste → Teile erst in drain() bauen, in kleinen Schritten
   }
+  /* Ein Teil bauen: sofort oder (mit todo) später Stück für Stück, damit das Spiel beim Bauen einer Figur nicht ruckelt */
+  #run(steps) { if (this.todo) this.todo.push(steps); else while (!steps.next().done); }
+  *drain() { const l = this.todo.splice(0); for (const s of l) { yield* s; yield; if (this.todo.length) yield* this.drain(); } }
+  /* eigene Vorarbeit in Schritten (Generator), z. B. Wege für viele Strähnen */
+  prepare(steps) { this.#run(steps); }
+  grid(nu, nv, fn, o = {}) { this.#run(this.#grid(nu, nv, fn, o)); }
+  add(geo, o = {}) { this.#run(this.#add(geo, o)); }
   get count() { return this.pos.length / 3; }
   #weight(w, p, u, v) {
     let l = typeof w === 'string' ? [[w, 1]] : typeof w === 'function' ? w(p, u, v) : w;
@@ -144,9 +141,9 @@ export class Mold {
   }
   /* Fläche aus einem Raster: fn(u, v) → [x, y, z] mit u, v in 0..1. wrap: in u rundum geschlossen.
      o: col (Farbe oder fn(p, u, v)), m (Oberfläche oder fn), w (Gelenk, Liste oder fn(p, u, v)), uv (fn), nrm (eigene Normalen), flip */
-  grid(nu, nv, fn, o = {}) {
-    const wrap = o.wrap ?? true, base = this.count, W = nu + 1, P = new Array(W * (nv + 1));
-    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) P[j * W + i] = wrap && i === nu ? P[j * W] : fn(i / nu, j / nv, i, j);
+  *#grid(nu, nv, fn, o) {
+    const wrap = o.wrap ?? true, base = this.count, W = nu + 1, P = new Array(W * (nv + 1)); let work = 0;
+    for (let j = 0; j <= nv; j++) { for (let i = 0; i <= nu; i++) P[j * W + i] = wrap && i === nu ? P[j * W] : fn(i / nu, j / nv, i, j); if ((work += W) > 120) { work = 0; yield; } }
     const at = (i, j) => P[clamp(j, 0, nv) * W + (wrap ? (i + nu) % nu : clamp(i, 0, nu))];
     const N = new Array(P.length);
     let out = 0;
@@ -169,7 +166,7 @@ export class Mold {
       const s = [0, 0, 0]; for (let i = 0; i < nu; i++) { const n = N[k * W + i]; if (n) { s[0] += n[0]; s[1] += n[1]; s[2] += n[2]; } }
       const l = Math.hypot(...s) || 1; for (let i = 0; i <= nu; i++) N[j * W + i] = [s[0] / l, s[1] / l, s[2] / l];
     }
-    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+    for (let j = 0; j <= nv; j++) { if ((work += W) > 120) { work = 0; yield; } for (let i = 0; i <= nu; i++) {
       const u = i / nu, v = j / nv, p = P[j * W + i], q = N[j * W + i] || [0, 1, 0], n = o.nrm ? o.nrm(p, u, v) : [q[0] * sign, q[1] * sign, q[2] * sign];
       this.pos.push(p[0], p[1], p[2]); this.nor.push(n[0], n[1], n[2]);
       const c = rgb(typeof o.col === 'function' ? o.col(p, u, v, n) : o.col ?? 0xffffff); this.col.push(c[0], c[1], c[2]);
@@ -177,12 +174,13 @@ export class Mold {
       const t = o.uv ? o.uv(u, v, p) : [u, v]; this.uv.push(t[0], t[1]);
       const h0 = at(i, j - 1), h1 = at(i, j + 1), hx = h1[0] - h0[0], hy = h1[1] - h0[1], hz = h1[2] - h0[2], hl = Math.hypot(hx, hy, hz) || 1; this.tan.push(hx / hl * 127, hy / hl * 127, hz / hl * 127, 0);
       this.#weight(o.w, p, u, v);
-    }
+    } }
+    const i0 = this.idx.length;
     for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
       const a = base + j * W + i, b = a + 1, c = a + W, d = c + 1;
       if (sign > 0) this.idx.push(a, b, c, b, d, c); else this.idx.push(a, c, b, b, c, d);
     }
-    return base;
+    this.parts.push({ a: base, n: P.length, nu, nv, s: sign, i0, i1: this.idx.length });
   }
   /* Strähne / Band entlang eines Wegs: path = [[x,y,z], …], up = Richtung nach aussen je Punkt, wid(v) = halbe Breite,
      thk(v) = halbe Dicke. Flacher, linsenförmiger Querschnitt, uv.x in Metern (für die Strähnen im Shader). */
@@ -199,7 +197,7 @@ export class Mold {
     }, { m: M.hair, uv: (u, v) => [seed + Math.cos(u * Math.PI * 2) * 0.5 * wid(0.4) * 2, v], ...o });
   }
   /* Starres Teil (aus render/shapes.js) an ein Gelenk oder mit Gewichten; at: Lage, rot: Drehung (XYZ), sc: Massstab */
-  add(geo, o = {}) {
+  *#add(geo, o) {
     const base = this.count, g = geo, P = g.attributes.position, N = g.attributes.normal, T = g.attributes.uv;
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...(o.rot || [0, 0, 0]))), at = o.at || [0, 0, 0];
     const sc = o.sc == null ? [1, 1, 1] : Array.isArray(o.sc) ? o.sc : [o.sc, o.sc, o.sc], a = new THREE.Vector3(), n = new THREE.Vector3();
@@ -218,9 +216,9 @@ export class Mold {
       this.#weight(o.w, p, 0, 0);
     }
     const mirror = m0 && m0.determinant() < 0, I = g.index;
-    const cnt = I ? I.count : P.count, id = (k) => base + (I ? I.getX(k) : k);
+    const cnt = I ? I.count : P.count, id = (k) => base + (I ? I.getX(k) : k), i0 = this.idx.length;
     for (let k = 0; k < cnt; k += 3) if (mirror) this.idx.push(id(k), id(k + 2), id(k + 1)); else this.idx.push(id(k), id(k + 1), id(k + 2));
-    return base;
+    this.parts.push({ a: base, n: P.count, nu: 0, nv: 0, s: 1, i0, i1: this.idx.length });
   }
   /* Alles ab Ecke `from` spiegeln (x → −x) und L-Gelenke gegen R-Gelenke tauschen */
   mirror(from, idxFrom) {
@@ -231,10 +229,14 @@ export class Mold {
       for (let k = 0; k < 4; k++) { this.tan.push(k ? this.tan[i * 4 + k] : -this.tan[i * 4]); this.mat.push(this.mat[i * 4 + k]); this.si.push(sw[this.si[i * 4 + k]]); this.sw.push(this.sw[i * 4 + k]); }
     }
     const e = this.idx.length;
+    for (const p of [...this.parts]) if (p.a >= from) this.parts.push({ ...p, a: p.a + d, s: -p.s, i0: p.i0 + e - idxFrom, i1: p.i1 + e - idxFrom });
     for (let k = idxFrom; k < e; k += 3) this.idx.push(this.idx[k] + d, this.idx[k + 2] + d, this.idx[k + 1] + d);
   }
   /* Beidseitig bauen: fill baut die linke Seite, rechts entsteht gespiegelt */
-  both(fill) { const a = this.count, b = this.idx.length; fill(); this.mirror(a, b); }
+  both(fill) {
+    const m = this, at = [0, 0];
+    m.#run((function* () { at[0] = m.count; at[1] = m.idx.length; })()); fill(); m.#run((function* () { m.mirror(at[0], at[1]); })());
+  }
 
   geometry() {
     const g = new THREE.BufferGeometry(), f = (a, n) => new THREE.BufferAttribute(new Float32Array(a), n);

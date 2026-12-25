@@ -53,18 +53,17 @@ export function front(f, x, y, z0 = 0.2) {
 export function headMesh(mold, S, at, k, o) {
   const half = Math.round(30 * mold.fine), nu = half * 2, a1 = Math.round(16 * mold.fine), a2 = Math.round(27 * mold.fine), a3 = Math.round(17 * mold.fine), nv = a1 + a2 + a3;
   const f = S.f, C = S.C, th = (j) => (j < a1 ? j / a1 * 0.3 : j < a1 + a2 ? 0.3 + (j - a1) / a2 * 0.95 : 1.25 + (j - a1 - a2) / a3 * (Math.PI - 1.25));
-  const row = [], L = [];
-  for (let j = 0; j <= nv; j++) {
-    const t = th(j), st = Math.sin(t), ct = Math.cos(t); row.length = 0;
+  const L = [], ring = (j) => {                                 // ein Ring um die Nase, erst wenn er gebraucht wird
+    const t = th(j), st = Math.sin(t), ct = Math.cos(t), row = [];
     for (let i = 0; i <= half; i++) {
       const a = -Math.PI / 2 + i / half * Math.PI, d = [Math.cos(a) * st, Math.sin(a) * st, ct], r = castOut(f, C, d, S.bottom);
       row.push([C[0] + d[0] * r, C[1] + d[1] * r, C[2] + d[2] * r]);
     }
-    L.push(row.slice());
-  }
+    return row;
+  };
   const local = (p) => [(p[0] - at[0]) / k, (p[1] - at[1]) / k, (p[2] - at[2]) / k];
   mold.grid(nu, nv, (u, v, i, j) => {
-    const q = i <= half ? L[j][i] : L[j][nu - i], s = i <= half ? 1 : -1;
+    const l = (L[j] ??= ring(j)), q = i <= half ? l[i] : l[nu - i], s = i <= half ? 1 : -1;
     return [q[0] * s * k + at[0], q[1] * k + at[1], q[2] * k + at[2]];
   }, {
     w: (p) => o.w(p, local(p)), m: typeof o.m === 'function' ? (p) => o.m(local(p)) : o.m, uv: o.uv && ((u, v, p) => o.uv(u, v, local(p))),
