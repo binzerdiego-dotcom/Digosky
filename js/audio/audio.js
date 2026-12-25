@@ -254,6 +254,24 @@ export function setFlight(st, dt = 0) {
   F.cg.gain.setTargetAtTime(heat * (0.04 + crackle * 0.1), now, 0.03);
 }
 
+/* ---------- Verkehr (Prompt 21) ----------
+   Das nächste fremde Schiff: Rauschen und Brummen, Tonhöhe steigt beim Näherkommen und fällt danach. Dazu das Martinshorn
+   der Space Police. level, sir 0..1, pitch um 1, pan −1..1 */
+let traf = null;
+function makeTraffic() {
+  const o1 = ctx.createOscillator(), n = ctx.createBufferSource(), bp = filter('bandpass', 700, 0.7), lp = filter('lowpass', 420, 0.9), ng = gain(0.8), g = gain(0), pan = ctx.createStereoPanner(), si = ctx.createOscillator(), sf = filter('bandpass', 900, 0.8), sg = gain(0);
+  o1.type = 'sawtooth'; o1.frequency.value = 62; o1.connect(lp); lp.connect(g); n.buffer = beds.white; n.loop = true; n.connect(bp); bp.connect(ng); ng.connect(g); g.connect(pan); pan.connect(master);
+  si.type = 'square'; si.connect(sf); sf.connect(sg); sg.connect(pan); o1.start(); n.start(0, 0.7); si.start();
+  traf = { o1, bp, lp, g, pan, si, sg, t: 0 };
+}
+export function setTraffic(level, pitch = 1, pan = 0, sir = 0, dt = 0) {
+  if (!ctx || !beds) return;
+  if (!traf) { if (level < 0.01 && sir < 0.01) return; makeTraffic(); }
+  const now = ctx.currentTime, F = traf; F.t += dt;
+  F.g.gain.setTargetAtTime(level * 0.3, now, 0.12); F.o1.frequency.setTargetAtTime(62 * pitch, now, 0.1); F.bp.frequency.setTargetAtTime(500 + 900 * level * pitch, now, 0.1); F.lp.frequency.setTargetAtTime(260 + 420 * level, now, 0.1);
+  F.pan.pan.setTargetAtTime(pan, now, 0.08); F.si.frequency.setTargetAtTime((F.t % 1.3 < 0.65 ? 587 : 440) * pitch, now, 0.012); F.sg.gain.setTargetAtTime(sir * 0.045, now, 0.1);
+}
+
 /* ---------- Landen (Prompt 09b) ---------- */
 /* Aufsetzen: dumpfer Schlag, bei harten Landungen dazu Knirschen von Metall; Wasser klatscht */
 export function touchdown(k = 0.3, kind = 'fest') {
@@ -496,7 +514,9 @@ export function npcVoice(v, o) {
   // zwei Resonanzen formen den Vokal, dazu etwas vom rohen Ton
   const f1 = filter('bandpass', 600, rock ? 3 : 5), f2 = filter('bandpass', 1500, rock ? 4 : 8), g2 = gain(bird ? 0.9 : 0.55), raw = gain(bell ? 0.32 : bird ? 0.16 : water ? 0.22 : 0.035);
   osc.connect(env); env.connect(f1); env.connect(f2); env.connect(raw); f2.connect(g2);
-  f1.connect(out); g2.connect(out); raw.connect(out); out.connect(pan); pan.connect(master);
+  f1.connect(out); g2.connect(out); raw.connect(out); pan.connect(master);
+  // über Funk (Prompt 21): schmales Band wie aus einem kleinen Lautsprecher
+  if (o.radio) { const hp = filter('highpass', 520, 0.7), lp = filter('lowpass', 2600, 1.1); out.connect(hp); hp.connect(lp); lp.connect(pan); } else out.connect(pan);
   const more = [];
   if (bell) { const o2 = ctx.createOscillator(), g = gain(0.35); o2.type = 'sine'; o2.frequency.value = base * 2.76; o2.connect(g); g.connect(env); more.push(o2); }
   if (water || o.tone === 'angst') { const l = ctx.createOscillator(), g = gain(base * (water ? 0.05 : 0.035)); l.frequency.value = water ? 9 : 13; l.connect(g); g.connect(osc.frequency); more.push(l); }

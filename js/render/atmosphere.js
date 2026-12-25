@@ -55,6 +55,7 @@ const v3 = () => new THREE.Vector3(), v4 = () => new THREE.Vector4();
 const arr = (n, f) => Array.from({ length: n }, f);
 export const MAX_DISCS = 8, MAX_POINTS = 8, MAX_COMETS = 2;
 export const SKYB = {
+  soil: { value: new THREE.Vector3(0.045, 0.06, 0.07) },      // Farbe hinter Ritzen im Gelände (setAir in renderer.js)
   n: { value: 0 },
   dir: { value: arr(MAX_DISCS, v3) },      // Richtung (Welt)
   geo: { value: arr(MAX_DISCS, v4) },      // Winkel-Radius, Art, Seed, Drehung
@@ -143,6 +144,8 @@ vec2 apSphere(vec3 o, vec3 d, float r) {
   float h = sqrt((r - pq) * (r + pq));
   return vec2(-b - h, -b + h);
 }
+// Liegt die Kugel vor der Kamera? (vorbei: x = 1e20 > y)
+bool apHit(vec2 t) { return t.x > 0.0 && t.x < t.y; }
 
 // Chapman-Näherung (C. Schüler): optische Tiefe bis ins All, in Vielfachen von Skalenhöhe × Dichte am Punkt
 float apChap(float x, float mu) {
@@ -308,7 +311,7 @@ uniform vec3 uBAtm[8]; uniform vec4 uBPar[8]; uniform vec3 uBAxis[8]; uniform ve
 uniform vec3 uPtDir[8]; uniform vec3 uPtCol[8];
 uniform vec3 uCHead[2]; uniform vec3 uCIon[2]; uniform vec3 uCDust[2]; uniform vec4 uCPar[2];
 uniform vec4 uCHere; uniform vec3 uCHereIon; uniform vec3 uCHereDust;
-uniform vec4 uBelt; uniform vec4 uSun; uniform vec4 uGas; uniform vec3 uGasC1; uniform vec3 uGasC2; uniform vec3 uGasC3;
+uniform vec3 uSoil; uniform vec4 uBelt; uniform vec4 uSun; uniform vec4 uGas; uniform vec3 uGasC1; uniform vec3 uGasC2; uniform vec3 uGasC3;
 uniform float uTime; uniform float uPx; uniform float uBodyGain;
 varying vec3 vDir;
 
@@ -383,9 +386,9 @@ vec4 bodyColor(int i, vec3 d) {
   float a = length(cross(d, C));
   float px = uPx;                               // Winkel eines Bildpunkts
   vec2 hs = apSphere(o, d, s);
-  bool hit = hs.x > 0.0 || a < s;
+  bool ball = apHit(hs);
   vec3 ax = uBAxis[i];
-  vec3 n = hs.x > 0.0 ? (o + d * hs.x) / s : normalize(d - C * dot(d, C));
+  vec3 n = ball ? (o + d * hs.x) / s : normalize(d - C * dot(d, C));
   float cover = clamp((s - a) / px + 0.5, 0.0, 1.0);    // weicher Rand (Kantenglättung)
   vec4 res = vec4(0.0);
   float kind = G.y, seed = G.z;
@@ -435,7 +438,7 @@ vec4 bodyColor(int i, vec3 d) {
     }
     // Ringschatten auf der Kugel
     vec4 R = uBRing[i];
-    if (R.w > 0.5 && hs.x > 0.0) {
+    if (R.w > 0.5 && ball) {
       vec3 ph = o + d * hs.x;
       float t2 = -dot(ph, ax) / dot(sunD, ax);
       if (t2 > 0.0) { float rr = length(ph + sunD * t2) / s; if (rr > R.x && rr < R.y) alb *= 1.0 - R.z * 0.6; }
@@ -459,14 +462,14 @@ vec4 bodyColor(int i, vec3 d) {
   if (R.w > 0.5) {
     float dn = dot(d, ax);
     float tr = -dot(o, ax) / dn;
-    if (tr > 0.0 && (hs.x <= 0.0 || tr < hs.x)) {
+    if (tr > 0.0 && (!ball || tr < hs.x)) {
       vec3 pr = o + d * tr;
       float rr = length(pr) / s;
       if (rr > R.x && rr < R.y) {
         float f = (rr - R.x) / (R.y - R.x);
         float bands = 0.55 + 0.45 * sin(f * 61.0 + seed) * sin(f * 23.0 + 1.0) + 0.3 * vnoise(vec3(f * 180.0, seed, 0.0));
         float al = R.z * clamp(bands, 0.0, 1.0) * smoothstep(0.0, 0.05, f) * (1.0 - smoothstep(0.9, 1.0, f));
-        float shadow = apSphere(pr, sunD, s).x > 0.0 ? 0.04 : 1.0;
+        float shadow = apHit(apSphere(pr, sunD, s)) ? 0.04 : 1.0;
         float side = abs(dot(sunD, ax));       // flach beleuchtete Ringe sind dunkler
         vec3 rc = uBRingC[i] * shadow * (0.25 + 0.75 * sqrt(side));
         res.rgb = mix(res.rgb, rc, al);
@@ -501,7 +504,7 @@ void main() {
   vec3 L = vec3(0.0), T = vec3(1.0), Lc = vec3(0.0), Tc = vec3(1.0);
   vec2 ta = apSphere(o, d, uAtmo.top);
   vec2 tg = apSphere(o, d, uAtmo.radius);
-  bool ground = tg.x > 0.0;
+  bool ground = apHit(tg);
   float r0 = length(o);
   float camAlt = r0 - uAtmo.radius;
 
@@ -517,7 +520,7 @@ void main() {
   if (ground) {
     vec3 ph = o + d * tg.x, nh = normalize(ph);
     float mu = dot(nh, uAtmo.sunDir);
-    vec3 alb = vec3(0.045, 0.06, 0.07);
+    vec3 alb = uSoil;
     // Auf einer Gasriesen-Plattform: unten liegen die Wolkenbänder des Riesen (Prompt 08)
     if (uGas.x > 0.5) alb = gasSurface(nh, uAxis, uGasC1, uGasC2, uGasC3, vec4(uGas.z, uGas.w, 0.0, 0.0), uGas.y) * 0.9;
     bg = alb * uAtmo.sunE * 0.318 * max(mu, 0.0) * apLightT(uAtmo.radius + 10.0, mu) + uAtmo.night * 0.5;
@@ -611,7 +614,7 @@ void main() {
         float alpha = uRing.z * clamp(bands, 0.0, 1.0) * smoothstep(0.0, 0.05, f) * (1.0 - smoothstep(0.9, 1.0, f));
         // Schatten des Planeten auf den Ringen
         vec2 sh = apSphere(pr, uAtmo.sunDir, uAtmo.radius);
-        float lit = sh.x > 0.0 ? 0.03 : 1.0;
+        float lit = apHit(sh) ? 0.03 : 1.0;
         vec3 rc = vec3(0.86, 0.8, 0.7) * uAtmo.sunE * 0.16 * lit;
         bg = mix(bg, rc, alpha);
       }
@@ -646,7 +649,7 @@ function skyMaterial(defines) {
       uPtDir: SKYB.ptDir, uPtCol: SKYB.ptCol,
       uCHead: SKYB.cHead, uCIon: SKYB.cIon, uCDust: SKYB.cDust, uCPar: SKYB.cPar,
       uCHere: SKYB.here, uCHereIon: SKYB.hereIon, uCHereDust: SKYB.hereDust,
-      uBelt: SKYB.belt, uSun: SKYB.sun, uGas: SKYB.gas, uGasC1: SKYB.gasC1, uGasC2: SKYB.gasC2, uGasC3: SKYB.gasC3,
+      uSoil: SKYB.soil, uBelt: SKYB.belt, uSun: SKYB.sun, uGas: SKYB.gas, uGasC1: SKYB.gasC1, uGasC2: SKYB.gasC2, uGasC3: SKYB.gasC3,
       uTime: SKYB.time, uPx: SKYB.px, uBodyGain: SKYB.gain,
     },
     defines,

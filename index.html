@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DigoSky Beta 4.38</title>
+<title>DigoSky Beta 4.39</title>
 <link rel="preload" href="fonts/Nunito-Variable.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=4.38">
+<link rel="stylesheet" href="css/style.css?v=4.39">
 <script type="importmap">
 { "imports": { "three": "./lib/three/three.module.js", "three/addons/": "./lib/three/addons/" } }
 </script>
@@ -72,6 +72,8 @@
   <div id="bubbles" aria-live="polite"></div>
   <div id="hud-hint" class="glass" hidden></div>
   <!-- Gesprächsrad (Prompt 20b) -->
+  <!-- Schiffe anfunken (Prompt 21): Ecken um das Ziel, daneben Name, Entfernung und Taste -->
+  <div id="hud-hail" hidden><i class="ha-box"><i></i><i></i><i></i><i></i></i><span class="ha-txt"><b id="ha-name"></b><small id="ha-sub"></small><span class="ha-ask"><kbd id="ha-key"></kbd> Anfunken</span></span></div>
   <div id="wheel" hidden>
     <div class="wh-head glass">
       <span id="wh-face"></span>
@@ -411,7 +413,7 @@
      im Browser-Speicher; sonst mischt der Browser alte und neue Module und das Spiel startet nicht). Die Liste der
      Module ergibt sich aus den import-Zeilen, ab main.js. Danach erst das Spiel laden. -->
 <script type="module">
-const V = '4.38';
+const V = '4.39';
 const seen = new Set();
 const deps = /(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]|new URL\(\s*['"](\.{1,2}\/[^'"]+)['"]/g;
 async function fresh(url) {

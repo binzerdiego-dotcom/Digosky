@@ -1,11 +1,11 @@
 /* Zentraler Spielzustand als Zustandsmaschine.
    Genau ein Zustand ist aktiv. Jeder Zustand meldet sich mit enter/exit/fixed/frame an.
    Zustände: menu, foot (zu Fuss), vehicle (Fahrzeug), ship (Schiff fliegen), station,
-   map (Karte), hyper (Hyperraum), dialog (Gespräch mit einer Person, das Spiel läuft weiter). Pause ist kein eigener Zustand, sondern ein Schalter,
+   map (Karte), hyper (Hyperraum), dialog (Gespräch mit einer Person, das Spiel läuft weiter), hail (Funkgespräch im Flug). Pause ist kein eigener Zustand, sondern ein Schalter,
    damit nach der Pause genau dort weitergemacht wird. */
 import { bus } from './bus.js';
 
-export const STATES = ['menu', 'foot', 'build', 'vehicle', 'ship', 'station', 'map', 'hyper', 'dialog'];
+export const STATES = ['menu', 'foot', 'build', 'vehicle', 'ship', 'station', 'map', 'hyper', 'dialog', 'hail'];
 
 const defs = {};
 export const game = {

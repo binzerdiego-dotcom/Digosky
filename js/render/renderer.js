@@ -86,6 +86,8 @@ export function setPlanet(center, radius, axis) {
 let airDensity = 1;
 const hemiDay = new THREE.Color(0xcfe3ff);
 export function setAir(profile) {
+  // Ritzen zwischen Gelände-Kacheln: auf trockenen Welten Erde statt Meer
+  SKYB.soil.value.set(...(profile.colors && profile.liquid !== 'water' ? profile.colors.dirt.map((c) => c * 0.42) : [0.045, 0.06, 0.07]));
   const a = profile.air;
   ATMO.betaR.set(a.betaR[0], a.betaR[1], a.betaR[2]);
   ATMO.betaM = a.betaM;

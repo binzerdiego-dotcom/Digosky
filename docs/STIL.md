@@ -162,3 +162,25 @@ Stil in `css/style.css`, alle Farben und Masse als Variablen in `:root`.
   gleiche Netz (`Mold`), nie als eigenes Mesh. Aussehen kommt immer aus dem Seed (`js/npc/cast.js`).
 - **Prüfen:** F3, dann F9: Aus 10 m Entfernung müssen alle Berufe erkennbar sein, und keine zwei Leute dürfen gleich aussehen.
   Nochmals F9 zeigt 100 Leute; die F3-Anzeige nennt nah + mittel + fern und die Rechenzeit je Bild.
+
+## 11. Schiffe und Verkehr
+
+- **Baukasten** (`js/models/ships/kit.js`): Ein Schiff ist ein einziges Netz aus weichen Bauteilen (`body()` aus Querschnitten,
+  Flügel, Triebwerke, Fahrwerk, Lichter). Farbe, Lack, Metall und Muster stehen in den Ecken, alle Schiffe teilen sich ein
+  Material. Neue Schiffe bekommen keine eigenen Meshes, Texturen oder Lampen.
+- **Typen** muss man am Umriss erkennen, auch weit weg und nachts:
+  - Jäger: schmal, Doppelleitwerk, zwei Triebwerke
+  - Shuttle: gedrungen, grosse Frontscheibe, Fensterreihe
+  - Frachter: lang, bunte Container in der Mitte
+  - Space Police: weiss-blau mit Karoband und Lichtbalken
+  - Luxusjacht: lang und weiss, viele Fenster, goldene Linien, Ringleitwerk
+  - Bergbauschiff: gelb-orange, Greifarme, Bohrstrahl, Erzmulde
+  - Gleiter: schweben tief über Land, Lastengleiter tragen Kisten
+- **Lackierung, Name und Pilot** kommen aus dem Seed (`js/traffic/fleet.js`). Gleicher Seed = gleiches Schiff.
+- **Lichter:** links rot, rechts grün, hinten weiss, dazu Blitzlicht und Landescheinwerfer. Blaulicht nur bei der Space Police.
+- **Flug:** Schiffe legen sich in Kurven, bremsen vor der Landung, fahren das Fahrwerk aus und weichen dem Spieler aus. Nichts
+  taucht in Sichtweite auf: Schiffe kommen aus der Ferne, aus einem Sprung oder von einem Landefeld.
+- **Funk:** links das Bild der Pilotin mit Text, rechts das Gesprächsrad. Sprüche kurz halten, Schimpfen bleibt jugendfrei.
+- **Detailstufen:** nah volles Modell (Umkreis etwa 12 × Schiffsradius + 40 m), dann einfaches Modell, dann Lichtpunkt.
+- **Prüfen:** Frachtdeck einer Raumstation, Himmel bei Tag und Nacht, Orbit und ein Aussenposten auf einem Asteroiden. Die
+  F3-Anzeige nennt nah, mittel, Punkte und die Rechenzeit je Bild.

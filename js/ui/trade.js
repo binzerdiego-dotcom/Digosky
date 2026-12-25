@@ -34,7 +34,7 @@ function buyRows() {
     const one = c >= g.price && (g.drink || g.left > 0), five = !g.drink && g.left >= 5 && c >= g.price * 5;
     return `<div class="trade-row">
       ${g.drink ? `<span class="tr-drink" style="--c:${g.color}"></span>` : resourceIcon(g.id, 34)}
-      <span class="tr-name"><b>${g.drink ? g.name : RESOURCES[g.id].name}</b><small>${g.drink ? g.about : g.left ? `noch ${num(g.left)} am Stand` : 'ausverkauft'} · ${num(g.price)} <i class="coin-s"></i>${g.drink ? '' : ' je Stück'}</small></span>
+      <span class="tr-name"><b>${g.drink ? g.name : RESOURCES[g.id].name}</b><small>${g.drink ? g.about : g.left ? `noch ${num(g.left)} ${shop.where || 'am Stand'}` : 'ausverkauft'} · ${num(g.price)} <i class="coin-s"></i>${g.drink ? '' : ' je Stück'}</small></span>
       ${g.drink ? '' : `<button class="btn sm" data-buy="${i}" data-n="5" ${five ? '' : 'disabled'}>5 kaufen</button>`}
       <button class="btn sm primary" data-buy="${i}" data-n="1" ${one ? '' : 'disabled'}>${g.drink ? 'Trinken' : '1 kaufen'}</button>
     </div>`;

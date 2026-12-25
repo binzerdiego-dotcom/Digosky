@@ -245,8 +245,8 @@ export function buildStation(kind = 'orbital', name = 'Station') {
     // Gas-Sammeltrichter mit Leitung nach unten
     add(lathe([[0.8, -36], [1.0, -34], [1.0, -20], [3.5, -17], [3.0, -16]], 32), metal, 0, 0, 0);
     add(lathe([[0, -40], [4.5, -38], [1.1, -35.5], [0, -35.5]], 32), accent, 0, 0, 0);
-    // Seitliche Andockarme für Frachter
-    for (const s of [-1, 1]) {
+    // Andockarm für Frachter (auf der anderen Seite liegt seit Prompt 21 das Frachtdeck, trafficdeck.js)
+    for (const s of [-1]) {
       add(roundedBox(14, 1.4, 2.4, 0.4), trim, s * (DECK + 6), -0.9, -10);
       add(softCylinder(1.6, 2.2, 0.3, 24).rotateZ(Math.PI / 2), accent, s * (DECK + 13.5), -0.9, -10);
       const lt = add(new THREE.SphereGeometry(0.25, 12, 8), MAT.glow(0xffb040, 6).clone(), s * (DECK + 14.7), -0.2, -10);

@@ -13,9 +13,9 @@ import { game } from './state.js';
 import { settings, saveSettings } from './save.js';
 
 /* ---------- Aktionen ---------- */
-const FOOT = ['foot'], SHIP = ['ship'], PLAY = ['foot', 'ship', 'vehicle', 'station', 'build', 'dialog'], ANY = ['*'];
+const FOOT = ['foot'], SHIP = ['ship'], PLAY = ['foot', 'ship', 'vehicle', 'station', 'build', 'dialog', 'hail'], ANY = ['*'];
 /* Bauen (Prompt 16) ist ein eigener Zustand: laufen und umsehen geht weiter, die übrigen Tasten bauen */
-const WALK = ['foot', 'build'], BUILD = ['build'], TALK = ['dialog'];
+const WALK = ['foot', 'build'], BUILD = ['build'], TALK = ['dialog', 'hail'];
 
 /* pad: 'B7' = Knopf 7 (Standard-Belegung), 'A1-' = Achse 1 in Minus-Richtung. Sticks: A0/A1 links, A2/A3 rechts. */
 export const ACTIONS = [
@@ -65,7 +65,7 @@ export const ACTIONS = [
 
   // Beide
   { id: 'camera', label: 'Kamera: Ich-Sicht bzw. Cockpit / Verfolger', group: 'Allgemein', states: ['foot', 'ship', 'build'], keys: ['KeyV'], pad: 'B11' },
-  { id: 'interact', label: 'Interagieren / Ein- und Aussteigen', group: 'Allgemein', states: ['foot', 'ship'], keys: ['KeyE'], pad: 'B2' },
+  { id: 'interact', label: 'Interagieren / Einsteigen / Schiff anfunken', group: 'Allgemein', states: ['foot', 'ship'], keys: ['KeyE'], pad: 'B2' },
   { id: 'log', label: 'Logbuch', group: 'Allgemein', states: ['foot', 'ship', 'build'], keys: ['KeyJ'], pad: null },
   { id: 'map', label: 'Sternenkarte', group: 'Allgemein', states: ['foot', 'ship', 'map'], keys: ['KeyM'], pad: 'B8' },
   { id: 'zoomIn', label: 'Kamera näher', group: 'Allgemein', states: ['foot', 'ship', 'build'], keys: ['WheelUp'], pad: 'B12' },

@@ -1,6 +1,6 @@
 /* DigoSky – Einstieg. Verbindet Kern (Zustände, Schleife, Spielstand), Grafik, Welt, Spieler und Oberfläche. */
 import * as THREE from 'three';
-import { VERSION } from './core/version.js?v=4.38';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
+import { VERSION } from './core/version.js?v=4.39';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
 import { bus } from './core/bus.js';
 import { game, defineState, setState, setPaused, inGame, stateFixed, stateFrame } from './core/state.js';
 import { startLoop } from './core/loop.js';
@@ -14,7 +14,7 @@ import { createDayCycle } from './world/daycycle.js';
 import { createTerrain, RADIUS } from './world/terrain.js';
 import { terrainProfile } from './world/planettypes.js';
 import { createWeather } from './world/weather.js';
-import { initAudio, updateAudio, thunder, setFlight, touchdown, gearSound, warnBeep, setJetpack, hammer, punchSound, pickupSound, levelUp, coinSound, stepDone, missionSound, findSound, setMachineHum, npcVoice } from './audio/audio.js';
+import { initAudio, updateAudio, thunder, setFlight, touchdown, gearSound, warnBeep, setJetpack, hammer, punchSound, pickupSound, levelUp, coinSound, stepDone, missionSound, findSound, setMachineHum, setTraffic, npcVoice } from './audio/audio.js';
 import { createVegetation, vegetationTime } from './world/vegetation.js';
 import { createRocks, rocksTick } from './world/rocks.js';
 import { createMining } from './player/mining.js';
@@ -37,12 +37,16 @@ import { createRuins } from './world/ruins.js';
 import { createCrash } from './world/crash.js';
 import { createMissions } from './player/missions.js';
 import { createDiscoveries, KINDS as FINDS } from './player/discoveries.js';
-import { radioSay, radioTick, radioClear } from './ui/radio.js';
+import { radioSay, radioTick, radioClear, radioNow, radioResume, radioFace, radioBusy } from './ui/radio.js';
 import { openTalk, initTalk } from './ui/talk.js';
 import { openLogbook, openJobs, initLogbook } from './ui/logbook.js';
 import { createOutpost, outpostSite, outpostDist } from './world/outpost.js';
 import { createHut, hutSpawn, HUT_LAST } from './world/hut.js';
 import { createStation } from './world/station.js';
+import { createTraffic } from './traffic/traffic.js';
+import { createHail } from './player/hail.js';
+import { createPilotView } from './ui/pilotview.js';
+import { hideShipMark } from './ui/shipmark.js';
 import { createFoot, frameAt } from './player/foot.js';
 import { createCrowd } from './npc/crowd.js';
 import { show20, show100 } from './npc/show.js';
@@ -122,7 +126,7 @@ function useTerrain(seed, planet = null, ref = HOME) {
   if (terrainKey === key && terrainRef.current) return;
   terrainRef.current?.clear(); veg?.dispose(); rocks?.dispose(); grass?.dispose(); ruins?.dispose(); outpost?.dispose(); hut?.dispose(); crash?.dispose();
   for (const st of stations) st.dispose();
-  stations = []; social?.reset(); crowd.clear();
+  stations = []; social?.reset(); hail?.reset(); crowd.clear();
   // Aussehen der Erde nur für die Erde des Heimatsystems; auf dem Startplaneten der Welt steht die Hütte,
   // in der Menü-Welt (ohne Planet) der Aussenposten mit dem Schiff
   const earthLook = !planet || isHome(ref), startHere = !!planet && isStart(ref), home = !planet || startHere;
@@ -161,6 +165,8 @@ function useTerrain(seed, planet = null, ref = HOME) {
   beltRocks.setBelt(planet?.type === 'asteroid' ? g.getSystem(sysRef.system).belt || null : null);
   cometJets.setHost(terrainRef.current, planet?.type === 'komet', seed);
   weather.setPlanet(seed, planet, { clouds: profile.clouds, air: profile.air.density });
+  // Schiffsverkehr (Prompt 21): Häfen, Überflüge und Orbit dieses Körpers
+  traffic.setWorld({ body: planet || findBody(g, HOME), bodies: systemBodies(g.getSystem(sysRef.system)), terrain: terrainRef.current, seed, stations, outpost, mining, sky: skyBodies, air: profile.air.density > 0 ? 1 : 0, time: Math.round(day.day * 1440) });
   terrainKey = key;
 }
 
@@ -181,7 +187,46 @@ function crowdTick(dt) {
   const on = game.state === 'foot' || game.state === 'dialog', p = foot.p.wp;
   outpost?.update(dt, on ? p : null, day.hourAt(UP_START));          // Schiebetür der Schleuse
   crowd.update(dt, crowdEye, on ? p : null, day.hourAt(UP_START), social.me());
-  bubbleTick(dt, crowd.talking(talkers), camera, on ? foot.head(headW) : crowdEye, social.partner, game.paused || !inGame() || game.state === 'ship' || !!photo?.clean);
+  bubbleTick(dt, crowd.talking(talkers), camera, on ? foot.head(headW) : crowdEye, social.partner, game.paused || !inGame() || inFlight() || !!photo?.clean);
+}
+/* Schiffsverkehr (Prompt 21): Flugpläne laufen immer weiter, gezeichnet wird, was in der Nähe ist */
+const traffic = createTraffic(scene, renderer, camera), trafficCtx = { eye: crowdEye, focus: null, vel: null, ship: null, foot: null, flying: false, alt: 0 }, STILL = { x: 0, y: 0, z: 0 };
+function trafficTick(dt) {
+  if (game.state === 'hyper' || !terrainRef.current) return;
+  const c = trafficCtx, s = ship.s, flying = inFlight() || (game.state === 'map' && mapReturn === 'ship');
+  crowdEye.x = camera.position.x + origin.x; crowdEye.y = camera.position.y + origin.y; crowdEye.z = camera.position.z + origin.z;
+  c.focus = game.state === 'menu' ? menuCam.focus : flying ? s.wp : foot.p.wp;
+  c.vel = flying && !s.grounded ? s.vel : STILL; c.flying = flying && !s.grounded && game.state !== 'map';
+  c.ship = shipOwned || game.state === 'menu' ? s : null; c.foot = game.state === 'foot' || game.state === 'dialog' ? foot.p.wp : null;
+  c.alt = terrainRef.current.altitude(c.focus);
+  traffic.update(dt, c);
+  if (c.flying && dt > 0) { const bump = traffic.collide(s); if (bump) shipBump(bump); }
+  if (game.state !== 'map') traffic.render();
+  trafficSound(dt, c); pilotView.tick();
+  if (dt > 0 && (viewT -= dt) < 0) { viewT = 1e9; pilotView.warm(); }        // Bild im Funk: Shader früh vorbereiten
+}
+/* Im Schiff unterwegs (auch während eines Funkgesprächs) */
+const inFlight = () => game.state === 'ship' || game.state === 'hail';
+const pilotView = createPilotView(renderer), bumpN = new THREE.Vector3();
+let viewT = 9, hail = null;
+/* Mit einem anderen Schiff zusammengestossen: Schaden nach Aufprall-Tempo (m/s) */
+function shipBump(v) {
+  const dmg = Math.min(0.3, Math.max(0, v - 5) * 0.006);
+  ship.s.hull = Math.max(0.05, ship.s.hull - dmg); ship.s.shake = Math.min(3, 0.6 + v * 0.05);
+  touchdown(Math.min(1, 0.3 + v / 50), 'fest'); rumble(Math.min(1, 0.4 + v / 60), 0.8, 260);
+  if (dmg > 0.01) hud.toast(`Zusammenstoss! Rumpf −${Math.round(dmg * 100)} %`, 2.2);
+}
+/* Klang des nächsten fahrenden Schiffs: Rauschen im Vorbeiflug, Tonhöhe nach Annäherung, Blaulicht als Zweiklang */
+function trafficSound(dt, c) {
+  let best = null, top = 0;
+  if (dt > 0 && inGame() && game.state !== 'map') for (const a of traffic.list()) {
+    const reach = 90 + a.S.r * 26, k = (0.12 + Math.min(1.2, a.thrust)) * Math.max(0, 1 - a.d / reach) ** 1.6 * (a.S.low ? 0.4 : 1); if (a.speed < 5000 && k > top) { top = k; best = a; }
+  }
+  if (!best) { setTraffic(0, 1, 0, 0, dt); return; }
+  const a = best, d = Math.max(1, a.d), near = ((a.w.x - c.vel.x) * (c.eye.x - a.p.x) + (a.w.y - c.vel.y) * (c.eye.y - a.p.y) + (a.w.z - c.vel.z) * (c.eye.z - a.p.z)) / d;
+  toLocal(a.p, bumpN).applyMatrix4(camera.matrixWorldInverse);
+  const air = game.state === 'foot' || game.state === 'dialog' ? 1 : 0.55;             // im Cockpit gedämpft
+  setTraffic(Math.min(1, top) * air, Math.max(0.7, Math.min(1.5, 1 + near / 340)) * (a.S.r > 12 ? 0.6 : 1), Math.max(-0.9, Math.min(0.9, bumpN.x / d)), traffic.siren() * air, dt);
 }
 const talkers = [], headW = { x: 0, y: 0, z: 0 };
 /* Steht das Schiff nicht auf dem Landefeld, gehen die Leute darum herum (nav.block) */
@@ -251,6 +296,12 @@ useTerrain(hashSeed('DigoSky Menü'));
 const NO_SOLIDS = [];
 const solidMix = [];
 function solidsNear(p) {
+  const fix = solidsAt(p), ships = traffic.solids(p);       // gelandete Schiffe (Prompt 21)
+  if (!ships.length) return fix;
+  trafficMix.length = 0; trafficMix.push(...fix, ...ships); return trafficMix;
+}
+const trafficMix = [];
+function solidsAt(p) {
   if (outpost && outpostDist(terrainRef.current, p) < 60) return outpost.solids;
   const cs = crash?.solidsNear(p);           // Wrack, Spuren, Höhle (Prompt 18)
   if (cs) return cs;
@@ -324,7 +375,7 @@ function padsHere() {
 }
 let repairMsg = 0;
 function padTick(dt) {
-  const s = ship.s, flying = game.state === 'ship';
+  const s = ship.s, flying = inFlight();
   if (!shipOwned) { for (const pd of padsHere()) pd.padLights.update(dt, 'idle', 1e9); return; }
   for (const pd of padsHere()) {
     const d = pd.padDist(s.wp), on = s.grounded && pd.onPad(s.wp);
@@ -830,7 +881,7 @@ function openInv() {
 
 defineState('ship', {
   enter(data) { ship.model.visible = true; if (!data?.keepCam) ship.resetCam(); gearWarnT = 0; deckOf = null; },
-  exit() { hud.showShip(false); hud.showLanding(null); reentry.hide(); setFlight({ on: false }); ship.frame(0, false); },
+  exit(to) { if (to !== 'hail') hideShipMark(); hud.showShip(false); hud.showLanding(null); reentry.hide(); setFlight({ on: false }); ship.frame(0, false); },
   fixed(dt) { ship.fixed(dt, true); },
   frame(dt) {
     beginFrame(ship.focus(), dt);
@@ -869,6 +920,10 @@ defineState('ship', {
     if (hit('hyper')) { startJump(); return; }
     if (hit('log')) { openLog(); return; }
     if (hit('map')) { setState('map'); return; }
+    // Schiffe anfunken (Prompt 21)
+    const talkTo = hail.look(dt, !ex && !tutorial.active() && s.heat < 0.3 && ship.altitude() > 45);     // beim Landen nicht
+    hail.chatter(dt, !tutorial.active() && !radioBusy());
+    if (talkTo && hit('interact')) { hail.begin(talkTo); return; }
     if (ex && hit('interact')) {
       startCamBlend();
       placeBesideShip();
@@ -878,6 +933,33 @@ defineState('ship', {
   },
 });
 let gearWarnT = 0, landShowT = 0;
+
+/* ---------- Funkgespräch mit einem Schiff (Prompt 21) ----------
+   Die Libelle fliegt von selbst neben dem anderen Schiff her; Rad und Folgen in js/player/hail.js. */
+defineState('hail', {
+  enter() { ship.model.visible = true; hud.setHint(''); document.body.classList.add('hailing'); },
+  exit() { hail.end(false); document.body.classList.remove('hailing'); hud.showShip(false); setFlight({ on: false }); ship.frame(0, false); },
+  fixed(dt) { hail.fly(dt); },
+  frame(dt) {
+    beginFrame(ship.focus(), dt);
+    ship.frame(dt, true, true);
+    const s = ship.s;
+    foot.seated(dt, s, s.camMode !== 'cockpit');
+    setFlight({ on: dt > 0, thrust: s.thrust, speed: ship.speed(), air: s.air, heat: 0 }, dt);
+    hud.showShip(true, { kmh: ship.speed() * 3.6, alt: ship.altitude(), zone: s.zone, heat: 0 });
+    hud.setHull(s.hull);
+    shipEffects(dt, true);
+    storyTick(dt);
+    if (game.state === 'hail') hail.frame(dt);
+  },
+});
+hail = createHail({
+  traffic, ship, camera, K, view: pilotView, terrain: () => terrainRef.current, day: () => day.day, now: () => save.currentWorld()?.playTime ?? 0,
+  radio: { say: radioSay, now: radioNow, face: radioFace, busy: radioBusy, resume: radioResume }, voice: npcVoice, toast: (t, s) => hud.toast(t, s),
+  enter: () => setState('hail'), leave: () => { if (game.state === 'hail') setState('ship', { keepCam: true }); },
+  trade: (shop, back) => openWindow((v, closed) => openTrade(sell, () => { closed(); back(); }, v), shop),
+  sounds: { coins: coinSound, step: stepDone },
+});
 
 /* Sternenkarte: Galaxie der aktuellen Welt (aus ihrem Seed, erst beim ersten Öffnen erzeugt).
    Solange sie offen ist, steht die Welt still und das 3D-Bild wird nicht gezeichnet. */
@@ -1047,7 +1129,7 @@ function beginFrame(focusW, dt) {
   const stn = stationAt(focusW);
   let nearAlt = stn ? Math.min(alt, Math.abs(focusW.y - stn.deck.y)) : alt;
   // Cockpit (09a): Armaturenbrett und Kanzelbogen sind keinen Meter weit weg → Nahebene höchstens 0,5 m
-  if (game.state === 'ship' && ship.s.camMode === 'cockpit') nearAlt = Math.min(nearAlt, 250);
+  if (inFlight() && ship.s.camMode === 'cockpit') nearAlt = Math.min(nearAlt, 250);
   setAltitude(alt, Math.sqrt(Math.max(0, ra * ra - R * R)), nearAlt);
   const high = alt > 2500, grassOff = alt > 50;      // Gras reicht nur ~40 m weit: von weiter oben nicht sichtbar
   let force = false;
@@ -1097,7 +1179,7 @@ function stashRemoved() {
 }
 function collect() {
   if (game.state === 'menu') return null;
-  const mode = game.state === 'map' ? mapReturn : game.state === 'hyper' ? 'ship' : game.state;
+  const mode = game.state === 'map' ? mapReturn : game.state === 'hyper' || game.state === 'hail' ? 'ship' : game.state;
   stashRemoved();
   return { planet: { ...here }, start: { ...startRef }, mode: mode === 'ship' ? 'ship' : 'foot', foot: foot.serialize(), ship: shipOwned ? ship.serialize() : null,
     shipOwned, hut: camp.stage, camp: camp.serialize(), base: baseCtl.serialize(), prog: serializeProgress(), tut: tutorial.serialize(), mis: missions.serialize(), disc: finds.serialize(), time: day.day,
@@ -1215,7 +1297,7 @@ function play(id) {
   baseCtl.restore(d, w.updated);
   restoreProgress(d?.prog);
   tutorial.restore(d);
-  missions.restore(d); finds.restore(d?.disc); radioClear(); forgetAll(); social.forget();
+  missions.restore(d); finds.restore(d?.disc); radioClear(); forgetAll(); social.forget(); hail.forget();
   removedAll = d?.removed && typeof d.removed === 'object' ? d.removed : {};
   restoreInventory(d?.inv);
   waypoint = d?.wp && Number.isFinite(d.wp.system) && typeof d.wp.name === 'string' ? d.wp : null;
@@ -1251,7 +1333,7 @@ function play(id) {
 
 function quitToMenu() {
   save.saveNow('menü');
-  const f = game.state === 'ship' ? ship.focus() : foot.focus();
+  const f = inFlight() ? ship.focus() : foot.focus();
   if (Math.hypot(f.x, f.z) < 15000 && Math.abs(f.y) < 3000) {
     // nahe am Start („oben“ ≈ +Y): das Menü zeigt die Stelle, wo man aufgehört hat
     menuCam.focus = { x: f.x, y: f.y, z: f.z };
@@ -1336,6 +1418,7 @@ const stats = startLoop({
     mining.tick(game.paused ? 0 : dt, origin);
     if (inGame() && !game.paused) { stationTick(dt); padTick(dt); }
     crowdTick(game.paused ? 0 : dt);
+    trafficTick(game.paused ? 0 : dt);
     if (game.state !== 'map') particles.update(game.paused ? 0 : dt, camera, renderer.domElement.height);
     updateWaypoint();
     if (game.state !== 'map') {
@@ -1492,14 +1575,19 @@ function placeText(f) {
   const h = t.heightDir(d[0], d[1], d[2]), fromStart = Math.acos(Math.min(1, d[1])) * t.radius / 1000;
   return `Breite ${lat.toFixed(2)}° · Länge ${lon.toFixed(2)}° · Boden ${h.toFixed(0)} m ü. M. · über Grund ${t.altitude(f).toFixed(1)} m · ${fromStart.toFixed(1)} km vom Start`;
 }
+function trafficText() {
+  const t = traffic.info(), n = traffic.list().reduce((a, b) => (a && a.d < b.d ? a : b), null);
+  return `Verkehr: ${t.all} Schiffe (${t.nah} nah, ${t.mittel} mittel, ${t.punkte} Lichtpunkte) · ${t.cpu.toFixed(2)} ms` + (n ? ` · nächstes: ${n.S.name} „${n.ship.name}“, ${n.f.from} → ${n.f.to}, ${n.tag}, ${(n.d / 1000).toFixed(2)} km` : '');
+}
 function debugText() {
-  const f = game.state === 'ship' || game.state === 'hyper' || (game.state === 'map' && mapReturn === 'ship') ? ship.focus() : game.state === 'menu' ? menuCam.focus : foot.focus();
+  const f = inFlight() || game.state === 'hyper' || (game.state === 'map' && mapReturn === 'ship') ? ship.focus() : game.state === 'menu' ? menuCam.focus : foot.focus();
   const i = renderer.info.render, w = save.currentWorld();
   return [
     `FPS ${stats.fps.toFixed(0)} · Bild ${stats.frameMs.toFixed(1)} ms · Physik-Schritte ${stats.steps}`,
     `Zeichenaufrufe ${i.calls} · Dreiecke ${(i.triangles / 1000).toFixed(0)}k · Kacheln ${terrainRef.current.chunkCount()}/${terrainRef.current.tileTotal()} · Gelände ${(terrainRef.current.tileTris() / 1000).toFixed(0)}k · Gras ${grass.count()} · Blumen ${grass.flowers()}`,
     `Felsen ${rocks.count()} · Gesteine: ${rocks.kinds().join(', ')}`,
     `Grafik ${QUALITY[gfxName()].label} · ${crowdText()}`,
+    trafficText(),
     padDebug(),
     `Zustand ${game.state}${game.paused ? ' (Pause)' : ''}` + (game.state === 'ship' ? ` · Flugzone ${ship.s.zone} · Luft ${(ship.s.air * 100).toFixed(0)} % · Schweben ${(ship.s.hover * 100).toFixed(0)} % · Hitze ${(ship.s.heat * 100).toFixed(0)} % · Sinkrate ${ship.sink().toFixed(1)} m/s · Kamera ${ship.s.camMode}` : ''),
     `Welt-Position  x ${f.x.toFixed(2)}  y ${f.y.toFixed(2)}  z ${f.z.toFixed(2)}`,
@@ -1514,6 +1602,6 @@ function debugText() {
   ].join('\n');
 }
 
-if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, teleport, stats, setPaused, setState, pauseGame, setJumpTarget, startJump, play, save, here: () => here, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, rocks: () => rocks, mining, hut: () => hut, crash: () => crash, camp, tutorial, missions, finds, crowd, social, showCrowd, stations: () => stations, base: baseCtl, openBuild, hutStage: (n) => { if (n != null) { camp.st.stage = n; camp.apply(); } return camp.stage; }, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy(), day, setRings, render, weather, skyBodies, setWaypoint: (w) => setWaypoint(w), photo: (p) => { photo = p; if (!p) { camera.fov = 62; camera.updateProjectionMatrix(); } } };
+if (new URLSearchParams(location.search).has('dev')) window.DS = { game, renderer, scene, camera, ship, foot, teleport, stats, setPaused, setState, pauseGame, setJumpTarget, startJump, play, save, here: () => here, QUALITY, applyGfx, terrain: terrainRef, input, veg: () => veg, rocks: () => rocks, mining, hut: () => hut, crash: () => crash, camp, tutorial, missions, finds, crowd, social, showCrowd, stations: () => stations, traffic, hail, pilotView, base: baseCtl, openBuild, hutStage: (n) => { if (n != null) { camp.st.stage = n; camp.apply(); } return camp.stage; }, grass: () => grass, ruins: () => ruins, outpost: () => outpost, galaxy: () => worldGalaxy(), day, setRings, render, weather, skyBodies, setWaypoint: (w) => setWaypoint(w), photo: (p) => { photo = p; if (!p) { camera.fov = 62; camera.updateProjectionMatrix(); } } };
 
 bus.on('saveError', () => hud.toast('Speichern fehlgeschlagen – Browser-Speicher voll?', 4));

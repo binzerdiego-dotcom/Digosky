@@ -9,6 +9,7 @@ import { bake } from '../render/shapes.js';
 import { disposeTree } from '../render/materials.js';
 import { buildStation, stationSolids, DECK, PAD, HALL, FLOOR } from '../models/station.js';
 import { furnish, lifeSolids, LIFE } from '../models/stationlife.js';
+import { buildTrafficDeck, trafficSolids, TRAFFIC } from '../models/trafficdeck.js';
 import { collideSolids } from './outpost.js';
 import { createPadLights, circleLamps } from './padlights.js';
 import { createDoor, atCabin } from './door.js';
@@ -23,6 +24,7 @@ export function createStation(scene, terrain, def) {
   const toW = (lx, lz) => ({ x: deck.x + lx * c + lz * s, z: deck.z - lx * s + lz * c });
 
   const model = buildStation(def.kind, def.name), life = furnish(model.group);
+  model.blink.push(...buildTrafficDeck(model.group, def.kind));      // Frachtdeck für den Schiffsverkehr (Prompt 21)
   // Unbewegliche Teile zusammenfassen (weniger Zeichenaufrufe), Blinklichter bleiben einzeln
   for (const b of model.blink) b.removeFromParent();
   // … ebenso Aufzugtür, Auslagen, Rollläden und Bettdecken (20a)
@@ -50,11 +52,16 @@ export function createStation(scene, terrain, def) {
   const lights = createPadLights({ ring: circleLamps(PAD.r + 0.5, 16) });
   lights.group.position.set(PAD.x, 0.02, PAD.z);
   root.add(lights.group);
+  // … und um die drei Felder des Frachtdecks, dazu ein Licht am Steg
+  const dockLights = createPadLights({ ring: TRAFFIC.pads.flatMap((p) => circleLamps(TRAFFIC.r + 0.35, 10).map(([x, z]) => [p.x + x, p.z + z])) });
+  dockLights.group.position.y = 0.02;
+  const dock = new THREE.PointLight(0xffe2bc, 760, 52, 2); dock.position.set(TRAFFIC.x0 + 9, 12.5, 0);
+  root.add(dockLights.group, dock);
   root.rotation.y = rot;
   scene.add(root);
   anchor(root, deck.x, deck.y, deck.z);
 
-  const solids = [...stationSolids(), ...lifeSolids()].map((b) => {
+  const solids = [...stationSolids(), ...lifeSolids(), ...trafficSolids()].map((b) => {
     const w = toW(b.x, b.z);
     return { x: w.x, z: w.z, c: Math.cos(rot), s: Math.sin(rot), hw: b.hw, hd: b.hd, bottom: deck.y + b.bottom, top: deck.y + b.top, deck: !!b.deck };
   });
@@ -126,6 +133,9 @@ export function createStation(scene, terrain, def) {
     onPad: (p) => Math.hypot(p.x - pad.x, p.z - pad.z) < PAD.r && Math.abs(p.y - deck.y) < 4,
     padDist: (p) => Math.hypot(p.x - pad.x, p.y - deck.y, p.z - pad.z),
     padLights: lights,
+    /* Frachtdeck (Prompt 21): Punkt im Rahmen des Modells → Welt; Leitlichter der drei Felder */
+    local: (x, y, z) => { const w = toW(x, z); return { x: w.x, y: deck.y + y, z: w.z }; },
+    dockLights,
     /* tief unter dem Deck, aber noch in der Nähe → Rettung */
     fellOff: (p) => flatDist(p) < 3000 && p.y < deck.y - 70,
     /* hour: Uhrzeit über der Station, player: Füsse der Spielfigur oder null */
@@ -135,7 +145,7 @@ export function createStation(scene, terrain, def) {
       for (const b of model.blink) b.visible = on;
     },
     dispose() {
-      lights.dispose();
+      lights.dispose(); dockLights.dispose();
       scene.remove(root); release(root);
       disposeTree(root);
     },
