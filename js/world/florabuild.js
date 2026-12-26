@@ -6,7 +6,7 @@
    Alles kommt aus dem Seed: dieselbe Zelle sieht beim Zurückkommen genauso aus. */
 import { rng, mixSeed } from '../core/rng.js';
 import { cellDir, tangentBasis } from './sphere.js';
-import { biomeTint } from './planetshape.js';
+import { biomeTint, meadowTint } from './planetshape.js';
 
 export const FLORA_KINDS = ['grass', 'reed', 'daisy', 'spike', 'fern', 'cover', 'moss'];
 export const [K_GRASS, K_REED, K_DAISY, K_SPIKE, K_FERN, K_COVER, K_MOSS] = [0, 1, 2, 3, 4, 5, 6];
@@ -15,6 +15,9 @@ export const [K_GRASS, K_REED, K_DAISY, K_SPIKE, K_FERN, K_COVER, K_MOSS] = [0, 
 const GRASS_AMOUNT = [0.62, 1, 0.32, 0.85, 0.82, 0.6, 0.95];
 const GRASS_HEIGHT = [1.3, 1.0, 0.85, 0.55, 1.3, 0.45, 1.35];
 const FLOWER_AMOUNT = [0.5, 1, 0.22, 1.5, 0.45, 0.4, 0.55];
+/* Grundfarbe der Halme (linear). Der Boden darunter hat als Bewuchs etwa [0.062, 0.1, 0.022]: Die Halme sind nur
+   wenig heller und etwas gelblicher – früher waren sie doppelt so hell und wirkten grell. */
+const GRASS_COLOR = [0.084, 0.136, 0.027];
 
 /* Blumen der Erde: Farbe und Form (0 Körbchen, 1 Ähre) */
 const C = {
@@ -100,22 +103,32 @@ export function buildFloraCell(shape, face, i, j, N, opt) {
       L[0] - up[0] * sink, L[1] - up[1] * sink, L[2] - up[2] * sink, 1);
     o.c.push(r, gg, b);
   }
-  const T = [0, 0, 0, 0];
+  const T = [0, 0, 0, 0], MT = [0, 0, 0];
+  /* Wiesen-Ton an der Stelle der Pflanze (-1 saftig … +1 trocken): dieselbe Funktion wie beim Boden (tilebuild.js),
+     gefragt mit der Richtung von der Planetenmitte aus */
+  const meadowHere = () => {
+    const x = O[0] + L[0], y = O[1] + L[1] + R, z = O[2] + L[2], l = Math.hypot(x, y, z);
+    return shape.meadow(x / l, y / l, z / l, 0);
+  };
 
-  /* Gras: Menge und Höhe nach Biom, Farbe wie der Bewuchs am Boden (gleiche Biom-Farbe) */
+  /* Gras: Menge und Höhe nach Biom. Die Farbe ist die des Bewuchses am Boden (gleiche Biom-Farbe, gleicher
+     Wiesen-Ton), nur etwas heller und gelblicher, weil die Halme im Licht stehen; jedes Büschel weicht davon
+     etwas ab. Trockene Flecken sind niedriger, saftige höher. */
   const r = rng(mixSeed(shape.seed, face, i, j, 9));
   const count = Math.round(density * CELL * CELL * flora.grass);
   for (let k = 0; k < count; k++) {
-    const u = r(), v = r(), s = r(), rot = r() * 6.283, cv = r(), thin = r(), th = r();
+    const u = r(), v = r(), s = r(), rot = r() * 6.283, cv = r(), thin = r(), th = r(), lum = r();
     const wg = at(u, v);
     if (wg < 0.45 + th * 0.3 || thin > dot7(GRASS_AMOUNT) || blocked()) continue;
-    const patch = nzAt(shape.nz2, 18);
-    const hf = dot7(GRASS_HEIGHT) * (0.85 + 0.3 * nzAt(shape.nz, 6, 9) * 0.5);
+    const patch = nzAt(shape.nz2, 18), tone = meadowHere();
+    const hf = dot7(GRASS_HEIGHT) * (0.85 + 0.3 * nzAt(shape.nz, 6, 9) * 0.5) * (1 - 0.22 * tone);
     const sc = (0.7 + s * 0.7) * (0.8 + patch * 0.35) * wg;
     biomeTint(B, earth, T);
-    const dry = Math.max(0, patch * 0.6 + cv * 0.4 - 0.35);
+    meadowTint(tone, earth, MT);
+    const b = 0.86 + lum * 0.28;
     put(K_GRASS, rot, sc, sc * hf * (0.85 + (rot % 0.3)), sc,
-      (0.13 + dry * 0.2 + cv * 0.03) * T[0] * gt[0], (0.245 + dry * 0.08 + cv * 0.05) * T[1] * gt[1], (0.04 + dry * 0.025) * T[2] * gt[2]);
+      GRASS_COLOR[0] * (0.9 + cv * 0.24) * b * T[0] * MT[0] * gt[0], GRASS_COLOR[1] * (0.96 + cv * 0.1) * b * T[1] * MT[1] * gt[1],
+      GRASS_COLOR[2] * (0.92 + cv * 0.16) * b * T[2] * MT[2] * gt[2]);
   }
 
   /* Schilf (Sumpf) und hohes Dünengras (Küste), in dichten Horsten */

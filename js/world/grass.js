@@ -1,7 +1,8 @@
 /* Bodenpflanzen rund um die Kamera (Prompt 07a): dichtes Gras, Schilf, Blumen in Gruppen (Körbchen und Ähren),
    Farne, Bodendecker und Moospolster – je nach Biom am Ort (js/world/planetshape.js, biome()).
    Gezeichnet als Instanzen, mit Wind im Vertex-Shader, Farbverlauf von der Wurzel zur Spitze und weichem
-   Ausblenden am Rand. Die Lage kommt pro 8-m-Zelle des Kugel-Rasters (js/world/sphere.js) aus dem Seed und
+   Ausblenden am Rand. Gras (seit 4.41): schmale Halme, die mit der Entfernung breiter werden, dürre Halme und
+   Rispen, Gegenlicht; die Farbe folgt dem Wiesen-Ton des Bodens (shape.meadow). Die Lage kommt pro 8-m-Zelle des Kugel-Rasters (js/world/sphere.js) aus dem Seed und
    wird im Web Worker gerechnet (js/world/floraworker.js → florabuild.js); hier werden die fertigen
    Matrizen nur noch in die Instanz-Puffer kopiert. */
 import * as THREE from 'three';
@@ -56,6 +57,62 @@ function bladesGeometry(seed, count, h, w, spread, bendMax, segs = 4) {
     for (let s = 0; s < segs; s++) { const a0 = base + s * 2; idx.push(a0, a0 + 1, a0 + 2, a0 + 1, a0 + 3, a0 + 2); }
   }
   return geo(pos, col, idx);
+}
+
+/* Verlauf der Grashalme: unten dunkel (dort stehen die Halme im Schatten der andern), oben hell, Spitzen gelblich */
+const G_ROOT = [0.5, 0.56, 0.5], G_TIP = [1.16, 1.12, 0.86];
+const grassGrad = (t) => { const k = Math.pow(t, 0.8); return [G_ROOT[0] + (G_TIP[0] - G_ROOT[0]) * k, G_ROOT[1] + (G_TIP[1] - G_ROOT[1]) * k, G_ROOT[2] + (G_TIP[2] - G_ROOT[2]) * k]; };
+
+/* Grasbüschel einer Wiese: lange und kurze Halme, darunter einzelne dürre, dazu ein Blütenstängel mit Rispe.
+   Die Halme sind schmal, bleiben bis ins obere Drittel fast gleich breit und laufen erst dann spitz zu; jeder
+   biegt sich anders weit, manche hängen über. Das Büschel hat keinen festen Rand, damit Nachbarn ineinander wachsen.
+   aBlade je Ecke: Versatz von der Halm-Mitte zur Seite (x, z) und Art (0 Halm, 1 Blütenstängel). Damit macht der
+   Shader ferne Halme breiter (sie wären sonst dünner als ein Bildpunkt und würden flimmern) und zeigt den
+   Blütenstängel nur bei einem Teil der Büschel. */
+function tuftGeometry(seed) {
+  const r = rng(seed), pos = [], col = [], idx = [], blade = [];
+  const SPREAD = 0.3;
+  /* Ein Streifen aus Querschnitten [t (0 Wurzel … 1 Spitze), halbe Breite]; tone färbt den ganzen Halm */
+  function strip(H, bend, rows, tone, kind, colorAt) {
+    const a = r() * 6.283, d = Math.sqrt(r()) * SPREAD, bx = Math.cos(a) * d, bz = Math.sin(a) * d;
+    const rot = r() * 6.283, cx = Math.cos(rot), sz = Math.sin(rot), fx = -sz, fz = cx;   // quer zum Halm, Biegerichtung
+    // äussere Halme neigen sich nach aussen
+    const ox = bx / SPREAD * 0.1 * H, oz = bz / SPREAD * 0.1 * H;
+    const base = pos.length / 3;
+    for (const [t, ww] of rows) {
+      const off = bend * t * t, y = H * t - 0.3 * bend * t * t;      // wer sich weit biegt, steht weniger hoch
+      const c = colorAt(t);
+      for (const side of [-1, 1]) {
+        pos.push(bx + cx * ww * side + fx * off + ox * t, y, bz + sz * ww * side + fz * off + oz * t);
+        col.push(c[0] * tone[0], c[1] * tone[1], c[2] * tone[2]);
+        blade.push(cx * ww * side, sz * ww * side, kind);
+      }
+    }
+    for (let q = 0; q < rows.length - 1; q++) { const a0 = base + q * 2; idx.push(a0, a0 + 1, a0 + 2, a0 + 1, a0 + 3, a0 + 2); }
+  }
+  /* Farbton eines Halms: Helligkeit und wie gelblich er ist; etwa jeder zwölfte ist dürr (strohfarben) */
+  const tone = () => {
+    if (r() < 0.085) { const k = r.range(0.85, 1.08); return [1.7 * k, 1.22 * k, 1.3 * k]; }
+    const sh = r.range(0.82, 1.14), yl = r();
+    return [sh * (1 + 0.16 * yl), sh * (1 + 0.04 * yl), sh * (1 - 0.1 * yl)];
+  };
+  // 6 lange Halme (3 Abschnitte), 8 kurze (2 Abschnitte) als Unterwuchs: zusammen 74 Dreiecke je Büschel
+  // (vorher 12 breite Halme mit 72)
+  for (let b = 0; b < 6; b++) {
+    const H = r.range(0.3, 0.62), W = r.range(0.0125, 0.018);
+    strip(H, H * r.range(0.08, 0.75), [[0, W], [0.36, W * 0.94], [0.72, W * 0.62], [1, 0]], tone(), 0, grassGrad);
+  }
+  for (let b = 0; b < 8; b++) {
+    const H = r.range(0.14, 0.33), W = r.range(0.012, 0.017);
+    strip(H, H * r.range(0.05, 0.5), [[0, W], [0.55, W * 0.8], [1, 0]], tone(), 0, grassGrad);
+  }
+  // Blütenstängel: dünn und hoch, oben eine schmale Rispe (strohfarben, die Rispe etwas dunkler und rötlich)
+  const HS = r.range(0.66, 0.86);
+  strip(HS, HS * r.range(0.06, 0.2), [[0, 0.0035], [0.76, 0.003], [0.87, 0.012], [1, 0]], [1, 1, 1], 1,
+    (t) => (t < 0.8 ? [1.5 + t * 0.5, 1.2 + t * 0.2, 1.2 + t * 0.4] : [2.15, 1.42, 1.5]));
+  const g = geo(pos, col, idx);
+  g.setAttribute('aBlade', new THREE.Float32BufferAttribute(blade, 3));
+  return g;
 }
 
 /* Teile mit Farbe je Ecke und aHead (0 Stängel/Blatt, 1 Blüte) zusammenführen */
@@ -185,16 +242,32 @@ function mossGeometry() {
 }
 
 /* ---------- Shader: Wind und Ausblenden ---------- */
-function windShader(mat, fade, strength, flowers) {
+/* blades: Grasbüschel mit aBlade (tuftGeometry) – ferne Halme breiter, Blütenstängel nur bei einem Teil der
+   Büschel, Gegenlicht (Halme leuchten gelbgrün auf, wenn man gegen die Sonne schaut) */
+function windShader(mat, fade, strength, flowers, blades, upLit) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = time; sh.uniforms.uFade = fade;
     matteFoliage(sh, 0.3);
+    // Halme und Blätter mit der Normale „nach oben“ (geo()) sollen von beiden Seiten gleich beleuchtet sein wie der
+    // Boden. three.js dreht bei Rückseiten die Normale um: Dann zeigte sie nach unten und die Hälfte aller Halme
+    // war fast schwarz. Stattdessen sind Rückseiten nur eine Spur dunkler (gibt der Wiese etwas Tiefe).
+    if (upLit) {
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''))
+        .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= gl_FrontFacing ? 1.0 : 0.88;');
+    }
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform float uFade;' + (flowers ? '\nattribute float aHead;' : ''))
+      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform float uFade;' + (flowers ? '\nattribute float aHead;' : '') + (blades ? '\nattribute vec3 aBlade;' : ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         { vec3 ip = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
           float dist = distance(ip, cameraPosition);
           float f = smoothstep(uFade, uFade * 0.72, dist);
+          ${blades ? `// nah schmal wie echte Halme, in der Ferne breiter: so bleibt die Wiese dicht und flimmert nicht
+          transformed.xz += aBlade.xy * min(dist * 0.07, 2.4);
+          #ifdef USE_INSTANCING_COLOR
+            // Blütenstängel nur bei etwa jedem dritten Büschel (Zufall aus der Farbe des Büschels, die bleibt immer gleich)
+            if (aBlade.z > 0.5 && fract(instanceColor.r * 937.13 + instanceColor.g * 331.7) > 0.36) transformed *= 0.0;
+          #endif` : ''}
           transformed.y *= f;
           float h = position.y * position.y * f;
           vec3 wp = ip + position;
@@ -204,8 +277,15 @@ function windShader(mat, fade, strength, flowers) {
           transformed.x += wind * h * ${strength.toFixed(3)}; transformed.z += wind * h * ${(strength * 0.45).toFixed(3)}; }`);
     // am Rand der Gras-Fläche etwas dunkler: geht weicher in den Boden dahinter über
     sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
-        { float fd = distance((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz, cameraPosition);
-          vColor.rgb *= mix(0.82, 1.0, smoothstep(uFade, uFade * 0.55, fd)); }`);
+        { vec3 gp = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          float fd = distance(gp, cameraPosition);
+          vColor.rgb *= mix(${blades ? '0.94' : '0.82'}, 1.0, smoothstep(uFade, uFade * 0.55, fd));
+          ${blades ? `#ifdef USE_FOG
+            // Gegenlicht: Halme lassen Sonnenlicht durch. Wer gegen die Sonne schaut, sieht die oberen Teile aufleuchten.
+            float back = pow(max(dot(normalize(gp - cameraPosition), uAtmo.sunDir), 0.0), 2.0) * uAtmo.camDay;
+            vColor.rgb *= 1.0 + back * vec3(0.5, 0.58, 0.12) * smoothstep(0.03, 0.4, position.y);
+          #endif
+          ` : ''} }`);
     if (flowers) sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
         #ifdef USE_INSTANCING_COLOR
           vColor.rgb = mix(color.rgb, vColor.rgb, aHead);   // Stängel und Blätter bleiben grün
@@ -224,14 +304,14 @@ function floraWorker() {
   return worker;
 }
 
-/* Arten: Form, Material-Eigenschaften, Wind, Puffergrössen (je Sektor / Kern) */
+/* Arten: Form, Material-Eigenschaften, Wind, Puffergrössen (je Sektor / Kern); upLit: Normale zeigt nach oben (geo()) */
 const SPECS = {
-  grass: { geo: () => bladesGeometry(77, 12, [0.22, 0.55], [0.022, 0.042], 0.26, 0.3, 3), wind: 0.55, per: 15000, core: 9000, rough: 1 },
-  reed: { geo: () => bladesGeometry(83, 9, [1.0, 1.65], [0.012, 0.022], 0.16, 0.25, 5), wind: 0.16, per: 2500, core: 1200, rough: 1 },
+  grass: { geo: () => tuftGeometry(77), wind: 0.55, per: 15000, core: 9000, rough: 1, blades: true, upLit: true },
+  reed: { geo: () => bladesGeometry(83, 9, [1.0, 1.65], [0.012, 0.022], 0.16, 0.25, 5), wind: 0.16, per: 2500, core: 1200, rough: 1, upLit: true },
   daisy: { geo: daisyGeometry, wind: 0.5, per: 2500, core: 900, rough: 0.9, flowers: true },
   spike: { geo: spikeGeometry, wind: 0.45, per: 2500, core: 900, rough: 0.9, flowers: true },
-  fern: { geo: fernGeometry, wind: 0.22, per: 1600, core: 600, rough: 1 },
-  cover: { geo: coverGeometry, wind: 0.1, per: 2200, core: 900, rough: 0.95 },
+  fern: { geo: fernGeometry, wind: 0.22, per: 1600, core: 600, rough: 1, upLit: true },
+  cover: { geo: coverGeometry, wind: 0.1, per: 2200, core: 900, rough: 0.95, upLit: true },
   moss: { geo: mossGeometry, wind: 0, per: 1200, core: 500, rough: 1, single: true },
 };
 
@@ -245,7 +325,7 @@ export function createGrass(scene, terrain) {
     const S = SPECS[name], g = S.geo();
     geos.push(g);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: S.single ? THREE.FrontSide : THREE.DoubleSide, roughness: S.rough, metalness: 0, envMapIntensity: 0.6 });
-    windShader(mat, fade, S.wind, S.flowers);
+    windShader(mat, fade, S.wind, S.flowers, S.blades, S.upLit);
     return createSectored(group, [{ geo: g, mat, color: true }], { sectors: 6, perSector: S.per, core: 10, coreMax: S.core });
   });
 

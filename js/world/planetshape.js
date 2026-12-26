@@ -393,7 +393,19 @@ export function createShape(seed, radius, profile = null) {
     return out;
   }
 
-  return { seed, radius, profile: P, info, height, ground, surface, weights, biome, bio, climate, forestAt, water, ice, tint, snowLine, nz, nz2, nz3, nzB };
+  /* Wiesen-Ton an einer Stelle: -1 = saftig und dunkel, +1 = trocken und gelblich. Drei Massstäbe (ganze Hänge,
+     Flecken von 100 m, kleine Flecken von 20 m), damit eine Wiese weder aus der Nähe noch vom Berg gegenüber
+     einfarbig wirkt. Boden (tilebuild.js) und Gras (florabuild.js) fragen dieselbe Funktion, darum passen ihre
+     Flecken genau aufeinander. spacing wie bei weights(): Flecken unter dem Eckenabstand gehen in den Mittelwert. */
+  function meadow(dx, dy, dz, spacing = 0) {
+    const x = dx * R, y = dy * R, z = dz * R;
+    let v = nzW.n3(x / 430, y / 430, z / 430) * 0.5 * (1 - sstep(250, 1500, spacing));
+    if (spacing < 400) v += nz2.n3(x / 95, y / 95, z / 95) * 0.42 * (1 - sstep(60, 400, spacing));
+    if (spacing < 80) v += nz3.n3(x / 19, y / 19, z / 19) * 0.34 * (1 - sstep(10, 80, spacing));
+    return Math.max(-1, Math.min(1, v * 1.25));
+  }
+
+  return { seed, radius, profile: P, info, height, ground, surface, weights, biome, bio, climate, forestAt, water, ice, tint, meadow, snowLine, nz, nz2, nz3, nzB };
 }
 
 /* ---------- Farbe des Bewuchses je Biom ----------
@@ -401,7 +413,7 @@ export function createShape(seed, radius, profile = null) {
    des Bodens. Reihenfolge wie bio[]: Küste, Wiese, Wald, Hochland, Steppe, Tundra, Sumpf. */
 const BIOME_TINT = [
   [1.3, 1.18, 0.9],     // Küste: helles, graugrünes Dünengras
-  [1.1, 1.12, 0.95],    // Wiese: sattes, helles Grün (passt zum Gras am Rand der Gras-Fläche)
+  [1.2, 1.12, 0.93],    // Wiese: helles, leicht gelbliches Grün (passt zum Gras am Rand der Gras-Fläche)
   [0.66, 0.8, 0.7],     // Wald: dunkler, kühler Waldboden
   [1.12, 0.84, 0.78],   // Hochland: olivbraune Heide
   [1.95, 1.3, 0.52],    // Steppe: trockenes, strohiges Gelbgrün
@@ -419,6 +431,16 @@ export function biomeTint(B, earth, out) {
     r = (r + l) / 2; g = (g + l) / 2; b = (b + l) / 2;
   }
   out[0] = r; out[1] = g; out[2] = b; out[3] = w;
+  return out;
+}
+
+/* Wiesen-Ton (shape.meadow, -1 saftig … +1 trocken) → Farb-Faktor auf den Bewuchs: trockene Flecken heller und
+   gelblich, saftige dunkler und kühler. Auf fremden Planeten schwächer (ihr Bewuchs hat eine eigene Farbe). */
+export function meadowTint(d, earth, out) {
+  const k = earth ? 1 : 0.6, dry = Math.max(0, d) * k, lush = Math.max(0, -d) * k;
+  out[0] = 1 + dry * 0.62 - lush * 0.24;
+  out[1] = 1 + dry * 0.2 - lush * 0.13;
+  out[2] = 1 + dry * 0.12 - lush * 0.1;
   return out;
 }
 

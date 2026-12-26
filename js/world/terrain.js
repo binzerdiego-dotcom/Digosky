@@ -137,6 +137,13 @@ function groundMaterial() {
           if (w.y > 0.002) c += two(t, p.xz, s) * w.y;
           if (w.z > 0.002) c += two(t, p.xy, s) * w.z;
           return c; }
+        // ein Massstab, drei Achsen-Ebenen (für grosse Flecken; s muss 1050 m teilen, sonst springt das Muster mit dem Ursprung)
+        vec4 tri1(sampler2D t, vec3 p, vec3 w, float s) {
+          vec4 c = vec4(0.0);
+          if (w.x > 0.002) c += texture2D(t, p.zy / s) * w.x;
+          if (w.y > 0.002) c += texture2D(t, p.xz / s) * w.y;
+          if (w.z > 0.002) c += texture2D(t, p.xy / s) * w.z;
+          return c; }
         vec3 avgOf(sampler2D t) { return textureLod(t, vec2(0.5), 12.0).rgb; }`)
       .replace('#include <map_fragment>', `
         float wsum = max(vW.x + vW.y + vW.z + vW2.x + vW2.y, 1e-3);
@@ -150,7 +157,8 @@ function groundMaterial() {
         detN = vec3(0.0); TW = wgt;
         if (fd > 0.0) {
           vec3 bn = abs(normalize(vTN)); bn = pow(bn, vec3(4.0)); bn /= bn.x + bn.y + bn.z;
-          cG = mix(cG, tri(tGrass, vTP, pw, 3.0).rgb, fd); cD = mix(cD, tri(tDirt, vTP, pw, 3.5).rgb, fd); cR = mix(cR, tri(tRock, vTP, bn, 6.0).rgb, fd);
+          // Bewuchs mit verstärktem Kontrast: aus der Nähe sieht man einzelne Horste statt einer glatten Fläche
+          cG = max(mix(cG, cG + (tri(tGrass, vTP, pw, 3.0).rgb - cG) * 1.6, fd), vec3(0.0)); cD = mix(cD, tri(tDirt, vTP, pw, 3.5).rgb, fd); cR = mix(cR, tri(tRock, vTP, bn, 6.0).rgb, fd);
           vec3 nG = tri(nGrass, vTP, pw, 3.0).xyz * 2.0 - 1.0, nD = tri(nDirt, vTP, pw, 3.5).xyz * 2.0 - 1.0, nRk = tri(nRock, vTP, bn, 6.0).xyz * 2.0 - 1.0;
           // Übergänge nach Textur-Helligkeit statt weich verwaschen
           float hR = dot(cR, vec3(0.33)), hD = dot(cD, vec3(0.33));
@@ -160,7 +168,16 @@ function groundMaterial() {
           TW = mix(wgt, w2, fd);
           detN = (nG * TW.x * 0.6 + nD * (TW.y + wSand * 0.5) + nRk * (TW.z * 1.3 + wSnow * 0.35)) * fd;
         }
-        cG *= uMulG * vBio.rgb; cD *= uMulD; cR *= uMulR;          // Farben des Planeten (Erde: 1), Bewuchs je Biom (07a)
+        // Bewuchs ist nie gleichmässig: Tupfen in zwei Massstäben (einzelne Horste und Flecken von einigen Metern,
+        // dazu grosse Flecken). Das hält die Wiese auch hinter dem Rand der Grashalme und auf fernen Hängen lebendig –
+        // vorher lag dort ein glatter, einfarbiger Rasen.
+        if (wgt.x > 0.02) {
+          float dv = length(vViewPosition);
+          float m1 = dot(tri1(tGrass, vTP, pw, 21.0).rgb, vec3(0.333)) / max(dot(avgOf(tGrass), vec3(0.333)), 1e-3);
+          float m2 = dot(tri1(tDirt, vTP, pw, 150.0).rgb, vec3(0.333)) / max(dot(avgOf(tDirt), vec3(0.333)), 1e-3);
+          cG *= mix(1.0, min(m1 * m1, 1.3), 0.6 * (1.0 - smoothstep(500.0, 2000.0, dv))) * mix(1.0, m2, 0.55 * (1.0 - smoothstep(5000.0, 14000.0, dv)));
+        }
+        cG *= uMulG * vBio.rgb; cD *= uMulD; cR *= uMulR;          // Farben des Planeten (Erde: 1), Bewuchs je Biom und Wiesen-Ton (07a, 4.41)
         // Sumpf und Waldboden: dunkle, nasse Erde
         cD *= 1.0 - vBio.a * 0.35;
         // Sand und Schnee: Farbe aus der Erd- bzw. Fels-Textur abgeleitet (Helligkeit), damit sie nicht flach wirken

@@ -1,6 +1,6 @@
 /* DigoSky – Einstieg. Verbindet Kern (Zustände, Schleife, Spielstand), Grafik, Welt, Spieler und Oberfläche. */
 import * as THREE from 'three';
-import { VERSION } from './core/version.js?v=4.40';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
+import { VERSION } from './core/version.js?v=4.41';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
 import { bus } from './core/bus.js';
 import { game, defineState, setState, setPaused, inGame, stateFixed, stateFrame } from './core/state.js';
 import { startLoop } from './core/loop.js';
@@ -9,7 +9,7 @@ import { origin, updateOrigin, setOrigin, toLocal } from './core/origin.js';
 import * as input from './core/input.js';
 import { initInput, pollInput, hit, label, endFrame, lockPointer, unlockPointer, locked, device, findConflicts, padDebug, rumble } from './core/input.js';
 import * as save from './core/save.js';
-import { renderer, scene, camera, canvas, followCamera, render, setQuality, setViewShift, setAltitude, setLocalUp, QUALITY, updateSky, setPlanet, setRings, setAir, setSunVisible, setIndoor, cloudShadeNow } from './render/renderer.js';
+import { renderer, scene, camera, canvas, followCamera, render, setQuality, setViewShift, setAltitude, setLocalUp, QUALITY, updateSky, setPlanet, setRings, setAir, setSunVisible, setIndoor, cloudShadeNow, drawn } from './render/renderer.js';
 import { createDayCycle } from './world/daycycle.js';
 import { createTerrain, RADIUS } from './world/terrain.js';
 import { terrainProfile } from './world/planettypes.js';
@@ -1583,7 +1583,7 @@ function trafficText() {
 }
 function debugText() {
   const f = inFlight() || game.state === 'hyper' || (game.state === 'map' && mapReturn === 'ship') ? ship.focus() : game.state === 'menu' ? menuCam.focus : foot.focus();
-  const i = renderer.info.render, w = save.currentWorld();
+  const i = drawn, w = save.currentWorld();
   return [
     `FPS ${stats.fps.toFixed(0)} · Bild ${stats.frameMs.toFixed(1)} ms · Physik-Schritte ${stats.steps}`,
     `Zeichenaufrufe ${i.calls} · Dreiecke ${(i.triangles / 1000).toFixed(0)}k · Kacheln ${terrainRef.current.chunkCount()}/${terrainRef.current.tileTotal()} · Gelände ${(terrainRef.current.tileTris() / 1000).toFixed(0)}k · Gras ${grass.count()} · Blumen ${grass.flowers()}`,

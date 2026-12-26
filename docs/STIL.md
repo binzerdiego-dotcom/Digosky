@@ -187,3 +187,17 @@ Stil in `css/style.css`, alle Farben und Masse als Variablen in `:root`.
 - **Detailstufen:** nah volles Modell (Umkreis etwa 12 × Schiffsradius + 40 m), dann einfaches Modell, dann Lichtpunkt.
 - **Prüfen:** Frachtdeck einer Raumstation, Himmel bei Tag und Nacht, Orbit und ein Aussenposten auf einem Asteroiden. Die
   F3-Anzeige nennt nah, mittel, Punkte und die Rechenzeit je Bild.
+
+## 12. Natur (Gras und Boden)
+
+- **Nie grell:** Halme sind höchstens etwa 1,4-mal so hell wie der Boden darunter und etwas gelblicher. Boden und
+  Gras bekommen dieselbe Biom-Farbe und denselben Wiesen-Ton (`shape.meadow`, −1 saftig … +1 trocken), sonst
+  steht das Gras wie ein Teppich auf dem Boden.
+- **Nie einfarbig:** Flächen haben Flecken in mehreren Massstäben (ganzer Hang, rund 100 m, rund 20 m) und Tupfen
+  im Boden bis in die Ferne. Ein glatter, gleichmässig grüner Hang wirkt wie Kunstrasen.
+- **Halme:** schmal, erst im oberen Drittel spitz, verschieden lang und gebogen; dazwischen dürre Halme und
+  einzelne Rispen. Büschel haben keinen festen Rand. Ferne Halme macht der Shader breiter (`aBlade`).
+- **Licht:** Pflanzenteile mit der Normale „nach oben“ (`geo()` in `js/world/grass.js`) brauchen `upLit`. Sonst
+  dreht three.js die Normale auf der Rückseite um und die Hälfte der Halme ist schwarz.
+- **Prüfen:** aus 3 m, 15 m und 50 m, auf der Erde und auf einer fremden Welt. Der Rand der Gras-Fläche darf nicht
+  als Linie oder Farbwechsel zu sehen sein.

@@ -315,8 +315,16 @@ export function setAltitude(alt, horizon, nearAlt = alt) {
   camera.updateProjectionMatrix();
 }
 
+/* Zeichenaufrufe und Dreiecke des letzten Bildes über alle Durchgänge (Wolken, Szene, Lens Flare) – für die
+   Testanzeige (F3). renderer.info allein zeigt nur den letzten Durchgang: bei sichtbarer Sonne war das der
+   Lens Flare mit 11 Aufrufen und 22 Dreiecken. */
+export const drawn = { calls: 0, triangles: 0 };
 export function render() {
+  renderer.info.autoReset = false;
+  renderer.info.reset();
   clouds.render(renderer, camera);
   if (composer) composer.render(); else renderer.render(scene, camera);
   flare.render(renderer);
+  drawn.calls = renderer.info.render.calls; drawn.triangles = renderer.info.render.triangles;
+  renderer.info.autoReset = true;
 }
