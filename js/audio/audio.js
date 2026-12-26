@@ -7,7 +7,7 @@
    Lautstärke aus den Einstellungen (0..1), in Pause und Hauptmenü leise. */
 
 let ctx = null, master = null, beds = null;
-let volume = 0.8, active = false;
+let volume = 0.81, active = false;
 const pending = [];
 
 function noiseBuffer(seconds, brown) {
@@ -56,7 +56,22 @@ export function initAudio() {
   addEventListener('keydown', go, { once: false });
 }
 
-export function setVolume(v) { volume = Math.max(0, Math.min(1, v)); }
+/* Lautstärke aus den Einstellungen: Regler 0..1. Das Ohr hört nicht gleichmässig, darum wächst die Stärke mit
+   dem Quadrat des Reglers (so ändert sich auch im unteren Bereich hörbar etwas). 90 % sind die 0,8 von früher. */
+export const DEFAULT_VOLUME = 0.9;
+export function setVolume(v) { const k = Math.max(0, Math.min(1, v)); volume = k * k; }
+
+/* Kurzer Probeton für den Regler in den Einstellungen. Er geht am Hauptregler vorbei, denn der ist in der Pause
+   und im Hauptmenü zu – sonst hörte man beim Einstellen nichts. */
+export function volumeBlip() {
+  if (!ctx) return;
+  const now = ctx.currentTime, o = ctx.createOscillator(), g = gain(0);
+  o.type = 'sine';
+  o.frequency.setValueAtTime(660, now); o.frequency.setValueAtTime(990, now + 0.08);
+  o.connect(g); g.connect(ctx.destination);
+  g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(0.1 * volume, now + 0.012); g.gain.setTargetAtTime(0, now + 0.13, 0.06);
+  o.start(now); o.stop(now + 0.6);
+}
 
 /* Pro Bild: Stärke der Geräusche (0..1). on = im Spiel und nicht pausiert */
 let gustT = 0;

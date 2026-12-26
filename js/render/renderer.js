@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { bus } from '../core/bus.js';
 import { origin } from '../core/origin.js';
-import { ATMO, SKYB, createSky, lightTransmittance, dayLight } from './atmosphere.js';
+import { ATMO, SKYB, createSky, lightTransmittance, dayLight, cloudShade } from './atmosphere.js';
 import { createClouds } from './clouds.js';
 import { createFlare } from './flare.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -80,6 +80,7 @@ export function setPlanet(center, radius, axis) {
   planetW.x = center.x; planetW.y = center.y; planetW.z = center.z;
   ATMO.radius = radius;
   ATMO.top = radius + 80000;
+  shade = -1;                    // Wolkenschatten am neuen Ort sofort messen, nicht langsam nachführen
 }
 /* Luft des Planeten (05c, Profil aus js/world/planettypes.js): Farbe der Streuung (Himmelsfarbe), Dunst, Dichte,
    Wolkenfarbe; ohne Luft schwarzer Himmel und kaum Füllicht. Das Füllicht vom Boden nimmt die Bodenfarbe an. */
@@ -176,6 +177,9 @@ function setKeyDir(dir) {
 /* Wie tief steht die Kamera im Dunkeln (0 = draussen, 1 = in der Höhle)? */
 let indoor = 0, indoorWant = 0;
 export function setIndoor(k) { indoorWant = k; }
+/* Wie stark steht die Kamera im Schatten einer Wolke (0..1, weich nachgeführt)? -1 = noch nie gemessen */
+let shade = -1;
+export const cloudShadeNow = () => Math.max(0, shade);      // für die Testanzeige (F3)
 
 export function updateSky(day, dt) {
   const A = ATMO;
@@ -212,12 +216,19 @@ export function updateSky(day, dt) {
   // Bei dichten, dunklen Wolken weniger Himmelslicht; Blitze hellen kurz alles auf
   const overcast = THREE.MathUtils.smoothstep(A.cloudP.z, 0.6, 1.0) * (1 - THREE.MathUtils.smoothstep(alt, A.cloudP.x, A.cloudP.y));
   const gloom = 1 - 0.3 * overcast - 0.35 * A.cloudP.w;
+  // Im Schatten einer Wolke fehlt fast das ganze Hauptlicht. Das Auge gewöhnt sich daran (Belichtung heller), und die
+  // helle Wolkendecke streut mehr Licht nach unten. Ohne das ist ein bewölkter Vormittag fast schwarz (bis 4.39).
+  // Bei dunklem Wetter (Regen, Gewitter, Asche) wirkt es schwächer, nachts halb so stark: beides soll düster bleiben.
+  const shadeWant = cloudShade(A.camRel);
+  shade = shade < 0 ? shadeWant : shade + (shadeWant - shade) * Math.min(1, dt * 0.7);
+  const lift = shade * (1 - 0.6 * A.cloudP.w) * (0.5 + 0.5 * dayness);
   hemi.color.copy(HEMI_NIGHT).lerp(hemiDay, dayness);
   const airFill = 0.25 + 0.75 * airDensity;          // ohne Luft kommt kaum Licht vom Himmel
-  hemi.intensity = ((0.2 + 0.38 * dayness) * gloom + flash * 2.5) * airFill;
-  scene.environmentIntensity = 0.75 * gloom * airFill;
-  // Belichtung: nachts heller stellen (wie ein Auge, das sich an die Dunkelheit gewöhnt), unter dunklen Wolken etwas
-  renderer.toneMappingExposure = THREE.MathUtils.lerp(1.5, 0.33, dayness) * (1 + 0.35 * overcast + 0.25 * A.cloudP.w);
+  hemi.intensity = ((0.2 + 0.38 * dayness) * gloom * (1 + 0.6 * lift) + flash * 2.5) * airFill;
+  scene.environmentIntensity = 0.75 * gloom * airFill * (1 + 0.6 * lift);
+  // Belichtung: nachts heller stellen (wie ein Auge, das sich an die Dunkelheit gewöhnt), unter dunklen Wolken etwas,
+  // im Wolkenschatten deutlich
+  renderer.toneMappingExposure = THREE.MathUtils.lerp(1.5, 0.33, dayness) * (1 + 0.35 * overcast + 0.25 * A.cloudP.w) * (1 + 0.7 * lift);
   // In einer Höhle gewöhnt sich das Auge langsam an die Dunkelheit (draussen vor dem Eingang wird es dann gleissend hell)
   indoor += (indoorWant - indoor) * Math.min(1, dt * 1.6);
   if (indoor > 0.003) renderer.toneMappingExposure += Math.max(0, 0.95 - renderer.toneMappingExposure) * indoor;

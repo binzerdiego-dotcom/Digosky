@@ -1,6 +1,6 @@
 /* DigoSky – Einstieg. Verbindet Kern (Zustände, Schleife, Spielstand), Grafik, Welt, Spieler und Oberfläche. */
 import * as THREE from 'three';
-import { VERSION } from './core/version.js?v=4.39';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
+import { VERSION } from './core/version.js?v=4.40';   // Kennung: neue Version wird nie aus dem Browser-Speicher genommen
 import { bus } from './core/bus.js';
 import { game, defineState, setState, setPaused, inGame, stateFixed, stateFrame } from './core/state.js';
 import { startLoop } from './core/loop.js';
@@ -9,7 +9,7 @@ import { origin, updateOrigin, setOrigin, toLocal } from './core/origin.js';
 import * as input from './core/input.js';
 import { initInput, pollInput, hit, label, endFrame, lockPointer, unlockPointer, locked, device, findConflicts, padDebug, rumble } from './core/input.js';
 import * as save from './core/save.js';
-import { renderer, scene, camera, canvas, followCamera, render, setQuality, setViewShift, setAltitude, setLocalUp, QUALITY, updateSky, setPlanet, setRings, setAir, setSunVisible, setIndoor } from './render/renderer.js';
+import { renderer, scene, camera, canvas, followCamera, render, setQuality, setViewShift, setAltitude, setLocalUp, QUALITY, updateSky, setPlanet, setRings, setAir, setSunVisible, setIndoor, cloudShadeNow } from './render/renderer.js';
 import { createDayCycle } from './world/daycycle.js';
 import { createTerrain, RADIUS } from './world/terrain.js';
 import { terrainProfile } from './world/planettypes.js';
@@ -32,6 +32,7 @@ import { openAway, duration, initAwayUi } from './ui/away.js';
 import * as tutView from './ui/tutorial.js';
 import { initTrade, openTrade } from './ui/trade.js';
 import { initInventory, openInventory, pickupTick } from './ui/inventory.js';
+import { bootActive, bootTick } from './ui/boot.js';
 import { createGrass, grassTime } from './world/grass.js';
 import { createRuins } from './world/ruins.js';
 import { createCrash } from './world/crash.js';
@@ -1407,6 +1408,7 @@ const stats = startLoop({
     const t = performance.now() / 1000;
     grassTime(t); vegetationTime(t); rocksTick();
     stateFrame(dt, alpha);
+    if (bootActive()) bootTick(terrainRef.current.workerInfo());   // Ladebildschirm bleibt, bis die Menü-Szene steht
     if (inGame()) applyCamBlend(dt);
     if (photo) aimPhoto();
     if (game.state !== 'map') { skyBodies.update(day); beltRocks.update(camera.position, day.rot, performance.now() / 1000); cometJets.update(dt, skyBodies.cometActivity); setSunVisible(sunClear()); updateSky(day, dt); }
@@ -1592,7 +1594,7 @@ function debugText() {
     `Zustand ${game.state}${game.paused ? ' (Pause)' : ''}` + (game.state === 'ship' ? ` · Flugzone ${ship.s.zone} · Luft ${(ship.s.air * 100).toFixed(0)} % · Schweben ${(ship.s.hover * 100).toFixed(0)} % · Hitze ${(ship.s.heat * 100).toFixed(0)} % · Sinkrate ${ship.sink().toFixed(1)} m/s · Kamera ${ship.s.camMode}` : ''),
     `Welt-Position  x ${f.x.toFixed(2)}  y ${f.y.toFixed(2)}  z ${f.z.toFixed(2)}`,
     placeText(f),
-    `Uhrzeit ${day.clockAt(lastUp)} · Tag ${Math.floor(day.day) + 1} · Nachtlicht ${(day.moonPhase * 100).toFixed(0)} % × ${day.moonLight.toFixed(2)} · Belichtung ${renderer.toneMappingExposure.toFixed(2)}`,
+    `Uhrzeit ${day.clockAt(lastUp)} · Tag ${Math.floor(day.day) + 1} · Nachtlicht ${(day.moonPhase * 100).toFixed(0)} % × ${day.moonLight.toFixed(2)} · Belichtung ${renderer.toneMappingExposure.toFixed(2)} · Wolkenschatten ${(cloudShadeNow() * 100).toFixed(0)} %`,
     `Himmel: ${skyBodies.describe()}`,
     `Wetter ${weather.label} · Wolken ${(weather.mix.cover * 100).toFixed(0)} % · Wind ${(weather.mix.wind * 100).toFixed(0)} % · Regen ${(weather.mix.rain * 100).toFixed(0)} %`,
     `Zeichen-Ursprung  ${origin.x} / ${origin.y} / ${origin.z}`,

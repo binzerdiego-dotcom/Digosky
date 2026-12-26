@@ -106,6 +106,9 @@ Stil in `css/style.css`, alle Farben und Masse als Variablen in `:root`.
   Fenster dahinter, es ist immer nur eines sichtbar. Tastenhilfen zeigen das zuletzt benutzte Gerät.
 - **Hauptmenü:** Marke und Knöpfe links über einem weichen dunklen Verlauf, rechts die bewegte Szene
   (Aussenposten mit Schiff, langsame Kamerafahrt). Fusszeile mit Version und Tastenhilfe.
+- **Ladebildschirm** (`#boot`, `js/ui/boot.js`): dunkler Sternenhimmel, Marke in der Mitte, ein Satz („Lade Spiel …“)
+  und ein schmaler oranger Balken. Er bleibt, bis das Gelände hinter dem Menü steht. Startet das Spiel nicht,
+  steht dort eine Meldung in ganzen Sätzen mit dem Knopf „Neu laden“ – nie ein leeres oder halbes Bild.
 - **Texte in Missionen:** kurz und gesprochen. Ein Funkspruch hat höchstens zwei, drei Sätze, die Missionskarte einen
   klaren Auftrag („Was tun, womit, wo“). Keine Textwände, keine Erklärfenster.
 - **Funk** (`js/ui/radio.js`): kleine Glas-Karte rechts unten mit Porträt, der Text wird getippt; das Spiel läuft weiter.

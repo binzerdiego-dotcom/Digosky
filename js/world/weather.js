@@ -52,6 +52,9 @@ export function presetFor(name) {
 
 const SLOT_DAYS = 3 / 24;                 // alle 3 Spielstunden neues Wetter
 const BLEND = 20 / 60 / 3;                // Übergang: 20 Spielminuten (Anteil eines Abschnitts)
+/* Der erste Tag einer Welt beginnt freundlich: Bis 18 Uhr am Startplatz (Tag 0,75) bleibt es klar. Neue Welten
+   starten um 10 Uhr (Tag 0,42); der erste Eindruck ist so immer sonnig. Danach kommt das Wetter aus dem Seed. */
+const CLEAR_SLOTS = 0.75 / SLOT_DAYS;
 
 /* ---------- Teilchen (Niederschlag) ---------- */
 const P_VERT = /* glsl */`
@@ -224,6 +227,7 @@ export function createWeather(scene, terrainRef) {
   }
 
   function pickSlot(slot) {
+    if (slot < CLEAR_SLOTS) return 'klar';
     const r = rng(mixSeed(seed, slot, 606));
     let sum = 0;
     for (const p of pool) sum += p.w;

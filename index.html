@@ -3,14 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DigoSky Beta 4.39</title>
+<title>DigoSky Beta 4.40</title>
 <link rel="preload" href="fonts/Nunito-Variable.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=4.39">
+<link rel="stylesheet" href="css/style.css?v=4.40">
 <script type="importmap">
 { "imports": { "three": "./lib/three/three.module.js", "three/addons/": "./lib/three/addons/" } }
 </script>
 </head>
 <body>
+<!-- Ladebildschirm: deckt alles ab, bis das Spiel geladen ist und die Menü-Szene steht (Lade-Skript unten, js/ui/boot.js) -->
+<div id="boot" role="status" aria-live="polite">
+  <div class="boot-box">
+    <svg class="brand-mark" aria-hidden="true"><use href="#logo"/></svg>
+    <h1>DIGOSKY</h1>
+    <p id="boot-text">Lade Spiel …</p>
+    <i class="boot-bar"><i id="boot-fill"></i></i>
+    <small id="boot-note" hidden></small>
+    <button id="boot-retry" class="btn primary" type="button" hidden>Neu laden</button>
+  </div>
+</div>
 <canvas id="game"></canvas>
 <div id="vignette"></div>
 
@@ -232,6 +243,10 @@
       <label class="field"><span>Leistungsanzeige</span><input type="checkbox" class="switch" id="set-perf"></label>
     </section>
     <section class="group">
+      <h3>Klang</h3>
+      <label class="field"><span>Lautstärke</span><input type="range" id="set-volume" min="0" max="100" step="5"><output id="out-volume"></output></label>
+    </section>
+    <section class="group">
       <h3>Steuerung</h3>
       <button id="btn-open-controls" class="btn"><svg class="ic"><use href="#i-pad"/></svg><span class="lbl">Tasten und Gamepad belegen<small>Empfindlichkeit, Y-Achse, Vibration</small></span></button>
     </section>
@@ -409,17 +424,25 @@
 </div>
 
 <noscript>DigoSky braucht JavaScript.</noscript>
-<!-- Nach einem Update: alle eigenen Module einmal frisch vom Server holen (GitHub Pages lässt Dateien 10 Minuten
-     im Browser-Speicher; sonst mischt der Browser alte und neue Module und das Spiel startet nicht). Die Liste der
-     Module ergibt sich aus den import-Zeilen, ab main.js. Danach erst das Spiel laden. -->
+<!-- Lade-Skript. Nach einem Update holt es alle eigenen Module einmal frisch vom Server (GitHub Pages lässt Dateien
+     10 Minuten im Browser-Speicher; sonst mischt der Browser alte und neue Module und das Spiel startet nicht). Die
+     Liste der Module ergibt sich aus den import-Zeilen, ab main.js. Danach erst das Spiel laden. Dabei füllt es den
+     Balken des Ladebildschirms (bis 70 %, den Rest übernimmt js/ui/boot.js) und zeigt eine Meldung, wenn das Spiel
+     nicht startet. -->
 <script type="module">
-const V = '4.39';
+const V = '4.40';
+const $ = (id) => document.getElementById(id);
+const bar = (p) => { const f = $('boot-fill'); if (f) f.style.transform = 'scaleX(' + p + ')'; };
 const seen = new Set();
 const deps = /(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]|new URL\(\s*['"](\.{1,2}\/[^'"]+)['"]/g;
+// Wie viele Module es etwa sind, weiss das Skript vom letzten Mal (beim ersten Besuch: Schätzwert)
+let loaded = 0, total = 190;
+try { total = +localStorage.getItem('digosky.files') || total; } catch (e) { /* kein Speicher: Schätzwert */ }
 async function fresh(url) {
   if (seen.has(url)) return;
   seen.add(url);
   const text = await (await fetch(url, { cache: 'reload' })).text();
+  bar(0.04 + 0.5 * Math.min(1, ++loaded / Math.max(total, seen.size)));
   const next = [];
   for (const m of text.matchAll(deps)) {
     const u = new URL(m[1] || m[2], url).href;
@@ -427,13 +450,32 @@ async function fresh(url) {
   }
   await Promise.all(next);
 }
+/* Das Spiel startet nicht: Meldung statt Balken, mit einem Knopf zum neu Laden (holt alle Module frisch) */
+function failed(e) {
+  console.error('DigoSky konnte nicht starten', e);
+  if (!$('boot')) return;
+  $('boot').classList.add('failed');
+  $('boot-text').textContent = 'Das Spiel konnte nicht geladen werden.';
+  $('boot-note').hidden = false;
+  $('boot-note').textContent = 'Prüfe deine Internetverbindung und lade die Seite neu. '
+    + 'Hilft das nicht, braucht dein Browser vielleicht ein Update oder die Grafik (WebGL 2) ist ausgeschaltet.';
+  $('boot-retry').hidden = false;
+  $('boot-retry').onclick = () => { try { localStorage.removeItem('digosky.code'); } catch (_) { /* egal */ } location.reload(); };
+  $('boot-retry').focus();
+}
 try {
   if (localStorage.getItem('digosky.code') !== V) {
     await fresh(new URL('js/main.js?v=' + V, location.href).href);
     localStorage.setItem('digosky.code', V);
+    localStorage.setItem('digosky.files', loaded);
   }
 } catch (e) { console.warn('Module konnten nicht frisch geladen werden', e); }
-await import('./js/main.js?v=' + V);
+bar(0.56);
+if ($('boot-text')) $('boot-text').textContent = 'Starte …';
+try {
+  await import('./js/main.js?v=' + V);
+  bar(0.7);
+} catch (e) { failed(e); }
 </script>
 </body>
 </html>

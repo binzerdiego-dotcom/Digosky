@@ -10,6 +10,7 @@
    Belegungen werden in den Einstellungen gespeichert (settings().input) und lassen sich umbelegen.
    Pro Bild: pollInput() am Anfang, endFrame() am Ende. */
 import { game } from './state.js';
+import { bus } from './bus.js';
 import { settings, saveSettings } from './save.js';
 
 /* ---------- Aktionen ---------- */
@@ -87,6 +88,13 @@ let mdx = 0, mdy = 0, canvas = null, blocked = false, capture = null;
 let padNow = [], padPrev = [], axes = [0, 0, 0, 0], axesPrev = [0, 0, 0, 0], pad = null;
 export const device = { last: 'kb', style: 'xbox' };       // zuletzt benutztes Gerät, Knopfsymbole
 const DEAD = 0.18;
+
+/* Wer ein Fenster mit einer Taste schliesst (z. B. das Inventar mit der Inventar-Taste), drückt damit im Spiel
+   nicht gleich noch einmal dieselbe Aktion: Nach dem Ende der Pause zählen neue Tastendrücke erst wieder ab
+   dem übernächsten Bild. Gehaltene Tasten (Laufen, Schub) wirken sofort weiter. */
+let swallow = false;
+bus.on('pause', (paused) => { if (!paused) swallow = true; });
+const swallowed = (a) => swallow && !a.whilePaused;
 
 const typing = (e) => /INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '');
 const NO_DEFAULT = new Set(['Space', 'Tab', 'F3', 'F4', 'F6', 'F7', 'F8', 'F9', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
@@ -247,11 +255,11 @@ export function value(id) {
 export const held = (id) => value(id) > 0.3;
 export function hit(id) {
   const a = byId.get(id);
-  return !!a && active(a) && hitRaw(a);
+  return !!a && active(a) && !swallowed(a) && hitRaw(a);
 }
 /* Zifferntaste 1–9 in diesem Bild gedrückt? (Gesprächsrad) 0 = keine */
 export function digitHit() {
-  if (blocked || capture || game.paused) return 0;
+  if (blocked || capture || game.paused || swallow) return 0;
   for (let i = 1; i < 10; i++) if (fresh.has('Digit' + i) || fresh.has('Numpad' + i)) return i;
   return 0;
 }
@@ -286,7 +294,7 @@ export function pollInput() {
   twiceNow.clear();
   const t = performance.now();
   for (const a of ACTIONS) {
-    if (!hitRaw(a)) continue;
+    if (swallowed(a) || !hitRaw(a)) continue;
     if (lastHit[a.id] && t - lastHit[a.id] < 350) { twiceNow.add(a.id); lastHit[a.id] = 0; } else lastHit[a.id] = t;
   }
   if (capture && capture.dev === 'pad') {
@@ -301,7 +309,7 @@ function hitRaw(a) {
 }
 
 export function endFrame() {
-  fresh.clear(); mdx = 0; mdy = 0;
+  fresh.clear(); mdx = 0; mdy = 0; swallow = false;
   for (const k in wheelCount) delete wheelCount[k];
 }
 

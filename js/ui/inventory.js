@@ -3,6 +3,7 @@
    - Meldungen rechts am Rand: „+3 Eisenerz“ mit Symbol, gleiche Rohstoffe werden zusammengezählt.
    Symbole sind eigene kleine SVG-Zeichnungen je Art (Fels, Erz, Kristall, Tropfen …) in der Farbe des Rohstoffs. */
 import { bus } from '../core/bus.js';
+import { bindingOf } from '../core/input.js';
 import { RESOURCES, GROUPS } from '../world/resources.js';
 import { allItems, totalCount } from '../player/inventory.js';
 import { openScreen, closeScreen } from './screens.js';
@@ -100,10 +101,11 @@ export function pickupTick(dt) {
 
 export function initInventory() {
   $('btn-inv-close').onclick = () => closeScreen(screen);
-  // Tab oder I schliesst das Fenster wieder (im Fenster ist das Spiel pausiert, die Aktion „Inventar“ wirkt dann nicht)
+  // Die Inventar-Taste schliesst das Fenster wieder (im Fenster ist das Spiel pausiert, die Aktion „Inventar“
+  // wirkt dann nicht). Gefragt wird die aktuelle Belegung, damit es auch nach dem Umbelegen stimmt.
   addEventListener('keydown', (e) => {
     if (screen.hidden || e.repeat) return;
-    if (e.code === 'Tab' || e.code === 'KeyI') { e.preventDefault(); closeScreen(screen); }
+    if (bindingOf('inventory').keys.includes(e.code)) { e.preventDefault(); closeScreen(screen); }
   });
   bus.on('inventory', (d) => {
     if (d) pickup(d.id, d.n, d.total);

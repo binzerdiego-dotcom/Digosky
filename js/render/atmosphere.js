@@ -302,6 +302,55 @@ for (const k in THREE.ShaderLib) {
 /* GLSL-Teil für andere Shader (Wolken, Wetter) */
 export const ATMO_GLSL = COMMON;
 
+/* ---------- Wolkenschatten am Ort der Kamera (für die Belichtung) ----------
+   Dieselbe Rechnung wie der Wolkenschatten im Shader (apNoise, apCover, apCloudC mit zwei Oktaven), nur hier im
+   Hauptprogramm für eine einzige Stelle: Wie viel Hauptlicht (Sonne oder Mond) schlucken die Wolken über der Kamera?
+   0 = freie Sicht zum Licht, 1 = dichte Wolke davor. Der Renderer stellt damit Belichtung und Streulicht ein. */
+const N3 = NOISE3.image.data, N3S = NOISE3.image.width;
+const wrap3 = (i) => ((i % N3S) + N3S) % N3S;
+function noise3(x, y, z) {
+  // wie textureLod im Shader: 16 Gitterzellen je Wiederholung, weich zwischen den Bildpunkten, endlos wiederholt
+  const fx = x * 0.0625 * N3S - 0.5, fy = y * 0.0625 * N3S - 0.5, fz = z * 0.0625 * N3S - 0.5;
+  const x0 = Math.floor(fx), y0 = Math.floor(fy), z0 = Math.floor(fz);
+  const tx = fx - x0, ty = fy - y0, tz = fz - z0;
+  const xa = wrap3(x0), xb = wrap3(x0 + 1), ya = wrap3(y0) * N3S, yb = wrap3(y0 + 1) * N3S;
+  const za = wrap3(z0) * N3S * N3S, zb = wrap3(z0 + 1) * N3S * N3S;
+  const lo = (N3[za + ya + xa] * (1 - tx) + N3[za + ya + xb] * tx) * (1 - ty) + (N3[za + yb + xa] * (1 - tx) + N3[za + yb + xb] * tx) * ty;
+  const hi = (N3[zb + ya + xa] * (1 - tx) + N3[zb + ya + xb] * tx) * (1 - ty) + (N3[zb + yb + xa] * (1 - tx) + N3[zb + yb + xb] * tx) * ty;
+  return (lo * (1 - tz) + hi * tz) / 255;
+}
+/* Schatten an einer Stelle (x, y, z relativ zur Planetenmitte) in Richtung des Hauptlichts */
+function cloudShadePoint(x, y, z) {
+  const A = ATMO, k = A.keyDir, mid = A.radius + A.cloudP.x + (A.cloudP.y - A.cloudP.x) * 0.3;
+  const rr = x * x + y * y + z * z;
+  if (rr >= mid * mid) return 0;                              // über den Wolken
+  // Strahl zum Licht bis in die Wolkenschicht (ferner Schnittpunkt mit der Kugel „mid“)
+  const b = x * k.x + y * k.y + z * k.z, t = -b + Math.sqrt(Math.max(0, b * b - (rr - mid * mid)));
+  const px = x + k.x * t, py = y + k.y * t, pz = z + k.z * t;
+  // Bedeckung der Gegend (apCover)
+  const c = A.cloudP.z;
+  const reg = noise3(px / 60000 + 3.7, py / 60000 + 1.1, pz / 60000 + 8.3) * 0.6 + noise3(px / 21000 + 9.1, py / 21000 + 4.4, pz / 21000 + 2.2) * 0.4;
+  const cov = Math.min(1, Math.max(0, c + (reg - 0.5) * 4 * Math.sqrt(c * (1 - c))));
+  if (cov < 0.01) return 0;
+  // Dichte der Wolke (apCloudC, zwei Oktaven, nah)
+  const h = (Math.sqrt(px * px + py * py + pz * pz) - A.radius - A.cloudP.x) / (A.cloudP.y - A.cloudP.x);
+  if (h <= 0 || h >= 1) return 0;
+  const qx = px / 4200 + A.cloudW.x, qy = py / 4200 + A.cloudW.y, qz = pz / 4200 + A.cloudW.z;
+  const n = noise3(qx, qy, qz) + 0.5 * noise3(qx * 2.13 + 5.3, qy * 2.13 + 1.7, qz * 2.13 + 9.2);
+  const zs = (n / 1.5 - 0.5) / (0.15 * Math.sqrt(1.25) / 1.5);   // Abweichung in Streuungen
+  const e = zs - (0.5 - cov) * 3.2 - h * h * 2.2;
+  const dn = Math.max(e, 0) * 3 * THREE.MathUtils.smoothstep(h, 0, 0.05) * (1 + A.cloudP.w * 1.5);
+  return 1 - Math.exp(-dn * 1.8);
+}
+/* Mittel über die Stelle selbst und vier Punkte 60 m daneben: so zuckt der Wert am Wolkenrand nicht */
+export function cloudShade(rel) {
+  if (ATMO.cloudP.z <= 0.01) return 0;
+  let s = cloudShadePoint(rel.x, rel.y, rel.z) * 2;
+  s += cloudShadePoint(rel.x + 60, rel.y, rel.z) + cloudShadePoint(rel.x - 60, rel.y, rel.z);
+  s += cloudShadePoint(rel.x, rel.y, rel.z + 60) + cloudShadePoint(rel.x, rel.y, rel.z - 60);
+  return s / 6;
+}
+
 /* ---------- Himmel ---------- */
 const SKY_FRAG = /* glsl */`
 ${COMMON}
