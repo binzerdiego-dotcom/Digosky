@@ -156,45 +156,79 @@ function alphaTexture(canvas, rgb) {
   return t;
 }
 
-/* Blätter-Büschel mit Transparenz (für Laubbäume), nicht kachelnd */
+/* Kantenlänge der Laub-Texturen (die Shader rechnen damit ihre Mip-Stufe aus) */
+export const LEAF_TEX = 512;
+
+/* Laubbüschel mit Transparenz (für Laubbäume und Büsche), nicht kachelnd: feine Zweige, die von der Mitte nach aussen
+   laufen, mit vielen kleinen Blättern zu beiden Seiten. Jedes Blatt hat eigene Helligkeit und einen eigenen Farbton
+   (manche gelblich), eine helle Mittelrippe und eine etwas dunklere Hälfte. */
 export function makeLeafTexture(seed, { hue = [62, 96, 34], spread = 1 } = {}) {
-  const r = rng(seed), S = 256;
+  const r = rng(seed), S = LEAF_TEX;
   const c = document.createElement('canvas');
   c.width = c.height = S;
   const g = c.getContext('2d');
   g.clearRect(0, 0, S, S);
-  for (let i = 0; i < 150; i++) {
-    const a = r() * 6.2832, rad = Math.sqrt(r()) * S * 0.42 * spread;
-    const x = S / 2 + Math.cos(a) * rad, y = S / 2 + Math.sin(a) * rad;
-    const len = 14 + r() * 12, w = len * 0.48, rot = r() * 6.2832;
-    const l = 0.72 + r() * 0.5 - (rad / (S * 0.42)) * 0.15;
+  const rgb = (l, y) => `rgb(${Math.min(255, hue[0] * l * (1 + 0.32 * y)) | 0},${Math.min(255, hue[1] * l * (1 + 0.08 * y)) | 0},${Math.min(255, hue[2] * l * (1 - 0.15 * y)) | 0})`;
+  const leaf = (x, y, rot, len, l, ye) => {
+    const w = len * 0.31;
     g.save(); g.translate(x, y); g.rotate(rot);
-    g.fillStyle = `rgb(${hue[0] * l | 0},${hue[1] * l | 0},${hue[2] * l | 0})`;
-    g.beginPath(); g.moveTo(-len / 2, 0); g.quadraticCurveTo(0, -w, len / 2, 0); g.quadraticCurveTo(0, w, -len / 2, 0); g.fill();
-    g.strokeStyle = `rgba(30,45,15,.35)`; g.lineWidth = 1; g.beginPath(); g.moveTo(-len / 2, 0); g.lineTo(len / 2, 0); g.stroke();
+    const half = (k, shade) => { g.fillStyle = rgb(l * shade, ye); g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(len * 0.25, w * k * 1.25, len * 0.7, w * k * 1.05, len, 0); g.fill(); };
+    half(-1, 1.06); half(1, 0.88);
+    g.strokeStyle = rgb(l * 1.25, ye); g.lineWidth = 1.2; g.beginPath(); g.moveTo(0, 0); g.lineTo(len * 0.9, 0); g.stroke();
     g.restore();
+  };
+  const twigs = 15;
+  for (let layer = 0; layer < 2; layer++) for (let t = 0; t < twigs; t++) {
+    // hintere Lage dunkler, vordere heller: Tiefe im Büschel
+    const base = layer ? 1.02 : 0.74;
+    let a = (t + r() * 0.8) / twigs * 6.2832 + layer * 0.2, x = S / 2 + Math.cos(a) * S * 0.03, y = S / 2 + Math.sin(a) * S * 0.03;
+    const reach = S * (0.3 + r() * 0.13) * spread, step = S * 0.026, bend = (r() - 0.5) * 0.09;
+    g.strokeStyle = 'rgb(58,48,30)'; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y);
+    const at = [];
+    for (let d = 0; d < reach; d += step) { a += bend; x += Math.cos(a) * step; y += Math.sin(a) * step; g.lineTo(x, y); at.push([x, y, a, d / reach]); }
+    g.stroke();
+    at.forEach(([lx, ly, la, q], i) => {
+      if (r() < 0.12) return;
+      const side = i % 2 ? 1 : -1, len = S * (0.05 + r() * 0.024) * (1.05 - q * 0.3);
+      leaf(lx, ly, la + side * (0.75 + r() * 0.5), len, base * (0.8 + r() * 0.42), r() < 0.2 ? 0.6 + r() * 0.4 : r() * 0.35);
+      if (r() < 0.4) leaf(lx, ly, la - side * (0.7 + r() * 0.6), len * 0.85, base * (0.75 + r() * 0.4), r() * 0.3);
+    });
+    leaf(x, y, a, S * 0.06, base * 1.05, r() * 0.4);
   }
-  return alphaTexture(c, [hue[0] * 0.8 | 0, hue[1] * 0.8 | 0, hue[2] * 0.8 | 0]);
+  return alphaTexture(c, [hue[0] * 0.85 | 0, hue[1] * 0.85 | 0, hue[2] * 0.85 | 0]);
 }
 
-/* Nadelzweig (für Nadelbäume) mit Transparenz */
+/* Nadelast (Fichte) von oben, mit Transparenz: Hauptzweig von links (Stamm) nach rechts (Spitze), schräg nach vorn
+   stehende Seitenzweige, die zur Spitze kürzer werden, überall dicht mit Nadeln besetzt; junge Spitzen heller. */
 export function makeNeedleTexture(seed) {
-  const r = rng(seed), S = 256;
+  const r = rng(seed), S = LEAF_TEX;
   const c = document.createElement('canvas');
   c.width = c.height = S;
   const g = c.getContext('2d');
-  g.strokeStyle = '#3b2c1e'; g.lineWidth = 3;
-  g.beginPath(); g.moveTo(S * 0.05, S / 2); g.lineTo(S * 0.98, S / 2); g.stroke();
-  for (let i = 0; i < 700; i++) {
-    const t = r() * 0.92 + 0.04, x = S * t, side = r() < 0.5 ? -1 : 1;
-    const len = (1 - t * 0.6) * S * 0.2 * (0.6 + r() * 0.5);
-    const a = side * (0.5 + r() * 0.7) + 0.35;
-    const l = 0.7 + r() * 0.5;
-    g.strokeStyle = `rgb(${34 * l | 0},${62 * l | 0},${36 * l | 0})`;
-    g.lineWidth = 2.2;
-    g.beginPath(); g.moveTo(x, S / 2); g.lineTo(x + Math.cos(a) * len * 0.4, S / 2 + Math.sin(a) * len); g.stroke();
+  const needles = (x0, y0, x1, y1, len, tip) => {
+    const L = Math.hypot(x1 - x0, y1 - y0), a = Math.atan2(y1 - y0, x1 - x0), n = Math.round(L / 2.1);
+    g.strokeStyle = 'rgb(66,50,34)'; g.lineWidth = 2.2; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+    for (let i = 0; i <= n; i++) {
+      const q = i / n, x = x0 + (x1 - x0) * q, y = y0 + (y1 - y0) * q;
+      for (const side of [-1, 1]) {
+        const na = a + side * (0.55 + r() * 0.55), l = len * (0.75 + r() * 0.5), k = (0.66 + r() * 0.42) * (0.85 + 0.4 * q * tip);
+        g.strokeStyle = `rgb(${(46 + 20 * q * tip) * k | 0},${(82 + 16 * q * tip) * k | 0},${42 * k | 0})`;
+        g.lineWidth = 2.1;
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(na) * l, y + Math.sin(na) * l); g.stroke();
+      }
+    }
+  };
+  const M = S / 2, twigs = 12;
+  for (let i = 0; i < twigs; i++) {
+    const q = i / twigs, x = S * (0.03 + q * 0.86);
+    for (const side of [-1, 1]) {
+      const len = S * (0.42 * Math.pow(1 - q, 0.7) + 0.05) * (0.8 + r() * 0.3), a = side * (0.95 - q * 0.25 + (r() - 0.5) * 0.2);
+      const ex = Math.min(S * 0.97, x + Math.cos(a) * len), ey = Math.max(S * 0.03, Math.min(S * 0.97, M + Math.sin(a) * len));
+      needles(x, M, ex, ey, S * 0.034, 1);
+    }
   }
-  return alphaTexture(c, [30, 52, 30]);
+  needles(0, M, S * 0.955, M, S * 0.036, 1);
+  return alphaTexture(c, [36, 64, 34]);
 }
 
 /* Kachelbares 3D-Rauschen (Gradienten-Rauschen) für Wolken und Wolkenschatten: size³ Werte, `cells` Gitterzellen

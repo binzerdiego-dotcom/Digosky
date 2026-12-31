@@ -14,8 +14,8 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { rng, mixSeed } from '../core/rng.js';
 import { hexToLinear } from './planettypes.js';
 import { ATMO } from '../render/atmosphere.js';
-import { matteFoliage } from '../render/foliage.js';
-import { makeLeafTexture } from '../render/textures.js';
+import { matteFoliage, leafLight } from '../render/foliage.js';
+import { makeLeafTexture, LEAF_TEX } from '../render/textures.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
@@ -146,15 +146,26 @@ function card(center, size, rotY, tilt, crownC, droop = 0.15) {
   for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).sub(crownC).normalize(); v.y = v.y * 0.7 + 0.35; v.normalize(); n.setXYZ(i, v.x, v.y, v.z); }
   return g;
 }
-/* Laubbüschel: dunkler Kern und Blatt-Karten rundherum; fern nur der Kern in voller Farbe */
+/* Laubbüschel: nah nur Blatt-Karten – innen grosse dunkle, aussen helle (ein fester Kern war als dunkle Kugel zwischen
+   den Blättern zu sehen); fern eine geschlossene Form in voller Farbe */
 function leafClump(o, r, lod, c, rx, ry, rz, P, nCards, cardSize) {
-  const k = lod ? 1 : 0.8;
-  o.body.push(prep(blob(c, rx * k, ry * k, rz * k, r, lod ? 8 : 12, 0.14), lod ? vary(P.leaf, 0.15) : mul(P.leaf, 0.5)));
+  const core = prep(blob(c, rx, ry, rz, r, lod ? 8 : 12, 0.14), vary(mul(P.leaf, 1.25), 0.15));      // immer rechnen: gleicher Zufall nah und fern
+  if (lod) o.body.push(core); else core.dispose();
+  const nIn = Math.round(nCards * 0.22);
   for (let i = 0; i < nCards; i++) {
-    const u = r() * 2 - 1, a = r() * 6.283, rr = Math.cbrt(r()) * 0.95, s = Math.sqrt(1 - u * u);
+    const inner = i < nIn, u = r() * 2 - 1, a = r() * 6.283, rr = Math.cbrt(r()) * (inner ? 0.5 : 0.95), s = Math.sqrt(1 - u * u);
     const p = V(c.x + s * Math.cos(a) * rx * rr, c.y + u * ry * rr, c.z + s * Math.sin(a) * rz * rr);
-    const size = cardSize * r.range(0.8, 1.2), rot = r() * 6.283, tilt = r.range(-1.1, 1.1);
-    if (!lod) o.cards.push(card(p, size, rot, tilt, c));
+    const size = cardSize * r.range(0.8, 1.2) * (inner ? 1.6 : 1), rot = r() * 6.283, tilt = r.range(-1.1, 1.1);
+    if (lod) continue;
+    const g = card(p, size, rot, inner ? tilt * 0.3 : tilt, c), q = g.attributes.position, col = [];
+    for (let k = 0; k < q.count; k++) {
+      // Helligkeit: aussen und oben hell, innen und unten dunkel
+      const x = (q.getX(k) - c.x) / rx, y = (q.getY(k) - c.y) / ry, z = (q.getZ(k) - c.z) / rz;
+      const l = (0.5 + 0.55 * sstep(0.3, 1, Math.hypot(x, y, z))) * (0.88 + 0.16 * Math.max(-1, Math.min(1, y))) * (inner ? 0.7 : 0.92 + 0.16 * (rot % 1));
+      col.push(l, l, l);
+    }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    o.cards.push(g);
   }
 }
 const out = () => ({ body: [], gloss: [], glow: [], cards: [], h: 1 });
@@ -818,7 +829,7 @@ export function exofloraTick(t) {
 function plantMaterial(kind, sway, extra = {}) {
   const gloss = kind === 'gloss', cards = kind === 'cards';
   const m = new THREE.MeshStandardMaterial({
-    vertexColors: !cards, roughness: gloss ? 0.14 : cards ? 1 : 0.8, metalness: 0, envMapIntensity: gloss ? 1.6 : 0.7,
+    vertexColors: true, roughness: gloss ? 0.14 : cards ? 1 : 0.8, metalness: 0, envMapIntensity: gloss ? 1.6 : 0.7,
     side: gloss ? THREE.FrontSide : THREE.DoubleSide, ...extra,
   });
   // Leuchten: glow nachts voll; Kristalle und Blasen schimmern auch am Tag ein wenig von innen
@@ -836,6 +847,7 @@ function plantMaterial(kind, sway, extra = {}) {
           transformed.z += cos(uTime * 1.0 + ph * 1.3 + position.y * 0.2) * k * 0.7; }
         #endif`);
     if (!gloss) matteFoliage(sh, kind === 'glow' ? 0.5 : 0.25);
+    if (cards) leafLight(sh);                // Licht durchs Laub, keine schwarzen Rückseiten (wie bei den Laubbäumen)
     if (glowK) {
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform float uGlow;')
@@ -846,7 +858,7 @@ function plantMaterial(kind, sway, extra = {}) {
       // Laub-Alpha je Mip-Stufe anheben (sonst dünnt das Laub in der Ferne aus, wie bei den Laubbäumen)
       sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
         #ifdef USE_MAP
-          { vec2 tx = dFdx(vMapUv * 256.0), ty = dFdy(vMapUv * 256.0);
+          { vec2 tx = dFdx(vMapUv * ${LEAF_TEX}.0), ty = dFdy(vMapUv * ${LEAF_TEX}.0);
             float mip = max(0.0, 0.5 * log2(max(dot(tx, tx), dot(ty, ty))));
             diffuseColor.a *= 1.0 + mip * 0.3; }
         #endif`);

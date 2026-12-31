@@ -9,18 +9,20 @@
    Prompt 07b: Auf anderen Planeten kommen exotische Pflanzen aus dem Pflanzen-Generator (js/world/exoflora.js)
    dazu (Kakteen, Riesenpilze, Kristalle, Palmen, Baumriesen …), je nach Familien im Steckbrief.
    Prompt 07c: Felsen liegen jetzt in js/world/rocks.js. Jede Pflanze hat eine feste Nummer; abgeerntete Pflanzen
-   (js/player/mining.js) stehen in removed und werden nicht mehr gezeichnet. Ein Teil der Büsche trägt Beeren. */
+   (js/player/mining.js) stehen in removed und werden nicht mehr gezeichnet. Ein Teil der Büsche trägt Beeren.
+   Seit 4.42: Laubkronen aus vielen Laubballen an Ästen (drei Wuchsformen), Tannen mit hängenden Astlagen, Helligkeit
+   je Ecke (innen dunkel, aussen und oben hell) und eigenes Licht fürs Laub (leafLight in js/render/foliage.js). */
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, mixSeed } from '../core/rng.js';
 import { anchor } from '../core/origin.js';
-import { matteFoliage } from '../render/foliage.js';
+import { matteFoliage, leafLight } from '../render/foliage.js';
 import { ruinSite, RUIN_RADIUS, CELL, cellN } from './ruins.js';
 import { cellsAround, cellDir, tangentBasis } from './sphere.js';
 import { inOutpost } from './outpost.js';
 import { inDeposit } from './deposits.js';
 import { inCrash } from './crashsite.js';
-import { makeBarkTexture, makeLeafTexture, makeNeedleTexture } from '../render/textures.js';
+import { makeBarkTexture, makeLeafTexture, makeNeedleTexture, LEAF_TEX } from '../render/textures.js';
 import { createSectored } from '../render/sectors.js';
 import { createExoKinds, exofloraTick } from './exoflora.js';
 
@@ -52,27 +54,42 @@ function tube(points, r0, r1, radial = 8, vScale = 1) {
   return g;
 }
 
-/* Viereckige Karte mit Normalen von einem Mittelpunkt weg (weiches Kronenlicht) */
-function card(center, size, rotY, tilt, crownC, droop = 0, aspect = 1) {
-  const g = new THREE.PlaneGeometry(size, size * aspect, 2, 1);
+/* Helligkeit (und leichter Farbstich) je Ecke: fn(v) → Zahl oder [r, g, b]. Ersetzt die Schatten, die sich Blätter
+   im Inneren der Krone gegenseitig geben. */
+function shade(g, fn) {
+  const p = g.attributes.position, col = new Float32Array(p.count * 3), v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    const c = fn(v.fromBufferAttribute(p, i)), a = typeof c === 'number' ? [c, c, c] : c;
+    col[i * 3] = a[0]; col[i * 3 + 1] = a[1]; col[i * 3 + 2] = a[2];
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+const step01 = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/* Viereckige Karte, deren Normalen von einem Mittelpunkt weg zeigen (weiches Kronenlicht) */
+function card(center, size, rotY, tilt, from, droop = 0) {
+  const g = new THREE.PlaneGeometry(size, size, 2, 1);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setZ(i, -Math.abs(x) * droop); }   // leicht hängend
   g.rotateX(tilt); g.rotateY(rotY); g.translate(center.x, center.y, center.z);
   const n = g.attributes.normal, v = new THREE.Vector3();
-  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).sub(crownC).normalize(); v.y = v.y * 0.7 + 0.35; v.normalize(); n.setXYZ(i, v.x, v.y, v.z); }
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).sub(from).normalize(); v.y = v.y * 0.8 + 0.3; v.normalize(); n.setXYZ(i, v.x, v.y, v.z); }
   return g;
 }
 
-/* Geschlossenes Kronen-Volumen für die Fern-Stufe (Blatt-Karten verschwinden in der Ferne durch Mipmaps) */
-function crownBlob(center, rx, ry, rz, r, detail = 2) {
-  const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, v = new THREE.Vector3();
-  const o1 = r() * 10, o2 = r() * 10;
+/* Rundes, leicht beuliges Laub-Volumen mit weichen Normalen: ganze Krone in der Ferne (Blatt-Karten verschwinden dort
+   durch Mipmaps), dazu die Beeren */
+function crownBlob(center, rx, ry, rz, r, detail = 1) {
+  let g = new THREE.IcosahedronGeometry(1, detail);
+  g.deleteAttribute('uv'); g.deleteAttribute('normal');
+  g = mergeVertices(g, 1e-3);                         // gemeinsame Ecken, sonst sieht man jedes Dreieck
+  const p = g.attributes.position, v = new THREE.Vector3(), o1 = r() * 10, o2 = r() * 10;
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
-    const bump = 1 + Math.sin(v.x * 3.1 + o1) * Math.sin(v.z * 2.7 + o2) * 0.12 + Math.sin(v.y * 4.3 + o1) * 0.06;
+    const bump = 1 + Math.sin(v.x * 3.1 + o1) * Math.sin(v.z * 2.7 + o2) * 0.14 + Math.sin(v.y * 4.3 + o1) * 0.07;
     p.setXYZ(i, center.x + v.x * rx * bump, center.y + v.y * ry * bump, center.z + v.z * rz * bump);
   }
-  g.deleteAttribute('uv');
   g.computeVertexNormals();
   return g;
 }
@@ -86,98 +103,145 @@ function farTrunk(r0, h, lean) {
   return g;
 }
 
-function broadleaf(seed, lod) {
+/* Wuchsformen der Laubbäume: Breite und Höhe der Krone (× Kronenradius), Höhe der Kronenmitte und des ersten Astes
+   (× Baumhöhe), Anzahl der Laubballen, wie rund oder locker (Ballen-Radius × Kronenradius) */
+const FORMS = {
+  eiche: { w: 1.16, h: 0.84, mid: 0.68, fork: 0.3, balls: 12, ball: 0.44 },     // breit und knorrig
+  linde: { w: 0.94, h: 1.06, mid: 0.64, fork: 0.28, balls: 12, ball: 0.43 },    // hohes Oval
+  ahorn: { w: 1.02, h: 0.94, mid: 0.68, fork: 0.32, balls: 11, ball: 0.47 },    // rundlich, grosse Ballen
+};
+const GOLD = 2.39996;
+
+/* Laubbaum: Stamm, Äste zu den Laubballen, je Ballen Blatt-Karten – innen dunkle, aussen helle. Kein fester Kern: Den
+   sah man als dunkle Kugel zwischen den Blättern. Die Ballen liegen auf der Aussenseite einer Kronen-Form (unten
+   offen, dort sieht man Äste); zwischen ihnen bleibt Himmel sichtbar. */
+function broadleaf(seed, lod, form = FORMS.eiche) {
   const r = rng(seed), H = r.range(7, 11), bark = [], leaf = [];
   const lean = new THREE.Vector3(r.range(-0.4, 0.4), 0, r.range(-0.4, 0.4));
-  const pts = [new THREE.Vector3(0, -0.3, 0), new THREE.Vector3(lean.x * 0.3, H * 0.3, lean.z * 0.3), new THREE.Vector3(lean.x * 0.6, H * 0.55, lean.z * 0.6), new THREE.Vector3(lean.x, H * 0.8, lean.z)];
+  const pts = [new THREE.Vector3(0, -0.3, 0), new THREE.Vector3(lean.x * 0.3, H * 0.3, lean.z * 0.3), new THREE.Vector3(lean.x * 0.6, H * 0.55, lean.z * 0.6), new THREE.Vector3(lean.x, H * 0.82, lean.z)];
   const r0 = r.range(0.28, 0.38);
-  bark.push(lod ? farTrunk(r0, H * 0.75, lean) : tube(pts, r0, 0.08, 9));
-  const crownC = new THREE.Vector3(lean.x, H * 0.72, lean.z), CR = r.range(3, 4.2);
-  const nb = lod ? 0 : r.int(5, 7);
-  const tips = [];
-  for (let i = 0; i < nb; i++) {
-    const a = i / nb * 6.283 + r() * 0.6, y0 = H * r.range(0.4, 0.6);
-    const s = pts[1].clone().lerp(pts[2], (y0 - H * 0.3) / (H * 0.25));
-    const e = new THREE.Vector3(s.x + Math.cos(a) * CR * 0.85, y0 + r.range(1.4, 2.8), s.z + Math.sin(a) * CR * 0.85);
-    const m = s.clone().lerp(e, 0.5); m.y += 0.4;
-    bark.push(tube([s, m, e], 0.13, 0.03, 5));
-    tips.push(e);
+  const CR = r.range(3, 4.2), C = new THREE.Vector3(lean.x, H * form.mid, lean.z), RX = CR * form.w, RY = Math.min(CR * form.h, H * 0.98 - C.y + CR * 0.1);
+  bark.push(lod ? farTrunk(r0, H * 0.75, lean) : tube(pts, r0, 0.07, 9));
+  const trunkAt = (y) => { const t = Math.min(1, Math.max(0, y / (H * 0.82))); return new THREE.Vector3(lean.x * t, y, lean.z * t); };
+  // Laubballen auf der Kronen-Form verteilen (goldener Winkel: gleichmässig, aber ohne sichtbares Muster)
+  const balls = [], a0 = r() * 6.283;
+  for (let i = 0; i < form.balls; i++) {
+    const v = 1 - (i + 0.5) / form.balls * 1.42, q = Math.sqrt(Math.max(0, 1 - v * v)), a = a0 + i * GOLD + r.range(-0.3, 0.3), k = r.range(0.56, 0.74);
+    const rad = CR * form.ball * r.range(0.82, 1.16) * (v > 0.7 ? 0.88 : 1);
+    balls.push({ c: new THREE.Vector3(C.x + Math.cos(a) * q * RX * k, C.y + v * RY * k, C.z + Math.sin(a) * q * RX * k), r: rad });
   }
+  // Helligkeit im Laub: innen und unten dunkel, aussen und oben hell
+  const light = (p, k = 1) => {
+    const d = Math.hypot((p.x - C.x) / RX, (p.y - C.y) / RY, (p.z - C.z) / RX), up = (p.y - C.y) / RY;
+    return k * (0.58 + 0.5 * step01(0.3, 1.0, d)) * (0.93 + 0.12 * up);
+  };
   if (lod) {
-    for (let i = 0; i < 3; i++) {
-      const c = crownC.clone().add(new THREE.Vector3(r.range(-1, 1) * CR * 0.35, r.range(-0.3, 0.5) * CR * 0.5, r.range(-1, 1) * CR * 0.35));
-      leaf.push(crownBlob(c, CR * r.range(0.7, 0.85), CR * r.range(0.6, 0.75), CR * r.range(0.7, 0.85), r, 1));
+    // Fern: vier runde Laubmassen, zusammen so breit und hoch wie die nahe Krone
+    for (let i = 0; i < 4; i++) {
+      const a = a0 + i * 2.1, top = i === 3, k = top ? 0 : 0.42;
+      const c = new THREE.Vector3(C.x + Math.cos(a) * RX * k, C.y + (top ? 0.3 : -0.12 + i * 0.08) * RY, C.z + Math.sin(a) * RX * k);
+      leaf.push(crownBlob(c, RX * r.range(0.6, 0.68), RY * r.range(0.6, 0.7), RX * r.range(0.6, 0.68), r));
     }
-    return { bark: mergeGeometries(bark.map((g) => { g.deleteAttribute('uv'); return g; })), leaf: mergeGeometries(leaf), h: H };
+    return { bark: mergeGeometries(bark.map((g) => { g.deleteAttribute('uv'); return g; })), leaf: shade(mergeGeometries(leaf), (p) => light(p, 0.98)), h: H };
   }
-  const nCards = 64;
-  for (let i = 0; i < nCards; i++) {
-    const u = r() * 2 - 1, a = r() * 6.283, rr = Math.cbrt(r()) * 0.85;
-    const dir = new THREE.Vector3(Math.sqrt(1 - u * u) * Math.cos(a), u * 0.75, Math.sqrt(1 - u * u) * Math.sin(a));
-    const c = crownC.clone().addScaledVector(dir, CR * rr);
-    if (!lod && tips.length && r() < 0.4) c.lerp(tips[i % tips.length], 0.5);
-    leaf.push(card(c, 2.9 * r.range(0.85, 1.25), r() * 6.283, r.range(-1.2, 1.2), crownC, 0.15));
+  balls.forEach((b, i) => {
+    // Ast vom Stamm bis in den Ballen (die obersten sitzen direkt auf dem Stamm)
+    if (i > 1) {
+      const y0 = Math.max(H * form.fork, Math.min(H * 0.7, b.c.y - Math.hypot(b.c.x, b.c.z) * r.range(0.55, 0.85))), s0 = trunkAt(y0), m = s0.clone().lerp(b.c, 0.5);
+      m.y -= 0.12 * CR * r.range(0.2, 0.8);
+      bark.push(tube([s0, m, b.c], 0.11 + 0.012 * (form.balls - i > 6 ? 0 : 3), 0.025, 5));
+    }
+    for (let k = 0; k < 16; k++) {
+      // die ersten drei Karten füllen die Mitte des Ballens und sind dunkler
+      const inner = k < 3, u = r() * 2 - 1, a = r() * 6.283, q = Math.sqrt(1 - u * u), d = b.r * (inner ? 0.12 : 0.42 + 0.5 * Math.sqrt(r()));
+      const c = new THREE.Vector3(b.c.x + q * Math.cos(a) * d, b.c.y + u * d * 0.85, b.c.z + q * Math.sin(a) * d);
+      // Normalen: vom Ballen weg, etwas zur ganzen Krone hin gemischt (Ballen und Krone sind beide rund beleuchtet)
+      const from = b.c.clone().lerp(C, 0.35), tone = r.range(0.88, 1.12) * (inner ? 0.6 : 1), ye = r();
+      leaf.push(shade(card(c, b.r * (inner ? 1.7 : r.range(0.95, 1.3)), inner ? k * 1.05 + r() * 0.5 : r() * 6.283, inner ? r.range(-0.4, 0.4) : r.range(-1.25, 1.25), from, 0.18), (p) => { const l = light(p, tone); return [l * (1 + 0.12 * ye), l * (1 + 0.03 * ye), l * (1 - 0.08 * ye)]; }));
+    }
+  });
+  return { bark: mergeGeometries(bark), leaf: mergeGeometries(leaf), h: H };
+}
+const eiche = (seed, lod) => broadleaf(seed, lod, FORMS.eiche), linde = (seed, lod) => broadleaf(seed, lod, FORMS.linde), ahorn = (seed, lod) => broadleaf(seed, lod, FORMS.ahorn);
+
+/* Ein Nadelast: Streifen vom Stamm nach aussen, der durchhängt und an der Spitze leicht aufsteigt, quer wie ein Dach
+   (die Seitenzweige hängen herab, so sieht man auch von der Seite dichte Nadeln). Am Stamm dunkel, Spitze hell. */
+function fanBranch(y, ang, len, wide, rise, sag, hang, tone) {
+  const pos = [], nor = [], uv = [], col = [], idx = [], ca = Math.cos(ang), sa = Math.sin(ang), N = 2;
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, out = t * len, h = y + rise * out - sag * len * (i === 1 ? 1 : 0);
+    const w = wide * [0.75, 1, 0.42][i];
+    for (const side of [-1, 0, 1]) {
+      const a = Math.abs(side), l = tone * (0.34 + 0.72 * Math.pow(t, 0.8)) * (1 - a * 0.16);
+      pos.push(ca * out - sa * w * side, h - a * w * hang, sa * out + ca * w * side);
+      const n = new THREE.Vector3(ca * 0.7 - sa * side * 0.6, 0.62, sa * 0.7 + ca * side * 0.6).normalize();
+      nor.push(n.x, n.y, n.z); uv.push(0.02 + t * 0.96, side * 0.5 + 0.5); col.push(l, l, l);
+    }
   }
-  // dichter Kronenkern: füllt die Lücken zwischen den Blatt-Karten (Krone wirkt voll statt durchsichtig)
-  const core = crownBlob(crownC, CR * 0.62, CR * 0.52, CR * 0.62, r);
-  return { bark: mergeGeometries(bark), leaf: mergeGeometries(leaf), core, h: H };
+  for (let i = 0; i < N; i++) for (const q of [0, 1]) { const a = i * 3 + q; idx.push(a, a + 1, a + 3, a + 1, a + 4, a + 3); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  return g;
 }
 
+/* Nadelbaum (Fichte): Astlagen mit unregelmässig langen Ästen, unten hängend, oben aufgerichtet, schlanke Spitze */
 function conifer(seed, lod) {
   const r = rng(seed), H = r.range(11, 17), bark = [], leaf = [];
-  const r0 = r.range(0.25, 0.33);
-  bark.push(lod ? farTrunk(r0, H * 0.5, null) : tube([new THREE.Vector3(0, -0.3, 0), new THREE.Vector3(0, H * 0.5, 0), new THREE.Vector3(0, H, 0)], r0, 0.04, 8));
-  const axisC = new THREE.Vector3(0, H * 0.55, 0);
+  const r0 = r.range(0.25, 0.33), RB = H * r.range(0.2, 0.235), Y0 = H * 0.1;
+  const radius = (t) => RB * Math.pow(1 - t, 0.88) + 0.16;              // Kronenradius nach Höhe (t = 0 unterste Lage)
+  bark.push(lod ? farTrunk(r0, H * 0.5, null) : tube([new THREE.Vector3(0, -0.3, 0), new THREE.Vector3(0, H * 0.5, 0), new THREE.Vector3(0, H * 0.99, 0)], r0, 0.03, 8));
   if (lod) {
-    for (let w = 0; w < 4; w++) {
-      const t = w / 4, y = H * (0.3 + t * 0.6), rad = (1 - t) * 3.0 + 0.6;
-      const g = new THREE.ConeGeometry(rad, H * 0.36, 9, 1);
-      g.translate(0, y, 0); g.deleteAttribute('uv');
-      leaf.push(g);
+    for (let w = 0; w < 5; w++) {
+      const t0 = w / 5, y0 = Y0 + t0 * (H - Y0) - H * 0.035, h = H * (0.3 - t0 * 0.08), rad = radius(t0) * 0.92;
+      const g = new THREE.ConeGeometry(rad, h, 8, 1);
+      g.translate(0, y0 + h / 2, 0); g.deleteAttribute('uv');
+      // Unterseite dunkel, unter der nächsten Lage dunkel, zum Rand hin hell
+      leaf.push(shade(g, (p) => (p.y > y0 + h * 0.5 ? 0.62 : Math.hypot(p.x, p.z) < rad * 0.4 ? 0.35 : 1.0)));
     }
     return { bark: mergeGeometries(bark.map((g) => { g.deleteAttribute('uv'); return g; })), leaf: mergeGeometries(leaf), h: H };
   }
-  const whorls = 15;
+  const whorls = 21;
   for (let w = 0; w < whorls; w++) {
-    const t = w / whorls, y = H * (0.18 + t * 0.8), len = (1 - t) * r.range(2.6, 3.4) + 0.5;
-    const n = lod ? 4 : Math.max(4, Math.round(8 - t * 4));
+    const t = w / whorls, y = Y0 + (H * 0.965 - Y0) * Math.pow(t, 0.92), n = Math.max(5, Math.round(7 - t * 2.4));
     for (let i = 0; i < n; i++) {
-      const a = i / n * 6.283 + w * 0.7 + r() * 0.3;
-      const c = new THREE.Vector3(Math.cos(a) * len * 0.5, y - len * 0.15, Math.sin(a) * len * 0.5);
-      const top = new THREE.Vector3(0, y + 1.5, 0);
-      leaf.push(card(c, len * 1.15, -a, -Math.PI / 2 + 0.35, top, 0.25, 0.55));
-      // gekreuzte zweite Karte (steht hochkant entlang des Astes) → wirkt von der Seite nicht flach
-      leaf.push(card(c.clone().setY(c.y - len * 0.08), len * 1.05, -a, 0.3 + r() * 0.3, top, 0.1, 0.42));
+      const len = radius(t) * r.range(0.74, 1.16), ang = i / n * 6.283 + w * 1.1 + r.range(-0.3, 0.3);
+      leaf.push(fanBranch(y + r.range(-0.3, 0.3) * H * 0.025, ang, len, len * r.range(0.4, 0.52) + 0.06, -0.3 + t * 0.85, 0.09 * (1 - t), 0.85 - t * 0.3, r.range(0.84, 1.16) * (0.86 + 0.22 * t)));
     }
   }
-  leaf.push(card(new THREE.Vector3(0, H * 0.98, 0), 1.4, r() * 6, 0, axisC, 0, 1.4));
-  // dichter Kern als Kegel: zwischen den Astlagen sieht man so Nadeln statt Himmel
-  const core = new THREE.ConeGeometry(1.75, H * 0.8, 10, 1, true).translate(0, H * 0.2 + H * 0.4, 0);
-  core.deleteAttribute('uv');
-  return { bark: mergeGeometries(bark), leaf: mergeGeometries(leaf), core, h: H };
+  // Spitze: schmaler, senkrechter Trieb aus drei Karten
+  for (let i = 0; i < 3; i++) leaf.push(fanBranch(H * 0.955, i * 2.1 + 0.4, 0.1, 0.13, 7.5, 0, 0.6, 1.1));
+  return { bark: mergeGeometries(bark), leaf: mergeGeometries(leaf), h: H };
 }
 
 /* Busch: kurze Zweige aus dem Boden, rundliche, unten abgeflachte Laubmasse aus Blatt-Karten mit dichtem Kern.
    berries: Beerenstrauch – Trauben aus kleinen roten Beeren aussen auf der Laubmasse (sichtbarer Rohstoff) */
 function bush(seed, lod, berries = false) {
   const r = rng(seed), H = r.range(1.1, 1.7), CR = r.range(0.95, 1.35), bark = [], leaf = [];
-  const c = new THREE.Vector3(r.range(-0.1, 0.1), H * 0.5, r.range(-0.1, 0.1));
+  const c = new THREE.Vector3(r.range(-0.1, 0.1), H * 0.46, r.range(-0.1, 0.1));
+  const light = (p, k = 1) => k * (0.46 + 0.6 * step01(0.3, 1.0, Math.hypot((p.x - c.x) / CR, (p.y - c.y) / (H * 0.55), (p.z - c.z) / CR))) * (0.72 + 0.32 * step01(0, H * 0.6, p.y));
   if (lod) {
-    leaf.push(crownBlob(c, CR * 0.95, H * 0.5, CR * 0.95, r, 1));
+    leaf.push(crownBlob(c, CR * 0.95, H * 0.5, CR * 0.95, r));
     bark.push(farTrunk(0.06, 0.4, null));
-    return { bark: mergeGeometries(bark.map((g) => { g.deleteAttribute('uv'); return g; })), leaf: mergeGeometries(leaf), h: H };
+    return { bark: mergeGeometries(bark.map((g) => { g.deleteAttribute('uv'); return g; })), leaf: shade(mergeGeometries(leaf), (p) => light(p, 1)), h: H };
   }
   for (let i = 0; i < 4; i++) {
     const a = i / 4 * 6.283 + r() * 0.5;
     const e = new THREE.Vector3(Math.cos(a) * CR * 0.6, H * r.range(0.5, 0.8), Math.sin(a) * CR * 0.6);
     bark.push(tube([new THREE.Vector3(0, -0.1, 0), new THREE.Vector3(e.x * 0.3, e.y * 0.45, e.z * 0.3), e], 0.045, 0.012, 3));
   }
-  for (let i = 0; i < 40; i++) {
-    const u = r() * 1.6 - 0.6, a = r() * 6.283, rr = Math.cbrt(r()) * 0.85, s = Math.sqrt(1 - u * u);
-    const p = c.clone().add(new THREE.Vector3(s * Math.cos(a) * CR * rr, u * H * 0.45 * rr, s * Math.sin(a) * CR * rr));
-    leaf.push(card(p, 0.95 * r.range(0.8, 1.2), r() * 6.283, r.range(-1.2, 1.2), c, 0.12));
+  // Fünf Laubballen: vier rundherum bis auf den Boden, einer oben
+  const a0 = r() * 6.283;
+  for (let b = 0; b < 5; b++) {
+    const a = a0 + b * 1.571 + r.range(-0.25, 0.25), top = b === 4, br = CR * r.range(0.48, 0.6);
+    const bc = new THREE.Vector3(c.x + (top ? 0 : Math.cos(a) * CR * 0.44), top ? H * 0.68 : H * r.range(0.3, 0.46), c.z + (top ? 0 : Math.sin(a) * CR * 0.44));
+    for (let k = 0; k < 12; k++) {
+      const inner = k < 3, u = r() * 1.7 - 0.7, an = r() * 6.283, q = Math.sqrt(Math.max(0, 1 - u * u)), d = br * (inner ? 0.1 : 0.4 + 0.5 * Math.sqrt(r()));
+      const p = new THREE.Vector3(bc.x + q * Math.cos(an) * d, Math.max(H * 0.14, bc.y + u * d * 0.8), bc.z + q * Math.sin(an) * d), tone = r.range(0.86, 1.14) * (inner ? 0.62 : 1);
+      leaf.push(shade(card(p, br * (inner ? 1.6 : r.range(1.0, 1.35)), inner ? k * 1.05 : r() * 6.283, inner ? r.range(-0.3, 0.3) : r.range(-1.2, 1.2), bc.clone().lerp(c, 0.35), 0.15), (v) => light(v, tone)));
+    }
   }
-  const core = crownBlob(c, CR * 0.7, H * 0.36, CR * 0.7, r, 1);
   let berry = null;
   if (berries) {
     const bs = [];
@@ -185,15 +249,15 @@ function bush(seed, lod, berries = false) {
       const u = r.range(-0.3, 0.75), a = r() * 6.283, s = Math.sqrt(1 - u * u);
       const at = c.clone().add(new THREE.Vector3(s * Math.cos(a) * CR * 0.82, u * H * 0.42, s * Math.sin(a) * CR * 0.82));
       for (let b = 0; b < 5; b++) {
-        const g = new THREE.SphereGeometry(r.range(0.035, 0.05), 6, 4);
-        g.deleteAttribute('uv');
+        const g = crownBlob(new THREE.Vector3(), 1, 1, 1, () => 0, 0);         // runde Beere aus 20 Dreiecken
+        g.scale(...Array(3).fill(r.range(0.035, 0.05)));
         bs.push(g.translate(at.x + r.range(-0.06, 0.06), at.y - b * 0.03 + r.range(-0.03, 0.03), at.z + r.range(-0.06, 0.06)));
       }
     }
     berry = mergeGeometries(bs);
     bs.forEach((g) => g.dispose());
   }
-  return { bark: mergeGeometries(bark), leaf: mergeGeometries(leaf), core, berry, h: H };
+  return { bark: mergeGeometries(bark), leaf: mergeGeometries(leaf), berry, h: H };
 }
 const berryBush = (seed, lod) => bush(seed, lod, true);
 
@@ -209,11 +273,12 @@ function windify(mat, strength) {
           transformed.x += sin(uTime * 1.3 + ph + position.y * 0.3) * k + sin(uTime * 4.1 + position.x * 2.0) * k * 0.25;
           transformed.z += cos(uTime * 1.1 + ph * 1.3) * k * 0.7; }`);
     // In kleinen Mipmap-Stufen wird das Alpha verwaschen → Laub würde in der Ferne ausdünnen („Leiter-Bäume“).
-    // Ausgleich: Alpha je Mip-Stufe anheben (Texturgrösse 256 px).
+    // Ausgleich: Alpha je Mip-Stufe anheben.
     matteFoliage(sh);
+    leafLight(sh);
     sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
       #ifdef USE_MAP
-        { vec2 tx = dFdx(vMapUv * 256.0), ty = dFdy(vMapUv * 256.0);
+        { vec2 tx = dFdx(vMapUv * ${LEAF_TEX}.0), ty = dFdy(vMapUv * ${LEAF_TEX}.0);
           float mip = max(0.0, 0.5 * log2(max(dot(tx, tx), dot(ty, ty))));
           diffuseColor.a *= 1.0 + mip * 0.3; }
       #endif`);
@@ -228,10 +293,19 @@ export function createVegetation(scene, terrain) {
   const seed = terrain.seed;
   const T = makeBarkTexture();
   const barkMat = new THREE.MeshStandardMaterial({ map: T.map, normalMap: T.normal, roughness: 0.95, normalScale: new THREE.Vector2(1.2, 1.2) });
-  const mkLeafMat = (tex, s) => { const m = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.38, side: THREE.DoubleSide, roughness: 1, metalness: 0, envMapIntensity: 0.7 }); windify(m, s); return m; };
-  const leafMats = [mkLeafMat(makeLeafTexture(11, { hue: [70, 104, 36] }), 0.035), mkLeafMat(makeLeafTexture(12, { hue: [92, 112, 40] }), 0.035), mkLeafMat(makeNeedleTexture(13), 0.02)];
+  // vertexColors: Helligkeit je Ecke (shade). Kein alphaToCoverage: An jedem Blattrand schiene Himmel durch (helle Punkte in der Krone).
+  const mkLeafMat = (tex, s) => {
+    const m = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.38, vertexColors: true, side: THREE.DoubleSide, roughness: 1, metalness: 0, envMapIntensity: 0.7 });
+    windify(m, s);
+    return m;
+  };
+  const leafMats = [mkLeafMat(makeLeafTexture(11, { hue: [84, 112, 40] }), 0.02), mkLeafMat(makeLeafTexture(12, { hue: [92, 115, 42] }), 0.02), mkLeafMat(makeNeedleTexture(13), 0.01)];
   // Fern-Laub: geschlossene Kronen, Farbe passend zum Blatt-Mittelwert
-  const farLeafMats = [0x30481c, 0x3b4f1e, 0x22381c].map((c) => { const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.95, metalness: 0 }); m.onBeforeCompile = (sh) => matteFoliage(sh); return m; });
+  const farLeafMats = [0x51682a, 0x5c6c2d, 0x30492a].map((c) => {
+    const m = new THREE.MeshStandardMaterial({ color: c, vertexColors: true, roughness: 0.95, metalness: 0, envMapIntensity: 0.7 });
+    m.onBeforeCompile = (sh) => { matteFoliage(sh); leafLight(sh, { flip: false }); };
+    return m;
+  });
   const farBarkMat = new THREE.MeshStandardMaterial({ color: 0x4a3c30, roughness: 0.95 });
   const berryMat = new THREE.MeshStandardMaterial({ color: 0x8a0c1c, roughness: 0.32, metalness: 0, envMapIntensity: 1.2 });
   const flora = terrain.profile.flora;
@@ -239,14 +313,12 @@ export function createVegetation(scene, terrain) {
   const group = new THREE.Group();
   scene.add(group);
   /* Arten: je Art drei Stufen – nah mit Schatten (ein Stück), mittel und fern (je 4 Sektoren nach
-     Richtung, damit alles hinter der Kamera weggeschnitten wird). Teile: Rinde, Laub, Kronenkern. */
+     Richtung, damit alles hinter der Kamera weggeschnitten wird). Teile: Rinde und Laub (oder Nadeln). */
   const kinds = [];
   /* key: Name für Ausbeute und Hinweis (js/world/resources.js), h: Höhe der Pflanze bei Grösse 1 */
   const addKind = (build, leafMat, s, farLeafMat, key) => {
     const near = build(s, 0), far = build(s, 1), small = build === bush || build === berryBush;
-    const nearParts = [
-      { geo: near.bark, mat: barkMat }, { geo: near.leaf, mat: leafMat, color: true, noAO: true }, { geo: near.core, mat: farLeafMat, shadow: false },
-    ];
+    const nearParts = [{ geo: near.bark, mat: barkMat }, { geo: near.leaf, mat: leafMat, color: true, noAO: true }];
     if (near.berry) nearParts.push({ geo: near.berry, mat: berryMat, shadow: false });
     kinds.push({
       close: createSectored(group, nearParts, { sectors: 1, perSector: MAX_CLOSE, castShadow: true }),
@@ -255,9 +327,9 @@ export function createVegetation(scene, terrain) {
       reach: small ? BUSH_FAR : FAR, tint: small, key, h: near.h,
     });
   };
-  addKind(broadleaf, leafMats[0], mixSeed(seed, 101), farLeafMats[0], 'laub');
-  addKind(broadleaf, leafMats[1], mixSeed(seed, 102), farLeafMats[1], 'laub');
-  addKind(broadleaf, leafMats[0], mixSeed(seed, 103), farLeafMats[0], 'laub');
+  addKind(eiche, leafMats[0], mixSeed(seed, 101), farLeafMats[0], 'laub');
+  addKind(linde, leafMats[1], mixSeed(seed, 102), farLeafMats[1], 'laub');
+  addKind(ahorn, leafMats[0], mixSeed(seed, 103), farLeafMats[0], 'laub');
   addKind(conifer, leafMats[2], mixSeed(seed, 104), farLeafMats[2], 'nadel');
   addKind(conifer, leafMats[2], mixSeed(seed, 105), farLeafMats[2], 'nadel');
   addKind(bush, leafMats[1], mixSeed(seed, 106), farLeafMats[1], 'busch');          // Art 5: Büsche
@@ -411,7 +483,7 @@ export function createVegetation(scene, terrain) {
      - alles (auch fern und Felsen): alle FAR_STEP Meter neu
      Früher sprangen alle Bäume nur alle 256 m in eine andere Stufe (Schatten an/aus, grob/fein) – beim
      Fliegen alle paar Sekunden ein sichtbares Flackern. Die ferne Stufe beginnt FAR_STEP Meter früher als
-     NEAR, so bleibt zwischen den Takten nie eine Lücke (doppelte Bäume dort decken sich mit dem Kronenkern). */
+     NEAR, so bleibt zwischen den Takten nie eine Lücke (doppelte Bäume dort decken sich fast genau). */
   const NEAR_STEP = 20, FAR_STEP = 128;
   const nearAt = { x: 1e12, y: 0, z: 0 }, farAt = { x: 1e12, y: 0, z: 0 };
   const dist = (t, i, p) => Math.hypot(t[i] - p.x, t[i + 1] - p.y, t[i + 2] - p.z);

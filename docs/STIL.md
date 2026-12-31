@@ -188,7 +188,7 @@ Stil in `css/style.css`, alle Farben und Masse als Variablen in `:root`.
 - **Prüfen:** Frachtdeck einer Raumstation, Himmel bei Tag und Nacht, Orbit und ein Aussenposten auf einem Asteroiden. Die
   F3-Anzeige nennt nah, mittel, Punkte und die Rechenzeit je Bild.
 
-## 12. Natur (Gras und Boden)
+## 12. Natur (Gras, Boden, Bäume, Wolken)
 
 - **Nie grell:** Halme sind höchstens etwa 1,4-mal so hell wie der Boden darunter und etwas gelblicher. Boden und
   Gras bekommen dieselbe Biom-Farbe und denselben Wiesen-Ton (`shape.meadow`, −1 saftig … +1 trocken), sonst
@@ -201,3 +201,11 @@ Stil in `css/style.css`, alle Farben und Masse als Variablen in `:root`.
   dreht three.js die Normale auf der Rückseite um und die Hälfte der Halme ist schwarz.
 - **Prüfen:** aus 3 m, 15 m und 50 m, auf der Erde und auf einer fremden Welt. Der Rand der Gras-Fläche darf nicht
   als Linie oder Farbwechsel zu sehen sein.
+- **Bäume:** Eine Krone besteht aus vielen Laubballen an sichtbaren Ästen, nie aus einer Kugel. Kein fester Kern im
+  Laub (man sieht ihn als dunkle Kugel); die Mitte füllen dunklere Blatt-Karten. Blätter sind 10 bis 20 cm gross.
+  Helligkeit je Ecke: innen und unten dunkel, aussen und oben hell.
+- **Licht im Laub:** Blatt-Karten brauchen `leafLight()` (`js/render/foliage.js`): beide Seiten gleich hell, Schatten in
+  der Krone nie schwarz, Laub leuchtet gegen die Sonne. Nahe und ferne Stufe nebeneinander vergleichen, sie müssen in
+  Umriss und Farbe passen.
+- **Wolken:** weich und voll, ohne Muster. Wer am Strahl-Marsch etwas ändert, prüft Wolken in mittlerer Entfernung,
+  am Horizont und von oben: Dort zeigen sich Streifen zuerst.

@@ -2,7 +2,12 @@
    Gezeichnet wird eine Kugel um die Kamera; für jedes Pixel läuft der Blickstrahl in Schritten durch die Schicht
    (Strahl-Marsch) und sammelt Dichte, Licht und Durchlässigkeit. Dichte und Bedeckung kommen aus derselben
    Rechnung wie die Wolkenschatten am Boden (apCloud in atmosphere.js) – Schatten und Wolken passen zusammen.
+   Schritte (seit 4.42): grobe Schritte durch klare Luft, und sobald einer in einer Wolke landet, zurück und mit einem
+   Viertel der Schrittweite weiter. Vorher waren alle Schritte gleich grob (200 m bis über 1 km): Der Versatz je
+   Pixel wurde als Strichmuster auf den Wolken sichtbar.
    Leistung: Der Strahl-Marsch läuft in kleinerer Auflösung (je nach Qualitätsstufe ½ bis ¼) in eine eigene Textur.
+   Der Versatz je Pixel wiederholt sich alle 4 × 4 Pixel mit 16 gleichmässig verteilten Werten; ein kurzer zweiter
+   Durchgang (RESOLVE) mittelt genau über 4 × 4 Pixel, darum bleibt vom Muster nichts übrig.
    Danach setzt eine zweite Kugel das Ergebnis weich vergrössert ins Bild ein:
    - Kamera unter den Wolken: nur auf Himmels-Pixeln (Kugel auf der Fernebene, wie der Himmel) – Berge davor
      schneiden die Wolken scharf ab.
@@ -44,6 +49,7 @@ const MARCH_FRAG = /* glsl */`
 ${ATMO_GLSL}
 ${SLAB}
 varying vec3 vDir;
+const float BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
 
 float hg(float mu, float g) { float g2 = g * g; return 0.0795775 * (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * mu, 1e-4), 1.5); }
 
@@ -55,12 +61,12 @@ void main() {
   float rb = uAtmo.radius + uAtmo.cloudP.x, rt = uAtmo.radius + uAtmo.cloudP.y;
 
   // Feinheit nach Entfernung: nah 5 Oktaven, aus dem All 1–2 (sonst flimmert es)
-  float oct = clamp(5.6 - log2(max(tA, 1.0) / 5000.0), 1.4, 4.3);
+  float oct = clamp(5.6 - log2(max(tA, 1.0) / 5000.0), 1.4, 5.0);
   float len = tB - tA;
   float farF = smoothstep(60000.0, 350000.0, tA);
-  float ds;
-  // Versatz je Pixel gegen Streifen (fest je Pixel → kein Flimmern); das weiche Vergrössern glättet ihn
-  float jit = fract(dot(gl_FragCoord.xy, vec2(0.7548776662, 0.5698402910)));     // R2-Folge: gleichmässig verteilt
+  // Versatz je Pixel gegen Streifen: 4 × 4 Bayer-Muster (16 verschiedene Werte, fest je Pixel → kein Flimmern)
+  ivec2 bp = ivec2(gl_FragCoord.xy) & 3;
+  float jit = (BAYER[bp.y * 4 + bp.x] + 0.5) / 16.0;
 
   float muS = dot(d, uAtmo.sunDir), muM = dot(d, uAtmo.moonDir);
   float phS = mix(hg(muS, 0.7), hg(muS, -0.2), 0.4), phM = mix(hg(muM, 0.7), hg(muM, -0.2), 0.4);
@@ -81,22 +87,31 @@ void main() {
 
   vec3 S = vec3(0.0);
   float T = 1.0, tW = 0.0, wS = 0.0;
-  // Lange Strahlen (zum Horizont) bekommen doppelt so viele Schritte, nahe der Kamera dichter, weiter weg länger
-  int n = longRay ? 2 * STEPS : STEPS;
-  for (int i = 0; i < 2 * STEPS; i++) {
-    if (i >= n) break;
-    float x0 = float(i) / float(n), x1 = float(i + 1) / float(n);
-    if (longRay) { x0 *= x0; x1 *= x1; }
-    float t = tA + len * mix(x0, x1, jit);
-    ds = len * (x1 - x0);
+  // Schritte in u = 0..1 entlang des Strahls. Lange Strahlen (zum Horizont) bekommen doppelt so viele grobe Schritte,
+  // nahe der Kamera dichter, weiter weg länger (x = u²)
+  float cu = 1.0 / float(longRay ? 2 * STEPS : STEPS), fu = cu * 0.25;
+  float u = jit * cu;
+  bool fine = false;
+  int empty = 0, lit = 0;                          // leere Schritte hintereinander; Schritte seit der letzten Licht-Probe
+  float dl = 0.0;
+  for (int i = 0; i < 5 * STEPS; i++) {
+    if (u >= 1.0) break;
+    float t = tA + len * (longRay ? u * u : u);
     vec3 p = o + d * t;
-    float dens = apCloudC(p, oct, longRay ? apCover(p) : cov, farF);
+    if (longRay) cov = apCover(p);
+    float dens = apCloudC(p, oct, cov, farF);
+    if (!fine) {
+      // Grober Schritt: klare Luft → weiter; Wolke getroffen → zurück und fein weiter
+      if (dens > 0.002) { fine = true; empty = 0; lit = 0; u -= cu - fu; if (u < 0.0) u = mod(u, fu); } else u += cu;
+      continue;
+    }
+    float ds = len * fu * (longRay ? 2.0 * u : 1.0);
     if (dens > 0.002) {
       float sigma = dens * 0.0042;
       float r = length(p);
       float h01 = clamp((r - rb) / (rt - rb), 0.0, 1.0);
-      // Schatten innerhalb der Wolke: Dichte 300 m Richtung Hauptlicht
-      float dl = apCloudC(p + uAtmo.keyDir * (300.0 + 2000.0 * farF), max(oct - 1.5, 1.0), longRay ? apCover(p) : cov, farF);
+      // Schatten innerhalb der Wolke: Dichte 300 m Richtung Hauptlicht. Ändert sich langsam → nur jeden zweiten Schritt
+      if ((lit++ & 1) == 0) dl = apCloudC(p + uAtmo.keyDir * (300.0 + 2000.0 * farF), clamp(oct - 1.8, 1.0, 2.8), cov, farF);
       float beer = exp(-dl * 0.0042 * 650.0);
       float beerL = max(beer, exp(-dl * 0.0042 * 160.0) * 0.25);    // etwas Licht kommt immer durch (Mehrfachstreuung)
       float powder = 1.0 - exp(-sigma * 300.0);                        // dünne Ränder dunkler gegen die Sonne
@@ -108,7 +123,9 @@ void main() {
       tW += t * T * (1.0 - a); wS += T * (1.0 - a);
       T *= a;
       if (T < 0.03) break;
-    }
+      empty = 0;
+    } else if (++empty > 4) { fine = false; u += cu; continue; }     // wieder in klarer Luft
+    u += fu;
   }
   S *= uAtmo.cloudCol;
   float alpha = 1.0 - T;
@@ -143,11 +160,8 @@ ${SLAB}
 uniform sampler2D tCloud; uniform vec2 uRes; uniform vec2 uLow; uniform mat4 uProj;
 varying vec3 vDir;
 void main() {
-  // Weich vergrössern: Mitte plus vier Nachbarn der kleinen Textur (glättet das Korn des Strahl-Marschs)
-  vec2 uv = gl_FragCoord.xy / uRes, px = 1.0 / uLow;
-  vec4 c = texture2D(tCloud, uv) * 0.4
-    + (texture2D(tCloud, uv + vec2(px.x, 0.0)) + texture2D(tCloud, uv - vec2(px.x, 0.0))
-     + texture2D(tCloud, uv + vec2(0.0, px.y)) + texture2D(tCloud, uv - vec2(0.0, px.y))) * 0.15;
+  // Das geglättete Bild (RESOLVE) liegt um einen halben Pixel der kleinen Textur versetzt
+  vec4 c = texture2D(tCloud, gl_FragCoord.xy / uRes - 0.5 / uLow);
   if (c.a < 0.003) discard;
   gl_FragColor = vec4(c.rgb / c.a, c.a);
   #include <tonemapping_fragment>
@@ -160,6 +174,16 @@ void main() {
   vec4 clip = uProj * vec4((viewMatrix * vec4(d * max(tA, 40.0), 0.0)).xyz, 1.0);
   gl_FragDepth = clamp(clip.z / clip.w * 0.5 + 0.5, 0.0, 0.999999);
   #endif
+}`;
+
+/* Glätten: Mittel über genau 4 × 4 Pixel (vier Abfragen zwischen den Pixeln, jede mittelt 2 × 2). Weil sich der Versatz
+   des Strahl-Marschs alle 4 × 4 Pixel wiederholt, sieht jeder Pixel danach alle 16 Werte und das Muster verschwindet. */
+const RESOLVE_FRAG = /* glsl */`
+uniform sampler2D tCloud; uniform vec2 uLow;
+void main() {
+  vec2 uv = (gl_FragCoord.xy + 0.5) / uLow, px = 1.0 / uLow;
+  gl_FragColor = (texture2D(tCloud, uv + vec2(-px.x, -px.y)) + texture2D(tCloud, uv + vec2(px.x, -px.y))
+    + texture2D(tCloud, uv + vec2(-px.x, px.y)) + texture2D(tCloud, uv + vec2(px.x, px.y))) * 0.25;
 }`;
 
 function marchMaterial(steps) {
@@ -182,7 +206,8 @@ function compMaterial(depth, tex, res, low) {
 /* Wolken: eigene kleine Szene für den Strahl-Marsch, eine Kugel in der Hauptszene zum Einsetzen */
 export function createClouds(scene) {
   const geo = new THREE.SphereGeometry(1, 32, 16);
-  const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
+  const target = () => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
+  const rt = target(), smooth = target();           // Strahl-Marsch und geglättetes Ergebnis
   const res = new THREE.Vector2(1, 1);
   const marchBelow = marchMaterial(12), marchAbove = marchMaterial(12);
   const march = new THREE.Mesh(geo, marchBelow);
@@ -191,7 +216,15 @@ export function createClouds(scene) {
   const cloudScene = new THREE.Scene();
   cloudScene.add(march);
   const low = new THREE.Vector2(1, 1);
-  const compBelow = compMaterial(false, rt.texture, res, low), compAbove = compMaterial(true, rt.texture, res, low);
+  const resolve = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    uniforms: { tCloud: { value: rt.texture }, uLow: { value: low } },
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: RESOLVE_FRAG,
+    depthWrite: false, depthTest: false, fog: false, toneMapped: false,
+  }));
+  resolve.frustumCulled = false;
+  const resolveScene = new THREE.Scene();
+  resolveScene.add(resolve);
+  const compBelow = compMaterial(false, smooth.texture, res, low), compAbove = compMaterial(true, smooth.texture, res, low);
   const comp = new THREE.Mesh(geo, compBelow);
   comp.scale.setScalar(4500);
   comp.frustumCulled = false;
@@ -217,13 +250,15 @@ export function createClouds(scene) {
       compAbove.uniforms.uProj.value.copy(camera.projectionMatrix);
       const size = renderer.getDrawingBufferSize(res);
       const w = Math.max(1, Math.round(size.x * scale)), h = Math.max(1, Math.round(size.y * scale));
-      if (rt.width !== w || rt.height !== h) { rt.setSize(w, h); low.set(w, h); }
+      if (rt.width !== w || rt.height !== h) { rt.setSize(w, h); smooth.setSize(w, h); low.set(w, h); }
       const old = renderer.getRenderTarget(), oldA = renderer.getClearAlpha();
       renderer.getClearColor(clear);
       renderer.setRenderTarget(rt);
       renderer.setClearColor(0x000000, 0);
       renderer.clear(true, false, false);
       renderer.render(cloudScene, camera);
+      renderer.setRenderTarget(smooth);
+      renderer.render(resolveScene, camera);
       renderer.setRenderTarget(old);
       renderer.setClearColor(clear, oldA);
     },
